@@ -55,11 +55,12 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <thead><tr><th>项目</th><th>内容</th></tr></thead>
 <tbody>
 <tr><td>文档名称</td><td>投产分时计划系统 总体架构设计说明书</td></tr>
-<tr><td>文档版本</td><td>V1.0</td></tr>
+<tr><td>文档版本</td><td>V1.1</td></tr>
 <tr><td>编制日期</td><td>2026-12-12</td></tr>
 <tr><td>编制人</td><td>陈黎</td></tr>
 <tr><td>评审状态</td><td>待评审</td></tr>
 <tr><td>需求基线</td><td>《投产分时计划系统 需求说明书》V1.2</td></tr>
+<tr><td>复用基线</td><td>《AI 知识库项目 架构设计文档》v0.5.6</td></tr>
 <tr><td>适用范围</td><td>总体架构、逻辑架构、数据架构、部署架构、关键机制设计</td></tr>
 <tr><td>密级</td><td>内部</td></tr>
 </tbody></table></div>
@@ -67,6 +68,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <div class="table-wrap"><table>
 <thead><tr><th>版本</th><th>日期</th><th>修订内容</th><th>编制</th><th>评审</th></tr></thead>
 <tbody>
+<tr><td>V1.1</td><td>2026-12-12</td><td>新增第十三章「与既有 AI 知识库平台的复用设计」（复用清单、明确排除项、旁路 sidecar 拓扑、数据治理要求、P1–P3 落地顺序）；新增 ADR-11、约束 C8、风险 AR-7/AR-8；原第十三/十四章顺延为第十四/十五章</td><td>陈黎</td><td>待定</td></tr>
 <tr><td>V1.0</td><td>2026-12-12</td><td>首次编制。基于需求说明书 V1.2（含 6 位纯数字编号、WBS 自动编排、工期单位配置）完成总体架构设计</td><td>陈黎</td><td>待定</td></tr>
 </tbody></table></div>
 <hr/>
@@ -90,6 +92,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <tr><td>C5</td><td>级联重算 ≤3s（5000 任务规模）</td><td>需求 F-4.4.7</td><td>需要内存图计算 + 增量重算，不可每次全量重排</td></tr>
 <tr><td>C6</td><td>并发在线 ≥200，同计划 ≥50 人编辑</td><td>需求 NFR-02</td><td>需要水平扩展 + 会话粘性 + 分布式锁</td></tr>
 <tr><td>C7</td><td>数据不得出内网，不使用公有云 AI 能力</td><td>行内数据分级</td><td>无外部 LLM 依赖，全部规则引擎本地实现</td></tr>
+<tr><td>C8</td><td>可复用行内既有 AI 知识库平台的内容生产与检索能力，但其技术栈为 Python/FastAPI + Qdrant，与本系统 Java/PostgreSQL 异构</td><td>架构决策（见第十三章）</td><td>复用只能以<strong>旁路服务</strong>形态接入，不得侵入核心事务边界；旁路故障不得影响计划主流程</td></tr>
 </tbody></table></div>
 <h3>1.3 设计原则</h3>
 <ul>
@@ -116,6 +119,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <tr><td>报表统计</td><td>F-4.10.x</td><td>5.6</td></tr>
 <tr><td>投产场景特化</td><td>F-4.11.x</td><td>5.7</td></tr>
 <tr><td>系统管理</td><td>F-4.12.x</td><td>5.8、11</td></tr>
+<tr><td>平台复用与 AI 能力</td><td>非需求驱动（架构决策）</td><td>十三</td></tr>
 </tbody></table></div>
 <hr/>
 <h2>二、架构总览</h2>
@@ -174,6 +178,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <tr><td>ADR-08</td><td>前端 Vue 3 + TypeScript</td><td>React / Angular</td><td>团队既有栈为 Vue，降低交付风险；Composition API 适合复杂甘特组件拆分</td><td>部分甘特生态偏 React，需自研渲染层</td></tr>
 <tr><td>ADR-09</td><td>不引入工作流引擎，审批用状态机自实现</td><td>Flowable / Activiti</td><td>审批仅「提交-审核-批准-发布」四态，引引擎增加运维与学习成本</td><td>后续若审批复杂化需重构</td></tr>
 <tr><td>ADR-10</td><td>文件存储用 MinIO 而非共享 NAS</td><td>NFS / 直接存库</td><td>S3 协议兼容、支持版本与预签名 URL、可离线部署</td><td>增加一个需运维的组件</td></tr>
+<tr><td>ADR-11</td><td>复用既有 AI 知识库平台的能力时，采用<strong>旁路 sidecar</strong> 而非深度融合</td><td>把核心直接建到 Python 平台 / 完全不复用自建</td><td>核心需要多表事务、递归树与图排程，Qdrant 无事务无 JOIN；旁路可独立演进、故障隔离、零侵入核心事务</td><td>多一套 Python 运行时与三个组件的运维面（Qdrant / Ollama / 旁路服务）</td></tr>
 </tbody></table></div>
 <h3>2.3 运行时视图</h3>
 <p>一次典型的「修改任务工期」请求，跨模块调用顺序如下：</p>
@@ -870,6 +875,7 @@ plan --1:N-- plan_member (计划级授权)</code></pre>
 <tr><td>多分行推广</td><td>引入 <code>org_id</code> 逻辑隔离，必要时按组织分库</td></tr>
 <tr><td>审批流复杂化（多级会签、条件分支）</td><td>引入轻量工作流引擎替换自研状态机</td></tr>
 <tr><td>需要与 Project 双向同步</td><td>增加 MS Project 文件（.mpp）解析与导出模块</td></tr>
+<tr><td>需要自动生成汇报材料或历史计划语义检索</td><td>引入 Python 旁路服务（见第十三章），不改动核心事务链路</td></tr>
 </tbody></table></div>
 <h3>12.3 技术债与风险登记</h3>
 <div class="table-wrap"><table>
@@ -881,9 +887,100 @@ plan --1:N-- plan_member (计划级授权)</code></pre>
 <tr><td>AR-4</td><td>自定义列公式性能</td><td>大量公式列导致列表卡顿</td><td>公式结果缓存 + 限制单表公式列数量（建议 ≤10）</td></tr>
 <tr><td>AR-5</td><td>审计表膨胀</td><td>查询变慢、存储压力</td><td>按月分区 + 冷热分离 + 3 年后归档</td></tr>
 <tr><td>AR-6</td><td>浏览器兼容（奇安信/360）</td><td>部分用户无法使用</td><td>上线前实测，出具兼容性清单，引导使用极速模式</td></tr>
+<tr><td>AR-7</td><td>旁路复用引入双运行时（Java + Python）</td><td>部署、监控、补丁面扩大</td><td>旁路服务独立容器组与资源配额；旁路不可用时核心功能不受影响；不共享数据库与 Redis 实例</td></tr>
+<tr><td>AR-8</td><td>计划数据被索引进 Qdrant 形成第二份副本</td><td>备份/留存/权限不覆盖即成为影子数据</td><td>只同步必要字段（名称/阶段/系统/摘要）；纳入同一备份与审计体系；敏感字段不入向量库</td></tr>
 </tbody></table></div>
 <hr/>
-<h2>十三、需求追溯矩阵</h2>
+<h2>十三、与既有 AI 知识库平台的复用设计</h2>
+<h3>13.1 决策背景</h3>
+<p>行内已建成 AI 知识库平台（架构见《AI 知识库项目 架构设计文档》v0.5.6），技术栈为 Python/FastAPI + Qdrant + Ollama，已完成混合检索（BM25 + RRF）、RAG 问答、PPT/信息图/TTS 内容生成，已进入稳定运行阶段。</p>
+<p>业务方提出：本系统能否复用其中同功能的组件。本章给出结论、边界与落地方式。结论先行：<strong>核心不可复用，外围应当复用，且只能以旁路服务（sidecar）形态复用</strong>（ADR-11）。</p>
+<h3>13.2 分层判定</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>层次</th><th>是否复用</th><th>判定理由</th></tr></thead>
+<tbody>
+<tr><td>接入层（Nginx / LB / HTTPS）</td><td>复用（同构配置）</td><td>两者都是标准反向代理配置，可直接沿用运维经验与配置模板</td></tr>
+<tr><td>应用层（FastAPI 核心）</td><td>不复用</td><td>本系统核心依赖声明式事务边界、乐观锁与等保审计；FastAPI 无声明式事务语义</td></tr>
+<tr><td>领域层（排程 / 编号 / WBS）</td><td>不复用</td><td>平台侧无对应能力，且语言栈不同（Python ↔ Java）</td></tr>
+<tr><td>数据层（Qdrant）</td><td>不作主存储，仅作副索引</td><td>Qdrant 无事务、无 JOIN、无递归查询，无法承载任务树与依赖图</td></tr>
+<tr><td>模型层（Ollama + m3e-base）</td><td>复用（限定用途）</td><td>本地推理不出网，符合 C7；但 1.5B 模型不得参与任何调度与风险判定</td></tr>
+<tr><td>内容生产层（PPT / 信息图 / TTS）</td><td>部分复用</td><td>PPT 与信息图直接可用；TTS 必须替换（见 13.4）</td></tr>
+<tr><td>检索层（混合检索 + RRF）</td><td>复用（新 collection）</td><td>可用于历史计划与作业案例的语义检索，与本系统业务库物理隔离</td></tr>
+</tbody></table></div>
+<h3>13.3 复用清单</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>组件</th><th>来源</th><th>在本系统的用途</th><th>复用方式</th><th>主要风险</th></tr></thead>
+<tbody>
+<tr><td><code>ppt_generator.py</code></td><td>content_gen</td><td>由计划数据自动生成投产汇报、割接总结、周报 PPT</td><td>代码级复用，输入改为计划快照 JSON</td><td>模板与行内汇报口径需重做，不能直接沿用知识库模板</td></tr>
+<tr><td><code>infographic_generator.py</code></td><td>content_gen</td><td>割接时间轴、组织机构图、指挥大屏静态图（4 布局 × 4 风格）</td><td>代码级复用</td><td>中文字体需随镜像内置，避免渲染方块</td></tr>
+<tr><td><code>services/retrieval.py</code></td><td>检索核心</td><td>历史计划语义检索：找出以往涉及核心系统的回退作业</td><td>代码级复用，新建独立 collection</td><td>需先修 m3e-base 路径硬编码与 BM25 索引失效机制</td></tr>
+<tr><td>Qdrant + m3e-base</td><td>基础设施</td><td>任务名称/作业说明/历史案例的向量索引</td><td>新增 collection，与知识库隔离</td><td>形成计划数据第二副本，需纳管（见 13.6）</td></tr>
+<tr><td>Ollama（qwen2.5:1.5b）</td><td>基础设施</td><td>计划说明草稿、变更影响摘要、简报初稿</td><td>HTTP 调用，仅生成草稿</td><td>模型能力有限，只允许产出「待人工核改」的文本</td></tr>
+<tr><td>FastAPI 宿主骨架</td><td>api_server.py</td><td>旁路服务的工程骨架（鉴权、路由、健康检查模式）</td><td>模式复用，新建工程</td><td>无鉴权与路径穿越问题不得带入（见 13.4）</td></tr>
+<tr><td>渠道适配思路</td><td>企业微信机器人</td><td>割接提醒推送至企业微信/钉钉</td><td>概念复用</td><td>需接入行内统一消息网关，不直连公网机器人</td></tr>
+</tbody></table></div>
+<h3>13.4 明确不复用的组件</h3>
+<ul>
+<li><strong><code>edge-tts</code>（语音合成）—— 关键排除项</strong>。平台文档称其为「微软神经网络语音，本地合成 MP3」，该描述不成立：<code>edge-tts</code> 实际调用微软在线 TTS 端点，需互联网连通，且会把待合成文本送出内网。在内网环境直接不可用，在等保语境下属数据出域违规。若确需割接节点语音播报，须另选离线引擎（如 piper 或行内已有语音平台），不得沿用该组件。</li>
+<li><strong>Qdrant 作为主存储</strong>。计划数据需要多表事务（任务、变更集、审计同一次提交）、递归树查询与依赖图遍历，三者 Qdrant 均不提供。</li>
+<li><strong>FastAPI 作为核心服务</strong>。核心的并发控制、事务回滚、审计不可篡改依赖 Spring 的事务与 AOP 能力，迁移成本远高于收益。</li>
+<li><strong>1.5B 模型参与决策</strong>。可用于起草文字，不得用于判断工期可行性、依赖冲突或风险等级——这类判断必须由确定性算法给出且可复现。</li>
+<li><strong>BM25 索引直接套用</strong>。平台侧索引有缓存但无失效机制，28599 条 chunk 在文档更新后会陈旧；复用前必须先补「collection 版本号 + TTL 重建」策略。</li>
+<li><strong>平台侧 <code>api_server.py</code> 的下载接口</strong>。其 <code>/api/download/{filename}</code> 直接拼接文件名，存在路径穿越风险；旁路服务必须做路径规范化与白名单。</li>
+</ul>
+<h3>13.5 集成形态</h3>
+<pre class="ascii"><code>+---------------------------------------------------------------+
+|  Java 核心（Spring Boot + PostgreSQL）                          |
+|  计划/任务/WBS/依赖/排程/协同/审计  &lt;-- 唯一事实源              |
++-----------------------------+---------------------------------+
+                              | HTTP 内网调用
+                              | 超时 3s / 熔断 / 重任务走异步任务表
+                              v
++---------------------------------------------------------------+
+|  Python 旁路服务（复用现有 FastAPI 骨架）                       |
+|  +-- content_gen/   PPT、信息图  --&gt; 写 MinIO，回传 fileToken   |
+|  +-- retrieval/     历史计划语义检索 --&gt; Qdrant 独立 collection |
+|  +-- ollama client  草稿生成      --&gt; 本地 11434                |
++-----------------------------+---------------------------------+
+                              |
+              +---------------+---------------+---------------+
+              v               v               v               v
+          Qdrant          Ollama          MinIO          本地模型缓存
+        (副索引)         (草稿)        (产物文件)      (m3e-base)</code></pre>
+<p>旁路服务的五条硬约束：</p>
+<ul>
+<li><strong>只读</strong>：仅接收计划快照或查询条件，不持有计划库连接，不得直接读写 PostgreSQL。</li>
+<li><strong>不回写</strong>：产出的 PPT、信息图、草稿文本一律以「附件」或「建议」形式返回，进入计划必须由人工确认。</li>
+<li><strong>异步优先</strong>：生成类任务（PPT、信息图、批量检索）提交即返回任务号，结果通过任务表轮询或 WS 通知，不阻塞用户操作。</li>
+<li><strong>可降级</strong>：旁路不可用（超时、熔断、模型未加载）时，核心功能完整可用，仅失去自动生成能力，界面提示「材料生成服务暂不可用」。</li>
+<li><strong>独立部署域</strong>：独立容器组与资源配额，独立日志与指标，不与核心共享数据库、Redis、MinIO bucket。</li>
+</ul>
+<h3>13.6 数据治理要求</h3>
+<ul>
+<li><strong>第二副本纳管</strong>：一旦计划文本进入 Qdrant，即形成计划数据的第二份副本，必须纳入同一套备份、留存与访问控制体系；不得成为无人治理的影子数据。</li>
+<li><strong>最小字段原则</strong>：仅同步 <code>task_name</code>、<code>stage</code>、<code>system</code>、作业说明摘要等必要字段；责任人手机号、审批意见、附件正文等敏感内容不入向量库。</li>
+<li><strong>出域边界</strong>：Ollama 为本地推理，不出网；任何需要外部服务的组件（含 edge-tts 类）一律不得引入。提示词组装时须去标识化，禁止携带人员身份信息。</li>
+<li><strong>审计贯通</strong>：旁路服务的调用日志（谁、何时、对哪个计划、生成什么）须进入统一审计，保留期与主系统一致（3 年）。</li>
+<li><strong>索引可重建</strong>：向量索引视为可丢弃的派生数据，任何时候可从业务库重建，不作为唯一来源。</li>
+</ul>
+<h3>13.7 落地顺序与验收</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>阶段</th><th>范围</th><th>前置条件</th><th>验收标准</th></tr></thead>
+<tbody>
+<tr><td>P1</td><td>PPT + 信息图自动生成</td><td>计划快照导出接口可用；字体随镜像内置</td><td>一份 5000 任务计划在 60s 内产出可用的汇报 PPT；核心链路无改动</td></tr>
+<tr><td>P2</td><td>历史计划语义检索</td><td>修复 m3e-base 路径硬编码与 BM25 失效机制；数据 Owner 批准索引字段范围</td><td>Top-5 命中率在 30 份历史计划样本上人工评估 ≥80%</td></tr>
+<tr><td>P3</td><td>LLM 草稿生成</td><td>旁路鉴权与审计贯通；提示词去标识化评审通过</td><td>产出文本均标注「AI 草稿，需人工核改」，且不进入审批流自动流转</td></tr>
+</tbody></table></div>
+<p>三期均<strong>不改变</strong>核心架构：不新增跨库事务、不引入第二写入源、不影响 3s 重算与 99.9% 可用性指标。</p>
+<h3>13.8 复用对架构的净影响</h3>
+<ul>
+<li>新增三个需运维组件（Python 旁路服务、Qdrant、Ollama），运维面扩大（AR-7）。</li>
+<li>新增约束 C8：旁路不得侵入核心事务边界，旁路故障不得影响主流程。</li>
+<li>可用性口径不变：核心 99.9% / 窗口 99.95%，旁路服务单列目标 99%（非窗口关键路径）。</li>
+<li>若业务确认汇报材料并非刚需（AQ-7），则 P1 可整体推迟，架构不因此承担额外复杂度。</li>
+</ul>
+<hr/>
+<h2>十四、需求追溯矩阵</h2>
 <div class="table-wrap"><table>
 <thead><tr><th>需求编号</th><th>需求名称</th><th>架构落点</th><th>设计说明</th></tr></thead>
 <tbody>
@@ -925,8 +1022,8 @@ plan --1:N-- plan_member (计划级授权)</code></pre>
 <tr><td>NFR-07</td><td>浏览器兼容</td><td>9.4</td><td>五类浏览器清单</td></tr>
 </tbody></table></div>
 <hr/>
-<h2>十四、附录</h2>
-<h3>14.1 术语表</h3>
+<h2>十五、附录</h2>
+<h3>15.1 术语表</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>术语</th><th>说明</th></tr></thead>
 <tbody>
@@ -942,7 +1039,7 @@ plan --1:N-- plan_member (计划级授权)</code></pre>
 <tr><td>CSR</td><td>压缩稀疏行，一种紧凑的图存储结构</td></tr>
 <tr><td>物化路径</td><td>把树形层级编码为字符串路径（如 1.2.3）以便查询</td></tr>
 </tbody></table></div>
-<h3>14.2 待确认事项（影响架构落地）</h3>
+<h3>15.2 待确认事项（影响架构落地）</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>编号</th><th>事项</th><th>架构影响</th><th>建议</th></tr></thead>
 <tbody>
@@ -952,8 +1049,10 @@ plan --1:N-- plan_member (计划级授权)</code></pre>
 <tr><td>AQ-4</td><td>变更审批归属部门</td><td>审批流节点配置</td><td>需业务确认，架构已预留多级审批扩展点</td></tr>
 <tr><td>AQ-5</td><td>是否需要与行内变更系统实时联动</td><td>集成层工作量</td><td>建议首期做单号关联，二期做状态同步</td></tr>
 <tr><td>AQ-6</td><td>指挥大屏的部署位置与刷新频率</td><td>部署架构、接口限流</td><td>建议独立只读账号，5s 轮询或 WS 推送</td></tr>
+<tr><td>AQ-7</td><td>汇报材料自动生成（PPT/信息图）是否为刚需</td><td>是否引入旁路服务与 Python 运行时</td><td>建议先确认业务真实频次，再决定是否纳入首期</td></tr>
+<tr><td>AQ-8</td><td>历史计划可否进入向量索引</td><td>数据分级与索引字段范围</td><td>需数据Owner书面确认，且仅同步必要字段</td></tr>
 </tbody></table></div>
-<h3>14.3 参考文档</h3>
+<h3>15.3 参考文档</h3>
 <ul>
 <li>《投产分时计划系统 需求说明书》V1.2</li>
 <li>《商业银行信息科技风险管理指引》</li>
@@ -961,6 +1060,7 @@ plan --1:N-- plan_member (计划级授权)</code></pre>
 <li>PostgreSQL 15 官方文档（分区表、JSONB、GIN 索引）</li>
 <li>Apache POI SXSSF 使用指南</li>
 <li>Microsoft Project 排程规则说明（依赖类型与约束语义参考）</li>
+<li>《AI 知识库项目 架构设计文档》v0.5.6（复用来源，第十三章）</li>
 </ul>
 <hr/>
 <p><strong>文档结束</strong></p>
