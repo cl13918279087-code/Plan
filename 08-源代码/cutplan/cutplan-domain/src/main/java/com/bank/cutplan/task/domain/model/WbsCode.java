@@ -28,19 +28,21 @@ public final class WbsCode implements Comparable<WbsCode> {
         this.level = level;
     }
 
-    /** 解析。空串、非法段、超深均抛 E30103。 */
+    /** 解析。空串、非法段抛 E30223；层级超过 {@link #MAX_DEPTH} 抛 E30202。 */
     public static WbsCode of(String raw) {
         if (raw == null || raw.isBlank()) {
             throw new BusinessException(ErrorCode.E30223, String.valueOf(raw));
         }
         String[] segs = raw.split("\\.", -1);
-        if (segs.length > MAX_DEPTH) {
-            throw new BusinessException(ErrorCode.E30223, raw);
-        }
         for (String seg : segs) {
             if (!isPositiveInt(seg)) {
                 throw new BusinessException(ErrorCode.E30223, raw);
             }
+        }
+        if (segs.length > MAX_DEPTH) {
+            // 超深不是"格式写错"而是"结构越界"，用 E30202 与 I-4 对齐，
+            // 否则前端无法区分"输错字符"与"层级已满"，提示无法给建议。
+            throw new BusinessException(ErrorCode.E30202, String.valueOf(MAX_DEPTH));
         }
         return new WbsCode(raw, segs.length);
     }
@@ -53,7 +55,7 @@ public final class WbsCode implements Comparable<WbsCode> {
         return new WbsCode(String.valueOf(index), 1);
     }
 
-    /** 取第 index 个子节点（index 从 1 起）。超深抛 E30103。 */
+    /** 取第 index 个子节点（index 从 1 起）。超深抛 E30202。 */
     public WbsCode child(int index) {
         if (index < 1) {
             throw new BusinessException(ErrorCode.E30224, String.valueOf(index));

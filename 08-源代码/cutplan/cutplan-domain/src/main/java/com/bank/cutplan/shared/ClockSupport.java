@@ -1,6 +1,7 @@
 package com.bank.cutplan.shared;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -39,6 +40,18 @@ public final class ClockSupport {
 
     public static OffsetDateTime now() {
         return OffsetDateTime.now(clock);
+    }
+
+    /**
+     * 当前时刻的瞬时值，领域对象（TimeRange / 事件时间戳）统一用这个。
+     *
+     * <p>为什么领域层用 Instant 而不是 OffsetDateTime：Instant 是时区无关的
+     * 绝对时间点，两个 Instant 可大小比较不会出歧义；带偏移量的类型一旦
+     * 参与比较，就要求全链路时区一致，而导入文件里的时间往往不带时区。
+     * 时区解释只发生在两处：展示层格式化、导入解析。
+     */
+    public static Instant instant() {
+        return clock.instant();
     }
 
     public static LocalDateTime nowLocal() {
