@@ -55,7 +55,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <thead><tr><th>项目</th><th>内容</th></tr></thead>
 <tbody>
 <tr><td>文档名称</td><td>投产分时计划系统 详细设计说明书</td></tr>
-<tr><td>文档版本</td><td>V1.2</td></tr>
+<tr><td>文档版本</td><td>V1.3</td></tr>
 <tr><td>编制日期</td><td>2026-12-12</td></tr>
 <tr><td>编制人</td><td>陈黎</td></tr>
 <tr><td>评审状态</td><td>待评审</td></tr>
@@ -68,6 +68,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <thead><tr><th>版本</th><th>日期</th><th>修订内容</th><th>编制</th><th>评审</th></tr></thead>
 <tbody>
 <tr><td>V1.0</td><td>2026-12-12</td><td>首次编制。承接架构说明书 V1.1，给出可直接编码与建库的详细设计：模块与依赖规则、领域模型与不变式、九类核心算法伪代码、PostgreSQL DDL、接口 DTO 与错误码、并发与事务实现、前端甘特渲染管线、测试与实施计划</td><td>陈黎</td><td>待定</td></tr>
+<tr><td>V1.3</td><td>2026-12-12</td><td>业务确认剩余 3 项，均按推荐：DD-2 汇总工期不可手工覆盖（A）、DD-6 基线后结构变更须先撤销基线（A，新增撤销基线接口 A-13b 与 E30213）、DD-7 导入整体替换仅管理员（A，新增 E30604）；DD-2/6/7 全部结案</td><td>陈黎</td><td>待定</td></tr>
 <tr><td>V1.2</td><td>2026-12-12</td><td>按业务确认单闭合四项：依赖类型收敛为仅 FS（§3.2 取消枚举、§5.4 正推去掉 switch 与 OR 分支、§3.4 约束表、§5.5.2 唯一性、§6.4 DDL）；前置编号悬空时移除该前置（新增 §5.5.4）；撤销改为多级可配步数 + 预览确认（§5.6.2 重写、错误码 E30402/E30404/E30412 重定义）；确认一期不做资源冲突检测</td><td>陈黎</td><td>待定</td></tr>
 <tr><td>V1.1</td><td>2026-12-12</td><td>业务确认两项关键事项并落入设计：DD-1 编号固定全局流水、不按批次重置（取消 PER_BATCH 序列分支，§5.1/§6.2/§6.9）；DD-5 一个「天」折算 1440 分钟（锁定 <code>dayMinutes</code> 默认与校验区间，§5.7/§6.2）。§13.2 由「待确认」改为「决策记录」</td><td>陈黎</td><td>待定</td></tr>
 </tbody></table></div>
@@ -996,7 +997,7 @@ record Call(String fn, List&lt;FormulaAst&gt; args) implements FormulaAst {}</co
 <tbody>
 <tr><td>SKIP</td><td>已存在编号跳过，只insert新行</td></tr>
 <tr><td>UPDATE</td><td>已存在编号更新非空字段（空单元格不覆盖，避免抹掉数据）</td></tr>
-<tr><td>REPLACE</td><td>以文件为准，计划内文件未出现的任务标记删除（高危，需二次确认 + 自动备份）</td></tr>
+<tr><td>REPLACE</td><td>以文件为准，计划内文件未出现的任务标记删除（<strong>高危：仅管理员角色可用，需二次确认 + 自动备份</strong>；业务角色调用返回 E30604）</td></tr>
 </tbody></table></div>
 <h3>5.10 算法实现的共同要求</h3>
 <ul>
@@ -1207,6 +1208,12 @@ CREATE TABLE sch_baseline (
     published_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT uk_baseline_no UNIQUE (plan_id, baseline_no)
 );</code></pre>
+<p><strong>撤销基线（DD-6 = A，业务确认 2026-12-12）</strong>。基线是冻结凭证，撤销不是删除，而是把它标记为 <code>revoked</code>：<code>sch_baseline.status = 'REVOKED'</code>、记录 <code>revoked_by</code>/<code>revoked_at</code>/<code>revoke_reason</code>，快照数据原样保留、仍可查阅与对比，只是不再构成「当前有效基线」，计划的结构编辑锁随之解除。约束：</p>
+<ul>
+<li><strong>同一计划同一时刻只能有一个 <code>ACTIVE</code> 基线</strong>，撤销后才可发布新基线（部分唯一索引 <code>UNIQUE (plan_id) WHERE status = 'ACTIVE'</code>）。</li>
+<li><strong>撤销需管理员角色 + 填写理由</strong>，理由进审计，不能空。</li>
+<li><strong>撤销后原基线的对比视图仍可用</strong>，历史汇报材料不受影响——撤销的是「结构锁」，不是「历史」。</li>
+</ul>
 <p>基线为什么存全量 <code>jsonb</code> 快照而不是「版本差异链」：基线是法律意义上的冻结凭证，必须能被独立读取和校验；差异链一旦某一环损坏，整条链失效。5000 任务的快照约 2MB（<code>jsonb</code> 无压缩），100 个基线约 200MB，完全可接受。若需压缩，用 <code>pg_dump</code> 级压缩存 <code>bytea</code>。</p>
 <h3>6.7 自定义列</h3>
 <pre class="ascii"><code>CREATE TABLE meta_custom_field (
@@ -1382,6 +1389,7 @@ LIMIT :limit OFFSET :offset;</code></pre>
 <tr><td>A-12</td><td>GET</td><td><code>/plans/{planId}/undo/preview</code></td><td>F-4.4.4</td><td>撤销预览（操作人/时间/摘要/后续变更数）</td></tr>
 <tr><td>A-12b</td><td>POST</td><td><code>/plans/{planId}/undo</code></td><td>F-4.4.4</td><td>执行回退一步（需 previewToken + confirmed）</td></tr>
 <tr><td>A-13</td><td>POST</td><td><code>/plans/{planId}/baselines</code></td><td>F-4.9.1</td><td>发布基线</td></tr>
+<tr><td>A-13b</td><td>POST</td><td><code>/plans/{planId}/baselines/{baselineId}/revoke</code></td><td>F-4.9.1</td><td>撤销基线（管理员 + 理由，解除结构锁）</td></tr>
 <tr><td>A-14</td><td>GET</td><td><code>/plans/{planId}/gantt</code></td><td>F-4.7.1</td><td>甘特视窗数据</td></tr>
 <tr><td>A-15</td><td>POST</td><td><code>/plans/{planId}/exports</code></td><td>F-4.8.1</td><td>发起导出（异步）</td></tr>
 <tr><td>A-16</td><td>GET</td><td><code>/exports/{jobId}</code></td><td>F-4.8.1</td><td>查询导出进度</td></tr>
@@ -1774,7 +1782,8 @@ CREATE INDEX idx_outbox_pending ON msg_outbox(next_retry_at) WHERE status = 'PEN
 <tr><td>E30209</td><td>400</td><td>里程碑任务不能包含子任务</td><td>V4</td></tr>
 <tr><td>E30210</td><td>400</td><td>已锁定时间的汇总任务不能跨父移动</td><td>V5</td></tr>
 <tr><td>E30211</td><td>400</td><td>目标位置超出同级范围</td><td>V6</td></tr>
-<tr><td>E30212</td><td>409</td><td>已发布基线的计划不允许结构性变更</td><td>V7</td></tr>
+<tr><td>E30212</td><td>409</td><td>已发布基线的计划不允许结构性变更，请先撤销基线</td><td>V7 / DD-6</td></tr>
+<tr><td>E30213</td><td>409</td><td>该计划已有生效基线，需先撤销后才能发布新基线</td><td>唯一 ACTIVE 基线</td></tr>
 <tr><td>E30220</td><td>409</td><td>该任务已被他人修改，请刷新后重试</td><td>乐观锁冲突</td></tr>
 <tr><td>E30221</td><td>409</td><td>{0} 正在编辑该任务</td><td>编辑锁被占</td></tr>
 <tr><td>E30222</td><td>404</td><td>任务不存在或已删除</td><td>pk 无效</td></tr>
@@ -1798,6 +1807,7 @@ CREATE INDEX idx_outbox_pending ON msg_outbox(next_retry_at) WHERE status = 'PEN
 <tr><td>E30601</td><td>400</td><td>导入模板缺少必填列：{0}</td><td>表头识别失败</td></tr>
 <tr><td>E30602</td><td>400</td><td>第 {0} 行第 {1} 列数据格式错误</td><td>单元格解析失败</td></tr>
 <tr><td>E30603</td><td>409</td><td>导入文件与当前计划版本不匹配</td><td>导入期间计划被改</td></tr>
+<tr><td>E30604</td><td>403</td><td>整体替换策略仅管理员可用</td><td>DD-7 = A</td></tr>
 <tr><td>E30604</td><td>500</td><td>导出文件生成失败，请重试</td><td>POI/MinIO 异常</td></tr>
 <tr><td>E30605</td><td>413</td><td>文件超过大小限制（{0}MB）</td><td>上传超限</td></tr>
 </tbody></table></div>
@@ -1956,14 +1966,14 @@ CREATE INDEX idx_outbox_pending ON msg_outbox(next_retry_at) WHERE status = 'PEN
 <thead><tr><th>编号</th><th>事项</th><th>影响</th><th>结论（含确认日期）</th></tr></thead>
 <tbody>
 <tr><td>DD-1</td><td>编号是否按批次重置（<code>numbering.scope</code>）</td><td>取号逻辑与唯一索引</td><td><strong>已确认 2026-12-12：全局流水，不按批次重置</strong>；<code>numbering_scope</code> 固定 GLOBAL 并有 CHECK 约束</td></tr>
-<tr><td>DD-2</td><td>汇总任务是否允许人工覆盖工期</td><td>I-6 是否放宽</td><td>待定；默认不允许，必须调叶子</td></tr>
+<tr><td>DD-2</td><td>汇总任务是否允许人工覆盖工期</td><td>I-6 是否放宽</td><td><strong>已确认 2026-12-12：不允许（A）</strong>；汇总工期读时派生，UI 只读，直改返回 E30204，要余量请加缓冲子任务</td></tr>
 <tr><td>DD-3</td><td>是否允许同一对任务存在多条不同类型依赖</td><td>排程取值规则</td><td><strong>已消解（2026-12-12）</strong>：依赖类型只剩 FS，不存在「不同类型」；同一对任务只允许一条依赖（<code>uk_dep</code>）</td></tr>
 <tr><td>DD-4</td><td>撤销是否只支持最近一次</td><td>撤销栈深度</td><td><strong>已确认 2026-12-12：多级撤销</strong>，步数由 <code>undo.max_steps</code> 控制（默认 20），每次回退前展示操作人与变更摘要并二次确认</td></tr>
 <tr><td>DD-5</td><td>一个「天」折算分钟数</td><td>工期换算与展示</td><td><strong>已确认 2026-12-12：1440 分钟/天</strong>；<code>plan_calendar.day_minutes</code> 默认 1440，CHECK 区间 60~1440</td></tr>
-<tr><td>DD-6</td><td>已发布基线计划能否结构性变更</td><td>V7 是否放宽</td><td>待定；默认不能，需先撤销基线</td></tr>
-<tr><td>DD-7</td><td>导入 REPLACE 策略是否开放给业务</td><td>数据风险</td><td>待定；默认仅管理员可用</td></tr>
+<tr><td>DD-6</td><td>已发布基线计划能否结构性变更</td><td>V7 是否放宽</td><td><strong>已确认 2026-12-12：不能（A）</strong>；结构变更须先撤销基线（A-13b，管理员 + 理由 + 审计），时间调整不受限</td></tr>
+<tr><td>DD-7</td><td>导入 REPLACE 策略是否开放给业务</td><td>数据风险</td><td><strong>已确认 2026-12-12：仅管理员（A）</strong>；业务角色调用返回 E30604</td></tr>
 </tbody></table></div>
-<p>DD-1、DD-3、DD-4、DD-5 已闭环（DD-3 因类型收敛自动消解），S1/S2 的关键口径已确定。剩余 DD-2（汇总工期可否手工覆盖）、DD-6（基线后能否改结构）、DD-7（导入 REPLACE 开放范围）三项可在对应阶段前定，未定期间按上表默认取向实现。资源冲突检测已由业务确认为一期不做（Q5），数据模型不引入资源维度。</p>
+<p><strong>DD-1 ~ DD-7 七项全部结案，无设计待决项</strong>。DD-2/DD-6/DD-7 于 2026-12-12 按推荐确认；DD-3 因依赖类型收敛为 FS 自动消解；DD-1/DD-4/DD-5 已于当日确认。资源冲突检测由业务确认为一期不做（Q5），数据模型不引入资源维度。</p>
 <h3>13.3 与其他文档的关系</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>文档</th><th>编号</th><th>关系</th></tr></thead>
