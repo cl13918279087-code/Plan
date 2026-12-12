@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>投产分时计划管理系统 需求说明书</title>
+<style>
+:root { --ink:#1a1a1a; --muted:#5b6472; --line:#d7dce5; --brand:#1F3864; --brand2:#2E5496; --zebra:#f4f7fb; }
+* { box-sizing: border-box; }
+body { margin:0; padding:0; background:#eceff4;
+  font-family: "PingFang SC","Songti SC","Microsoft YaHei",-apple-system,sans-serif;
+  color:var(--ink); line-height:1.75; font-size:15px; }
+.page { max-width: 1080px; margin: 0 auto; background:#fff; padding: 56px 64px 80px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+h1 { font-size: 27px; color: var(--brand); margin: 0 0 26px; padding-bottom: 14px;
+  border-bottom: 3px solid var(--brand); font-weight: 700; letter-spacing:.5px; }
+h2 { font-size: 21px; color: var(--brand); margin: 44px 0 16px; padding-left: 12px;
+  border-left: 5px solid var(--brand2); font-weight: 700; }
+h3 { font-size: 17px; color: var(--brand2); margin: 30px 0 12px; font-weight: 700; }
+h4 { font-size: 15px; color: #333; margin: 22px 0 10px; font-weight: 700; }
+p { margin: 10px 0; text-align: justify; }
+hr { border: none; border-top: 1px solid var(--line); margin: 34px 0; }
+ul { margin: 10px 0 10px 4px; padding-left: 22px; }
+li { margin: 6px 0; }
+blockquote { margin: 14px 0; padding: 10px 16px; background:#f6f8fb;
+  border-left: 4px solid #b8c4d9; color: var(--muted); }
+code { background:#f1f3f7; border:1px solid #e2e6ee; border-radius:4px;
+  padding: 1px 5px; font-family: "SF Mono",Menlo,Consolas,monospace; font-size: 13px; color:#b3306b; }
+a { color: var(--brand2); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.table-wrap { overflow-x: auto; margin: 14px 0 22px; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+thead th { background: var(--brand); color: #fff; font-weight: 600; text-align: left;
+  padding: 9px 11px; border: 1px solid var(--brand); white-space: nowrap; }
+tbody td { padding: 8px 11px; border: 1px solid var(--line); vertical-align: top; }
+tbody tr:nth-child(even) { background: var(--zebra); }
+@media print {
+  body { background:#fff; }
+  .page { max-width:none; box-shadow:none; padding: 0; }
+  h2, h3 { page-break-after: avoid; }
+  table, tr { page-break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+<h1>投产分时计划管理系统 需求说明书</h1>
+<div class="table-wrap"><table>
+<thead><tr><th>项目</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>文档名称</td><td>投产分时计划管理系统 需求说明书</td></tr>
+<tr><td>文档编号</td><td>REQ-CUT-2026-001</td></tr>
+<tr><td>文档版本</td><td>V1.1</td></tr>
+<tr><td>文档状态</td><td>待评审（Review）</td></tr>
+<tr><td>编制日期</td><td>2026-12-12</td></tr>
+<tr><td>编制人</td><td>陈黎</td></tr>
+<tr><td>审核人</td><td></td></tr>
+<tr><td>批准人</td><td></td></tr>
+</tbody></table></div>
+<hr/>
+<h2>修订记录</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>版本</th><th>日期</th><th>修订内容</th><th>修订人</th><th>审核</th></tr></thead>
+<tbody>
+<tr><td>V1.0</td><td>2026-12-12</td><td>依据业务方提出的 7 项初步需求，补充形成完整需求说明书</td><td>陈黎</td><td>待定</td></tr>
+<tr><td>V1.1</td><td>2026-12-12</td><td>补充 WBS 编号自动编排、任务层级升级/降级与跨层级拖拽需求（新增 F-4.1.5、F-4.1.6，同步更新数据模型、验收标准、附录与待确认事项）</td><td>陈黎</td><td>待定</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>目录</h2>
+<ul>
+<li>文档说明</li>
+<li>项目背景与目标</li>
+<li>总体设计原则与用户角色</li>
+<li>功能需求</li>
+<li>数据模型</li>
+<li>接口需求</li>
+<li>非功能需求</li>
+<li>验收标准</li>
+<li>实施与交付</li>
+<li>风险与约束</li>
+<li>待确认事项</li>
+<li>附录</li>
+</ul>
+<hr/>
+<h2>一、文档说明</h2>
+<h3>1.1 编制目的</h3>
+<p>本文档用于明确「投产分时计划管理系统」的建设目标、功能范围、业务规则、数据模型与非功能性指标，作为需求评审、方案设计、开发实现、测试验收和上线推广的统一依据。</p>
+<h3>1.2 适用范围</h3>
+<p>适用于本行（公司）信息系统投产、版本上线、基础设施割接、灾备切换等需要按分钟级时间轴协同编排的变更实施场景，覆盖计划编制、评审发布、执行打点、复盘归档的完整生命周期。</p>
+<h3>1.3 读者对象</h3>
+<ul>
+<li><strong>业务方 / 需求提出人</strong>：确认业务规则与验收标准，重点阅读第三、四、八、十一章。</li>
+<li><strong>架构与开发人员</strong>：理解功能边界与数据模型，重点阅读第四、五、六、七章。</li>
+<li><strong>测试人员</strong>：依据第八章验收标准与需求编号编写测试用例。</li>
+<li><strong>运维与实施人员</strong>：依据第九章实施计划与交付物清单准备上线。</li>
+</ul>
+<h3>1.4 术语与缩略语</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>术语</th><th>英文 / 缩写</th><th>定义说明</th></tr></thead>
+<tbody>
+<tr><td>投产（割接）</td><td>Cut-over</td><td>将新版本系统、变更内容投入生产环境并完成验证的全过程</td></tr>
+<tr><td>分时计划</td><td>Time-phased Plan</td><td>以分钟为最小粒度，明确每项任务开始时间与完成时间的实施计划</td></tr>
+<tr><td>固定编号</td><td>Task ID</td><td>系统生成、全局唯一、创建后终生不变的任务标识，是任务间相互引用的唯一凭据</td></tr>
+<tr><td>WBS</td><td>Work Breakdown Structure</td><td>工作分解结构，即任务的层级分解（如 批次 → 阶段 → 子系统 → 作业）</td></tr>
+<tr><td>前置任务</td><td>Predecessor</td><td>必须在当前任务开始或完成之前开始或完成的任务</td></tr>
+<tr><td>依赖类型</td><td>FS / SS / FF / SF</td><td>完成—开始、开始—开始、完成—完成、开始—完成四种任务衔接关系</td></tr>
+<tr><td>滞后量</td><td>Lag</td><td>两个任务之间的时间间隔，正值为延迟、负值为提前（可重叠）</td></tr>
+<tr><td>级联重算</td><td>Cascade Reschedule</td><td>前置任务时间变化后，自动重新计算其后继任务时间的过程</td></tr>
+<tr><td>关键路径</td><td>Critical Path</td><td>决定整体完工时间的最长任务链，链上任一任务延期将直接导致整体延期</td></tr>
+<tr><td>基线</td><td>Baseline</td><td>经评审冻结的计划时间快照，作为执行偏差对比的依据</td></tr>
+<tr><td>割接窗口</td><td>Cut-over Window</td><td>允许实施变更的时间区间（如当日 22:00 至次日 06:00）</td></tr>
+<tr><td>映射方案</td><td>Mapping Profile</td><td>系统字段与 Excel 模板列 / 单元格之间对应关系的可复用配置</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>二、项目背景与目标</h2>
+<h3>2.1 业务背景</h3>
+<p>投产实施是本行科技条线风险最高的作业环节之一。一次典型的应用版本投产，通常涉及数十个系统、上百名实施与业务人员、上千个作业步骤，且必须在有限的停机窗口内按严格时序完成。当前各团队普遍使用 Excel 或 Microsoft Project 编制计划，存在版本分散、编号不统一、前置关系靠人工推演等问题，已难以支撑多系统协同的精细化管控要求。</p>
+<h3>2.2 现状痛点</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>序号</th><th>现状痛点</th><th>造成的后果</th><th>对应需求</th></tr></thead>
+<tbody>
+<tr><td>P1</td><td>计划分散在各团队 Excel / Project 文件中，各自一版</td><td>版本混乱、口径不一，评审时无法确认哪份是准版</td><td>F-4.6、F-4.9</td></tr>
+<tr><td>P2</td><td>任务依靠「名称 + 行号」识别，重名与改名频繁</td><td>沟通时无法精准指代某一步骤，交接易出错</td><td>F-4.1.2</td></tr>
+<tr><td>P3</td><td>前置关系写在备注里或口头传达，无结构化数据</td><td>连锁影响只能靠人脑推演，容易漏判</td><td>F-4.3、F-4.4</td></tr>
+<tr><td>P4</td><td>一处变更需逐条手工修改后续所有任务时间</td><td>修改工作量大、必然漏改，计划迅速失真</td><td>F-4.4</td></tr>
+<tr><td>P5</td><td>各系统上报表格式不同，汇总靠复制粘贴</td><td>汇总耗时长、格式错乱、易遗漏任务</td><td>F-4.8.2</td></tr>
+<tr><td>P6</td><td>投产当天无法实时掌握「此刻该做什么、是否超时」</td><td>指挥调度靠电话问询，异常发现滞后</td><td>F-4.11</td></tr>
+<tr><td>P7</td><td>修改无留痕，事后复盘无据可依</td><td>问题定责与经验沉淀困难</td><td>F-4.6.5、F-4.9</td></tr>
+<tr><td>P8</td><td>计划与执行两张皮，实际完成情况不回流</td><td>无法沉淀历史工时，下次计划仍凭经验拍脑袋</td><td>F-4.10、F-4.11</td></tr>
+</tbody></table></div>
+<h3>2.3 建设目标</h3>
+<ul>
+<li><strong>统一单一数据源</strong>：全行投产分时计划集中管理，任何人任何时刻看到的都是同一份计划。</li>
+<li><strong>变更分钟级闭环</strong>：前置任务变更后，影响范围内的后继任务自动重排，重排耗时从小时级降至 1 分钟以内。</li>
+<li><strong>编号即契约</strong>：每个任务拥有唯一固定编号，所有沟通、依赖、导出、通知均以编号为准，杜绝指代歧义。</li>
+<li><strong>编制效率提升 50% 以上</strong>：通过模板、批量操作、自定义列、映射导出，大幅减少重复录入与手工汇总。</li>
+<li><strong>执行过程可视可追</strong>：投产期间以时间轴实时呈现执行状态、超时告警与关键路径，全量操作留痕可追溯。</li>
+</ul>
+<h3>2.4 项目范围</h3>
+<p><strong>范围内：</strong></p>
+<ul>
+<li>计划的创建、编制、评审、发布、冻结、执行、复盘全流程管理。</li>
+<li>任务与依赖关系的建模、自动排程与级联重算。</li>
+<li>自定义字段、多视图展示、多人实时协同编辑。</li>
+<li>Excel 导入导出及基于映射文件的自定义格式输出。</li>
+<li>投产执行打点、超时预警、指挥视图与统计报表。</li>
+</ul>
+<p><strong>范围外（本期不建设）：</strong></p>
+<ul>
+<li>资源成本与工时成本核算（仅记录人力投入，不做成本计算）。</li>
+<li>替代现有变更管理 / 工单系统的审批主流程（本系统以单号关联并回写状态）。</li>
+<li>替代监控告警平台、自动化发布平台（仅对接，不做实施引擎）。</li>
+<li>财务结算、供应商考核等周边业务。</li>
+</ul>
+<hr/>
+<h2>三、总体设计原则与用户角色</h2>
+<h3>3.1 设计原则</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>原则</th><th>含义</th><th>对设计的约束</th></tr></thead>
+<tbody>
+<tr><td>单一数据源</td><td>一个投产批次只有一份有效计划</td><td>所有视图、导出、通知均取自同一份数据，不允许离线副本作为准版</td></tr>
+<tr><td>编号优先</td><td>任务以固定编号为第一标识</td><td>依赖、引用、通知、导出均以编号为键，名称仅作展示</td></tr>
+<tr><td>时间轴一致</td><td>全部时间基于统一日历与时区计算</td><td>存储用 UTC，展示按用户时区，工期按任务所属日历折算</td></tr>
+<tr><td>变更可回溯</td><td>任何修改均可追责、可回滚</td><td>字段级留痕 + 快照 + 基线，撤销与回滚不物理删除历史</td></tr>
+<tr><td>协同优先</td><td>多人同时维护是常态而非例外</td><td>并发冲突必须显式提示，不允许静默覆盖</td></tr>
+<tr><td>导出即交付</td><td>对外交付物由系统直接生成</td><td>映射文件机制保证格式零二次加工</td></tr>
+</tbody></table></div>
+<h3>3.2 用户角色与权限</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>角色</th><th>典型人员</th><th>主要职责</th><th>关键权限</th></tr></thead>
+<tbody>
+<tr><td>系统管理员</td><td>科技管理部</td><td>组织人员、字典、编号规则、全局参数维护</td><td>全部配置权限，不含业务数据编辑</td></tr>
+<tr><td>计划管理员</td><td>投产牵头人</td><td>创建计划、分配协作者、发布 / 冻结、建立基线</td><td>计划内全量编辑、审批、删除</td></tr>
+<tr><td>计划编制人</td><td>系统负责人 / 厂商 PM</td><td>维护所辖任务的属性、时间、前置关系</td><td>授权范围内任务的增删改</td></tr>
+<tr><td>任务责任人</td><td>实施工程师</td><td>执行任务、打点上报实际时间、填写验证结果</td><td>仅本人任务的状态与实际执行字段</td></tr>
+<tr><td>审批人</td><td>处长 / 部门负责人</td><td>评审计划、审批变更申请与基线</td><td>审批动作 + 全量只读</td></tr>
+<tr><td>观察者 / 指挥席</td><td>值班领导、监控岗</td><td>查看计划与执行态势，不参与编辑</td><td>全量只读、大屏访问</td></tr>
+</tbody></table></div>
+<blockquote>权限可按计划 / 阶段 / 系统进一步细化数据范围。</blockquote>
+<hr/>
+<h2>四、功能需求</h2>
+<p>本章按功能域组织，各项需求编号形如 <code>F-4.x.y</code>，作为需求追踪与测试用例的锚点。标注「建议」为实现方案推荐，需业务确认。</p>
+<h3>4.1 计划与任务管理</h3>
+<h4>4.1.1 计划层级结构（F-4.1.1）</h4>
+<p>系统采用「投产批次 → 阶段 → 任务」三级结构，任务本身支持多级 WBS 分解（建议不超过 5 层）。</p>
+<ul>
+<li><strong>投产批次</strong>：一次投产的最小管理单元，包含批次名称、投产日期、割接窗口、涉及系统清单、总负责人。</li>
+<li><strong>阶段</strong>：批次下的阶段划分，如「投产准备 / 停机 / 部署 / 数据 / 验证 / 启服 / 收尾」，阶段可自定义。</li>
+<li><strong>任务</strong>：可再分解为子任务；父任务为汇总任务，其时间由子任务自动汇总（最早开始、最晚完成），默认不可手工修改。</li>
+<li>同一批次下的任务可归属不同系统，支持按系统维度筛选与授权。</li>
+</ul>
+<h4>4.1.2 任务唯一固定编号（F-4.1.2）</h4>
+<p>这是全部需求的基础，必须严格实现。</p>
+<ul>
+<li><strong>唯一性</strong>：编号在系统内全局唯一，建议规则为「批次号-系统码-阶段码-四位流水」（示例见附录 A）。</li>
+<li><strong>不可变性</strong>：编号在任务创建时由系统自动生成，生成后任何角色均不可编辑；管理员可在编制期通过专用「编号重排」功能调整，且必须记录新旧映射。</li>
+<li><strong>不复用</strong>：任务删除后编号作废并永久保留在作废清单中，不得分配给新任务，避免历史文档追溯时指代错乱。</li>
+<li><strong>可外部对齐</strong>：管理员创建时可手工指定编号，用于与既有 Excel 计划或变更工单号对齐，须通过唯一性校验。</li>
+<li><strong>展示规则</strong>：编号与任务名称并存展示；所有下拉选择、依赖引用、通知消息、导出文件均以编号为主键，名称仅作辅助识别。</li>
+<li><strong>导入保留</strong>：Excel 导入的任务编号原样保留；若冲突，提供三种策略：跳过 / 生成新编号并记录映射表 / 覆盖原任务（需二次确认）。</li>
+</ul>
+<h4>4.1.3 任务属性（F-4.1.3）</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>属性分组</th><th>包含字段</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>基础信息</td><td>固定编号、任务名称、所属阶段、所属系统 / 应用、任务类型、WBS 层级</td><td>任务类型如：停机、备份、部署、数据变更、验证、启服、回退、通知</td></tr>
+<tr><td>时间信息</td><td>计划开始、计划完成、工期、所属日历、是否里程碑</td><td>时间精度到分钟，详见 4.2</td></tr>
+<tr><td>依赖信息</td><td>前置任务编号、依赖类型、滞后量、约束类型</td><td>详见 4.3、4.4</td></tr>
+<tr><td>责任信息</td><td>责任人、执行人、验证人、所属团队 / 厂商</td><td>责任人唯一，执行人可多人</td></tr>
+<tr><td>执行信息</td><td>状态、进度、实际开始、实际完成、验证结果、异常说明</td><td>由打点更新，详见 4.11</td></tr>
+<tr><td>投产特化</td><td>变更单号、环境、风险等级、是否可回退点、回退任务组、影响范围说明</td><td>支撑割接场景管控</td></tr>
+<tr><td>附件与备注</td><td>附件、备注、检查清单</td><td>附件支持文档、脚本、截图，单文件建议 ≤50MB</td></tr>
+</tbody></table></div>
+<h4>4.1.4 任务操作（F-4.1.4）</h4>
+<ul>
+<li>单条增 / 删 / 改 / 复制；复制时自动生成新编号，保留除时间外的属性。</li>
+<li>批量操作：批量修改责任人、阶段、系统、状态、风险等级及自定义字段值。</li>
+<li>行内快速新增：表格视图末行回车即新增，自动继承上一行的阶段与系统。</li>
+<li><strong>任务模板库</strong>：将常用作业步骤（如「数据库备份 → 应用停机 → 版本部署 → 健康检查」）保存为模板，一键插入并自动编排依赖与相对时间。</li>
+<li><strong>删除保护</strong>：删除任务时若存在后继任务，必须提示「该任务被 N 个任务依赖」并阻止直接删除，需先解除依赖或选择「后继任务前置置空并告警」。</li>
+<li><strong>回收站</strong>：删除任务进入回收站保留 30 天，可恢复且编号不变。</li>
+</ul>
+<h4>4.1.5 WBS 编号自动编排（F-4.1.5）</h4>
+<p>WBS 编号与固定编号是两套并行标识，必须先区分清楚，否则会出现「重排后依赖错乱」的严重问题。</p>
+<div class="table-wrap"><table>
+<thead><tr><th>对比项</th><th>固定编号（Task ID）</th><th>WBS 编号（WBS Code）</th></tr></thead>
+<tbody>
+<tr><td>本质含义</td><td>任务的永久身份</td><td>任务在计划结构中的位置</td></tr>
+<tr><td>生成方式</td><td>创建时生成，终生不变</td><td>由系统按层级与兄弟顺序自动编排</td></tr>
+<tr><td>是否可变</td><td>不可变</td><td>随增删、移动、升降级自动重排</td></tr>
+<tr><td>主要用途</td><td>依赖引用、跨团队沟通、历史追溯</td><td>汇报、打印、按章节阅读、与文档章节对应</td></tr>
+<tr><td>唯一性</td><td>全局唯一</td><td>同一时刻在同一计划内唯一，重排后编号可变</td></tr>
+<tr><td>冲突处理</td><td>冲突即报错</td><td>重排即刷新，历史版本保留当时的 WBS 值</td></tr>
+</tbody></table></div>
+<p><strong>自动生成规则</strong></p>
+<ul>
+<li>顶层任务自 1 起顺序编号，子任务为「父编号.序号」，形成 1、1.1、1.1.1 的层级结构。</li>
+<li>最大支持 8 级，建议业务不超过 5 级（过深会影响可读性与导出排版）。</li>
+<li>编号随结构变化实时刷新，规则由系统统一执行，不依赖人工维护。</li>
+</ul>
+<p><strong>重排触发时机</strong></p>
+<div class="table-wrap"><table>
+<thead><tr><th>操作</th><th>重排范围</th></tr></thead>
+<tbody>
+<tr><td>新增任务</td><td>同父节点下该位置及其后的兄弟序号顺延</td></tr>
+<tr><td>删除任务</td><td>同父节点下后续兄弟序号前移，其子孙一并移除</td></tr>
+<tr><td>拖动排序 / 升降级</td><td>原父节点与新父节点下同级序号全部重排</td></tr>
+<tr><td>批量导入 / 模板插入</td><td>按导入后的最终结构统一重排</td></tr>
+<tr><td>任务复制</td><td>副本插入位置确定后重排</td></tr>
+</tbody></table></div>
+<p><strong>关键约束</strong></p>
+<ul>
+<li>重排<strong>只改 WBS 编号，不触发依赖重算与时间重算</strong>，WBS 与排程引擎完全解耦。</li>
+<li>所有依赖、通知、导出映射、变更日志一律以固定编号为键，WBS 变化不影响任何引用关系与历史记录。</li>
+<li>每次重排记入变更日志（记录旧 WBS 与新 WBS），保证历史文档可对照。</li>
+</ul>
+<p><strong>格式配置</strong></p>
+<ul>
+<li>默认格式：纯数字点分层级，如 <code>1.2.3</code>。</li>
+<li>支持自定义掩码，类似 Project 的 WBS 代码格式：可设前缀（如 <code>PH</code>、批次号）、分隔符（<code>.</code> 或 <code>-</code>）、是否每级固定位数（如 <code>01.02.03</code>）。</li>
+<li>可选「按阶段重置」：每个阶段内 WBS 从 1 重新开始（需与业务确认，见 Q13）。</li>
+<li>表格与甘特图行首均展示 WBS，表格支持按层级缩进显示，可折叠/展开子树。</li>
+</ul>
+<h4>4.1.6 层级调整：升级、降级与跨层级拖拽（F-4.1.6）</h4>
+<p>要求与 Microsoft Project 的大纲操作习惯保持一致，降低学习成本。</p>
+<p><strong>三种层级操作</strong></p>
+<div class="table-wrap"><table>
+<thead><tr><th>操作</th><th>含义</th><th>结果</th></tr></thead>
+<tbody>
+<tr><td>降级（Indent）</td><td>任务成为其上方相邻同级任务的子任务</td><td>层级 +1，WBS 追加一段</td></tr>
+<tr><td>升级（Outdent）</td><td>任务上移一级，成为原父任务的同级兄弟</td><td>层级 −1，WBS 减少一段</td></tr>
+<tr><td>跨层级拖拽</td><td>直接拖动行到目标位置，由落点决定层级</td><td>层级按落点重算，WBS 全量重排</td></tr>
+</tbody></table></div>
+<p><strong>拖拽交互要求</strong></p>
+<ul>
+<li>表格视图与甘特图视图均支持按住行拖拽；拖拽过程中实时显示落点指示线、目标层级缩进预览、以及调整后的 WBS 编号预览。</li>
+<li>落点判定规则：</li>
+<li>落在某任务行的<strong>中部</strong>→ 成为该任务的同级，插入其前后；</li>
+<li>落在某任务行的<strong>右缩进区</strong>→ 成为该任务的子任务（降级）；</li>
+<li>落在某任务行的<strong>左边缘</strong>→ 成为该任务父级的同级（升级）。</li>
+<li>拖动父任务时，其全部子孙任务整体跟随移动，内部层级与相对 WBS 保持不变的相对关系。</li>
+<li>拖拽松手后先给出变更预览（受影响任务数、层级变化、WBS 新旧对照），确认后生效；影响范围大时可一键撤销。</li>
+</ul>
+<p><strong>校验规则</strong></p>
+<div class="table-wrap"><table>
+<thead><tr><th>校验项</th><th>处理方式</th></tr></thead>
+<tbody>
+<tr><td>升级到第 0 级（无父可升）</td><td>阻断，按钮置灰</td></tr>
+<tr><td>降级时上方无相邻同级任务</td><td>阻断，提示「需先有同级任务才可降级」</td></tr>
+<tr><td>拖拽成环（把父任务拖入自己的子孙中）</td><td>阻断，高亮非法落点</td></tr>
+<tr><td>降级后父任务变为汇总任务</td><td>允许，父任务时间改为由子任务汇总，自动重算</td></tr>
+<tr><td>末尾子任务被移走后父任务无子任务</td><td>允许，父任务自动转为普通任务，恢复可编辑时间</td></tr>
+<tr><td>跨阶段 / 跨系统拖拽</td><td>提示归属变更，确认后执行并记录变更日志</td></tr>
+<tr><td>超过最大层级（8 级）</td><td>阻断，提示已达层级上限</td></tr>
+</tbody></table></div>
+<p><strong>配套能力</strong></p>
+<ul>
+<li>支持选中多个任务批量升级 / 降级，批量操作按选中顺序自下而上依次执行，保证结果可预期。</li>
+<li>升降级与拖拽全部计入 20 步撤销栈，可整体回退（含 WBS 重排结果）。</li>
+<li>提供「全部展开 / 折叠到 N 级 / 仅显示某责任人任务」等大纲工具栏操作。</li>
+<li>导入 Excel 时若含层级列（如「层级」「父任务」列）或 WBS 列，按映射还原层级结构；WBS 列仅作参考，以结构为准重新编排。</li>
+</ul>
+<h3>4.2 时间管理（精确到年月日时分）</h3>
+<h4>4.2.1 时间精度与格式（F-4.2.1）</h4>
+<ul>
+<li>计划开始、计划完成、实际开始、实际完成，精度均为<strong>分钟</strong>，格式统一为 <code>YYYY-MM-DD HH:mm</code>。</li>
+<li>输入支持智能补全：输入「20:30」自动补当天日期；输入「12-13 02:00」自动补当年年份。</li>
+<li>存储统一为 UTC 时间戳，展示按用户时区（默认 Asia/Shanghai）转换，跨时区协作不产生歧义。</li>
+<li>禁止秒级输入；内部若存在秒，统一按分钟显示，导出时去除秒。</li>
+</ul>
+<h4>4.2.2 工期与日历（F-4.2.2）</h4>
+<ul>
+<li>工期单位支持分钟 / 小时 / 天，同一计划内可混用，内部统一折算为分钟。</li>
+<li>工期与「开始 + 完成」三者联动：录入任意两个自动推算第三个（按任务所属日历折算）。</li>
+<li><strong>工作日历</strong>：预置「7×24 连续日历」（建议默认，割接作业多跨夜连续进行）、「标准工作日历（9:00–18:00，含午休）」「节假日日历」，支持自定义并指定到任务。</li>
+<li><strong>割接窗口</strong>：批次级可定义多个允许作业的时间窗口，任务时间超出窗口时给出阻断或强告警（可配置）。</li>
+<li>跨零点任务允许存在，甘特图按连续时间轴绘制，不做按日截断。</li>
+<li>里程碑任务工期为 0，仅有一个时间点，甘特图以菱形标记。</li>
+</ul>
+<h4>4.2.3 时间校验规则（F-4.2.3）</h4>
+<ul>
+<li>计划开始时间必须早于或等于计划完成时间。</li>
+<li>任务时间不得早于该批次设定的「计划基准日」。</li>
+<li>任务时间不得超出所属阶段的时间范围（若阶段设定了边界）。</li>
+<li>汇总任务由系统自动汇总，不参与上述校验。</li>
+<li>实际时间允许与计划不一致，但需填写偏差原因（可配置阈值，如偏差 &gt;30 分钟时必填）。</li>
+</ul>
+<h3>4.3 前置依赖管理（以固定编号直接引用）</h3>
+<h4>4.3.1 依赖表达方式（F-4.3.1）</h4>
+<ul>
+<li>「前置任务」字段直接填写前置任务的<strong>固定编号</strong>，支持一行填写多个（逗号 / 空格 / 换行分隔）。</li>
+<li>录入时提供联想：输入编号前缀或名称关键字即弹出候选列表，显示「编号 + 名称 + 计划时间」，选中后自动填入编号。</li>
+<li>依赖关系独立存储于关系表（前置编号、后置编号、类型、滞后量），任务上的前置字段为逻辑视图，两者实时同步。</li>
+<li>支持四种类型：FS（完成—开始，默认）、SS（开始—开始）、FF（完成—完成）、SF（开始—完成）。</li>
+<li><strong>滞后量 Lag</strong>：支持正负值，单位分钟（可写 <code>30m</code> / <code>2h</code> / <code>1d</code>）。例：<code>FS+30m</code> 表示前置完成后 30 分钟才可开始；<code>SS-15m</code> 表示可与前置同时开始并提前 15 分钟。</li>
+<li>多前置默认「全部满足（AND）」；「任一满足（OR）」作为可选项提供，默认关闭（见 Q2）。</li>
+</ul>
+<h4>4.3.2 依赖录入方式（F-4.3.2）</h4>
+<ul>
+<li>表格视图：在「前置任务」列直接填写编号，支持从 Excel 批量粘贴整列。</li>
+<li>甘特图：从任务条拖拽连线到目标任务条建立依赖，自动识别类型。</li>
+<li>面板式：任务详情页提供「前置 / 后置」双向面板，可查看「谁依赖我」的被引用列表。</li>
+<li>批量导入：Excel 导入时按映射解析前置编号列，一次性建立全部关系。</li>
+</ul>
+<h4>4.3.3 依赖校验（F-4.3.3）</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>校验项</th><th>处理方式</th><th>提示文案示例</th></tr></thead>
+<tbody>
+<tr><td>前置编号不存在</td><td>阻断保存</td><td>编号 CUT-0012 不存在，请检查是否输入错误</td></tr>
+<tr><td>自依赖</td><td>阻断保存</td><td>任务不能依赖自身</td></tr>
+<tr><td>循环依赖</td><td>阻断保存并高亮环路</td><td>检测到循环依赖：A001 → A005 → A009 → A001</td></tr>
+<tr><td>跨计划依赖</td><td>需授权后允许，并标记外部依赖</td><td>该前置属于批次 2026Q3-XX，属跨计划依赖</td></tr>
+<tr><td>依赖已被删除的任务</td><td>阻断，要求重新指定</td><td>前置 A003 已删除，请重新选择</td></tr>
+<tr><td>前置已完成后再新增依赖</td><td>允许但提示重算</td><td>前置已完成，保存后将触发后继时间重算</td></tr>
+<tr><td>前置完成晚于后置开始</td><td>保存后以冲突清单提示</td><td>共 3 处时序冲突，建议调整</td></tr>
+</tbody></table></div>
+<h4>4.3.4 依赖可视化（F-4.3.4）</h4>
+<ul>
+<li>甘特图以箭头展示依赖关系，悬停显示「编号 / 类型 / 滞后量」。</li>
+<li><strong>影响链分析</strong>：选中任务后可向上展开全部上游、向下展开全部下游，用于评估变更爆炸半径。</li>
+<li><strong>关键路径</strong>：自动识别决定总工期的任务链并高亮。</li>
+</ul>
+<h3>4.4 自动排程与级联联动（核心需求）</h3>
+<h4>4.4.1 排程触发条件（F-4.4.1）</h4>
+<p>以下任一操作保存后自动触发受影响范围重算：</p>
+<ul>
+<li>修改任务的计划开始 / 完成时间或工期。</li>
+<li>新增、删除、修改依赖关系（含类型与滞后量）。</li>
+<li>修改任务所属日历或批次割接窗口。</li>
+<li>批量调整（如整体平移某阶段全部任务）。</li>
+<li>删除或恢复任务。</li>
+</ul>
+<p>以下操作<strong>不触发</strong>重排：更新实际时间、更新状态与进度、修改备注与非时间类自定义字段。执行偏差由「重排剩余工作」按钮手动触发。</p>
+<h4>4.4.2 排程算法（F-4.4.2）</h4>
+<ul>
+<li><strong>拓扑排序</strong>：先对受影响子图排序，存在环则中止并提示环路。</li>
+<li><strong>正推计算</strong>：按依赖类型与滞后量，计算每个后继任务的最早可开始与最早可完成时间。</li>
+<li><strong>逆推计算</strong>（可选）：按批次截止时间反算最晚可完成时间，识别时差与关键路径。</li>
+<li><strong>约束优先</strong>：任务若设置了强制约束（见 4.4.5），约束优先于依赖计算结果，冲突时以告警呈现而非静默覆盖。</li>
+<li><strong>仅算受影响范围</strong>：只重算被变更任务的下游闭包，不做全计划重排，保证性能与结果可预期。</li>
+</ul>
+<h4>4.4.3 变更预览与确认（F-4.4.3）</h4>
+<p>为避免「一点改错、全盘错乱」，重算前必须给出预览：</p>
+<ul>
+<li>弹出「影响分析」面板：受影响任务数、涉及系统数、涉及责任人数。</li>
+<li>以表格列出每个受影响任务变更前后的计划开始 / 完成时间与偏移量（提前 / 延迟 N 分钟），可导出。</li>
+<li>超出割接窗口、产生时序冲突、影响里程碑的任务以红色标记。</li>
+<li>提供三种操作：确认生效 / 仅预览不生效 / 取消（放弃本次修改）。</li>
+<li>建议提供开关：影响范围小（如 ≤5 个任务）时可配置为直接生效并提示，减少高频操作打断。</li>
+</ul>
+<h4>4.4.4 撤销与回滚（F-4.4.4）</h4>
+<ul>
+<li><strong>会话内撤销</strong>：支持 Ctrl+Z 撤销最近 20 步操作，同步回滚级联变更。</li>
+<li><strong>历史回溯</strong>：按操作人 / 时间筛选变更记录，查看某次操作造成的全部时间变化。</li>
+<li><strong>版本回滚</strong>：可将计划恢复到任一历史快照；回滚生成新版本，不覆盖历史，可再次回滚。</li>
+</ul>
+<h4>4.4.5 排程例外处理（F-4.4.5）</h4>
+<ul>
+<li><strong>时间锁定</strong>：任务可设「锁定时间」，重算时该任务不变，前置变化仅产生冲突告警，用于已与外部约定不可调整的节点（如监管报送时点）。</li>
+<li><strong>约束类型</strong>：越早越好（ASAP，默认）、不得早于（Start No Earlier Than）、必须开始于（Must Start On）、必须完成于（Must Finish On）、不得晚于（Finish No Later Than）。</li>
+<li>锁定与约束数量在看板中统计展示，便于评审时识别「硬点」密度。</li>
+</ul>
+<h4>4.4.6 冲突与预警（F-4.4.6）</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>冲突类型</th><th>判定规则</th><th>处理</th></tr></thead>
+<tbody>
+<tr><td>时序冲突</td><td>前置完成时间晚于后置开始时间（考虑 Lag 后）</td><td>红色标记 + 冲突清单，不自动修正</td></tr>
+<tr><td>超出割接窗口</td><td>任务开始或完成时间落在窗口之外</td><td>红色标记，可配置为阻断保存</td></tr>
+<tr><td>超批次截止</td><td>任一任务完成时间晚于窗口结束时间</td><td>计划级总告警，提示压缩工期</td></tr>
+<tr><td>跨零点未确认</td><td>任务跨越 00:00 且未标记「允许跨日」</td><td>黄色提示，要求确认</td></tr>
+<tr><td>资源时间重叠</td><td>同一执行人同一时段分配多个任务</td><td>可选功能，二期提供</td></tr>
+</tbody></table></div>
+<h4>4.4.7 性能要求（F-4.4.7）</h4>
+<p>单计划 3000 个任务、平均每任务 3 个前置关系的规模下，一次级联重算（含预览结果返回）应在 <strong>3 秒内</strong>完成；前端采用增量渲染，仅重绘变化行与甘特条。</p>
+<h3>4.5 自定义列（类似 Project 的自定义列）</h3>
+<h4>4.5.1 支持的字段类型（F-4.5.1）</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>类型</th><th>说明</th><th>典型用途</th></tr></thead>
+<tbody>
+<tr><td>单行文本 / 多行文本</td><td>长度可配置，多行支持换行</td><td>作业要点、影响说明</td></tr>
+<tr><td>数字 / 金额 / 百分比</td><td>可设精度、单位、千分位</td><td>影响行数、耗时占比</td></tr>
+<tr><td>日期 / 日期时间</td><td>支持格式配置</td><td>外部约定时间</td></tr>
+<tr><td>时长</td><td>以分钟为底，可显示为 hh:mm</td><td>预估耗时</td></tr>
+<tr><td>单选 / 多选</td><td>选项集可维护，支持颜色标签</td><td>风险等级、变更类型</td></tr>
+<tr><td>人员 / 部门</td><td>取组织架构，支持多人</td><td>复核人、协同部门</td></tr>
+<tr><td>链接</td><td>URL，可点击跳转</td><td>变更单、操作手册</td></tr>
+<tr><td>附件</td><td>文件上传</td><td>脚本、截图</td></tr>
+<tr><td>复选框</td><td>布尔值</td><td>是否需要通知业务</td></tr>
+<tr><td>进度</td><td>0–100% 进度条</td><td>任务完成度</td></tr>
+<tr><td>公式</td><td>引用其他字段计算</td><td>时间差、汇总值</td></tr>
+<tr><td>自动字段</td><td>创建人、创建时间、修改人、修改时间</td><td>审计</td></tr>
+<tr><td>级联选择</td><td>多级联动字典</td><td>系统 → 子系统 → 模块</td></tr>
+<tr><td>评分 / 等级</td><td>星级或等级枚举</td><td>复杂度评估</td></tr>
+</tbody></table></div>
+<h4>4.5.2 自定义列管理（F-4.5.2）</h4>
+<ul>
+<li>新增列：选择类型、设置名称、默认值、是否必填、是否唯一、帮助提示。</li>
+<li>支持重命名、调整顺序、调整列宽、冻结列、隐藏列。</li>
+<li>删除列需二次确认，删除后该列数据归档至历史，不直接物理销毁。</li>
+<li><strong>作用域</strong>：系统级（全局字段库，跨计划复用）、计划级（仅本批次）、视图级（临时列配置，可保存为个人视图）。</li>
+</ul>
+<h4>4.5.3 公式列（F-4.5.3）</h4>
+<ul>
+<li>支持引用其他字段（按字段 ID，重命名不影响公式）。</li>
+<li>支持四则运算、括号、常用函数：<code>SUM</code> <code>MAX</code> <code>MIN</code> <code>IF</code> <code>ROUND</code> <code>DATEDIF</code> <code>NOW</code> <code>TEXT</code>。</li>
+<li>支持时间差计算：如「本任务开始 − 前置最晚完成（分钟）」。</li>
+<li>公式改动后整列批量重算，并提供循环引用检测。</li>
+</ul>
+<h4>4.5.4 列权限与展示（F-4.5.4）</h4>
+<ul>
+<li>每列可配置可见 / 可编辑 / 只读（按角色）。</li>
+<li>视图列方案可保存为「我的视图」或共享视图，供团队统一口径。</li>
+<li>导出内容与当前视图列顺序、显隐一致。</li>
+<li><strong>条件格式</strong>：按状态、风险等级、是否超期自动着色，规则可配置。</li>
+</ul>
+<h3>4.6 多人协同维护</h3>
+<h4>4.6.1 实时同步（F-4.6.1）</h4>
+<ul>
+<li>基于长连接（WebSocket）推送变更，他人修改内容在本端 <strong>2 秒内</strong>可见。</li>
+<li>支持在线的「当前编辑者」标识，显示谁正在修改哪一行。</li>
+<li>同步断线自动重连，重连后拉取增量变更，不丢失本地未提交草稿。</li>
+</ul>
+<h4>4.6.2 并发控制（F-4.6.2）</h4>
+<ul>
+<li><strong>单元格级乐观锁</strong>：保存时校验版本号，若已被他人修改，弹出冲突提示，展示「对方改为 XX（HH:mm，操作人）」，提供「覆盖 / 放弃 / 并排查看」三种选择。</li>
+<li><strong>任务级编辑锁</strong>（可选开启）：进入编辑态时该任务对他人显示占用标记，避免来回覆盖。</li>
+<li><strong>区域授权</strong>：按系统 / 阶段划分编辑区，减少同一区域并发（建议配套管理手段）。</li>
+</ul>
+<h4>4.6.3 协作沟通（F-4.6.3）</h4>
+<ul>
+<li>任务级评论串：支持文本、@指定人、附件；评论不进入变更日志，但永久可查。</li>
+<li>@ 提及自动发送通知，并在「我的消息」聚合。</li>
+<li>支持方案级讨论区，用于评审期集中沟通。</li>
+</ul>
+<h4>4.6.4 变更留痕（F-4.6.4）</h4>
+<ul>
+<li>记录字段级前后值、操作人、时间、终端 IP、来源（界面 / 导入 / 接口）。</li>
+<li>批量操作归并为一次事务，可一键展开查看明细。</li>
+<li>变更记录不可删除、不可修改，支持按人 / 按时间 / 按字段筛选导出。</li>
+</ul>
+<h4>4.6.5 通知提醒（F-4.6.5）</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>触发场景</th><th>默认通知对象</th><th>渠道</th></tr></thead>
+<tbody>
+<tr><td>任务被指派</td><td>责任人、执行人</td><td>站内 + IM</td></tr>
+<tr><td>被 @ 提及</td><td>被提及人</td><td>站内 + IM</td></tr>
+<tr><td>我的前置发生变更影响我</td><td>后置任务责任人</td><td>站内 + IM</td></tr>
+<tr><td>任务临近开始（T-30min，可配）</td><td>责任人</td><td>站内 + IM</td></tr>
+<tr><td>任务超时未完成</td><td>责任人 → 组长 → 指挥席（逐级升级）</td><td>站内 + IM + 短信（可选）</td></tr>
+<tr><td>计划发布 / 冻结</td><td>全体参与人</td><td>站内 + IM + 邮件</td></tr>
+</tbody></table></div>
+<ul>
+<li>支持个人免打扰时段设置；支持按批次批量订阅 / 退订。</li>
+</ul>
+<h3>4.7 视图与展示</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>视图</th><th>关键能力</th></tr></thead>
+<tbody>
+<tr><td>表格视图</td><td>分组、筛选、排序、行内编辑、批量操作、冻结列、列配置、层级折叠</td></tr>
+<tr><td>甘特图</td><td>时间刻度支持年 / 月 / 日 / 时 / 分，可缩放至 5 分钟粒度；依赖箭头；关键路径高亮；基线对比双层条；里程碑菱形；当前时间线；割接窗口阴影</td></tr>
+<tr><td>日历视图</td><td>按日 / 周展示，小时级定位，适合当班调度</td></tr>
+<tr><td>看板视图</td><td>按状态 / 系统 / 责任人分组，卡片拖动改状态</td></tr>
+<tr><td>里程碑视图</td><td>横向时间轴，突出关键节点，适合汇报与领导视图</td></tr>
+<tr><td>资源视图</td><td>按责任人 / 小组查看任务排布与时间重叠</td></tr>
+<tr><td>指挥大屏</td><td>进行中任务、总进度环、下一里程碑倒计时、超时红闪、滚动告警、值班信息</td></tr>
+<tr><td>基线对比视图</td><td>计划基线 vs 当前计划 vs 实际执行，三线对比</td></tr>
+</tbody></table></div>
+<ul>
+<li>各视图共享同一套筛选条件与权限；视图配置可保存、分享、设为默认。</li>
+<li>甘特图支持拖拽调整任务时间，松手后触发级联重算预览。</li>
+</ul>
+<h3>4.8 导入导出与映射文件</h3>
+<h4>4.8.1 标准 Excel 导出（F-4.8.1）</h4>
+<ul>
+<li>按当前视图的列顺序、显隐、筛选与分组导出。</li>
+<li>保留 WBS 层级缩进，表头样式与冻结行。</li>
+<li>支持导出「计划版」「实际版」「对比版」三种口径。</li>
+<li>甘特图可导出 PNG / PDF（支持 A3 / A4 自动分页、图例与时间刻度）。</li>
+</ul>
+<h4>4.8.2 映射文件导出（F-4.8.2，重要）</h4>
+<p>该功能解决「各系统上报表千奇百怪、汇总靠手工」的问题。</p>
+<ul>
+<li><strong>模板上传</strong>：支持上传既有 <code>.xlsx</code> 作为导出模板，模板中的表头、说明、签字栏保持原样。</li>
+<li><strong>映射配置</strong>：左侧为系统字段树，右侧为模板的工作表 / 单元格区域，支持三种映射粒度：</li>
+<li>按列映射：指定目标列，数据自明细起始行向下填充（最常用）。</li>
+<li>按单元格映射：数据写入固定单元格（适用于表头固定的单值报表）。</li>
+<li>按区块映射：指定明细区起始行、结束行、汇总行位置。</li>
+<li><strong>映射项配置</strong>：系统字段 → 目标列 / 单元格、数据格式（日期格式、小数位、百分比）、空值占位符、是否参与汇总行计算。</li>
+<li><strong>映射方案管理</strong>：可保存、命名、复制、复用、版本管理；同一模板支持多套方案（如不同系统的不同口径）。</li>
+<li><strong>保真输出</strong>：导出时保留模板原有样式、公式、合并单元格、条件格式、数据有效性下拉，仅填充数据区。</li>
+<li><strong>多工作表</strong>：一个模板可含多个 Sheet，每个 Sheet 使用不同字段集。</li>
+<li><strong>拆分分发</strong>：支持按系统 / 责任人 / 阶段拆分为多个文件，并可自动发送至对应责任人。</li>
+<li><strong>差异刷新</strong>：已导出文件与系统当前数据可对比，生成差异清单。</li>
+</ul>
+<h4>4.8.3 Excel 导入（F-4.8.3）</h4>
+<ul>
+<li>使用同一映射方案<strong>反向解析</strong>，无需重复配置。</li>
+<li>支持三种模式：仅新增、仅更新（按固定编号匹配）、覆盖（先清空再写入，需强确认）。</li>
+<li>校验项：编号重复、时间格式非法、前置不存在、循环依赖、必填缺失、字典值越界、超出窗口。</li>
+<li>导入前提供<strong>差异预览</strong>（新增 N 条 / 修改 M 条 / 错误 K 条），确认后才写入。</li>
+<li>错误明细可下载（原行号 + 失败原因），修正后可重新导入。</li>
+</ul>
+<h4>4.8.4 与 Microsoft Project 互通（F-4.8.4，可选）</h4>
+<ul>
+<li>支持导入 <code>.mpp</code> 或 Project XML，映射任务、层级、依赖、工期。</li>
+<li>支持导出 Project XML，便于与既有习惯衔接。</li>
+<li>该功能列为可选，视一期投入决定（见 Q8）。</li>
+</ul>
+<h3>4.9 版本、基线与审批</h3>
+<ul>
+<li><strong>基线</strong>：任意时点可保存快照并命名（如「V1.0 报批版」「T-7 冻结版」），支持多基线并存与对比。</li>
+<li><strong>自动快照</strong>：每次发布及每日定时自动快照，保留 90 天。</li>
+<li><strong>变更申请</strong>：计划发布后如需修改，须提交变更申请（填写原因、影响范围），系统自动汇总受影响任务与时间偏移，审批通过后生效。</li>
+<li><strong>冻结</strong>：T-N 小时（可配）自动或手动冻结；冻结后仅责任人可更新实际执行字段，计划字段只读。</li>
+<li><strong>回滚</strong>：可恢复到任一快照，生成新版本，历史版本永久保留。</li>
+</ul>
+<h3>4.10 报表与统计</h3>
+<ul>
+<li><strong>总览卡片</strong>：任务总数、已完成、进行中、未开始、超期数、风险任务数。</li>
+<li><strong>进度趋势</strong>：计划 vs 实际的 S 曲线（按时 / 按小时粒度）。</li>
+<li><strong>里程碑达成表</strong>：计划时点、实际时点、偏差、达成状态。</li>
+<li><strong>超期与风险清单</strong>：按系统 / 责任人聚合，可导出。</li>
+<li><strong>工作量统计</strong>：按系统、阶段、责任人统计任务数与计划时长。</li>
+<li><strong>关键路径清单</strong>：当前关键路径任务列表及其时差。</li>
+<li><strong>投产日报</strong>：一键生成图文日报（含进度、异常、下一步），可推送至指定群。</li>
+</ul>
+<h3>4.11 投产执行场景特化</h3>
+<ul>
+<li><strong>割接窗口管理</strong>：一个批次可定义多个窗口（如 12-12 22:00 ~ 12-13 06:00），任务须落在窗口内。</li>
+<li><strong>检查点 / 验证点</strong>：任务可标记为「验证点」，须填写验证结果（通过 / 不通过）与验证人后方可标记完成。</li>
+<li><strong>回退点</strong>：任务可标记「可回退点」并绑定回退任务组；触发回退时一键启动回退子计划，并自动重排后续任务。</li>
+<li><strong>执行打点</strong>：责任人通过网页或移动端一键「开始 / 暂停 / 完成 / 失败」，记录实际时间与操作人，无需手工填时间。</li>
+<li><strong>超时预警与升级</strong>：超过计划完成时间未打点即触发告警，按规则逐级升级至指挥席，大屏对应任务红闪。</li>
+<li><strong>指挥视图</strong>：当前时间线（此刻应执行哪些任务）、进行中任务卡、下一里程碑倒计时、待处理告警列表、关键路径状态。</li>
+<li><strong>时间轴回放</strong>：全部打点形成执行时间轴，可拖动回放任一时刻的全局状态，用于复盘。</li>
+<li><strong>签字确认</strong>：关键节点支持电子确认（姓名 + 时间 + 意见），可导出为 PDF 纪要。</li>
+</ul>
+<h3>4.12 系统管理与配置</h3>
+<ul>
+<li>组织与人员同步（对接 HR / IM 通讯录），离职人员任务自动提示转派。</li>
+<li>角色与权限管理，支持自定义角色。</li>
+<li>字典维护：系统清单、环境、阶段、状态、任务类型、风险等级、选项集。</li>
+<li>编号规则配置：前缀、段位、流水位数、重置周期。</li>
+<li>审计日志：登录、导出、删除、权限变更、配置变更全量记录。</li>
+<li>数据备份：每日全量 + 增量，支持按批次导出归档包。</li>
+<li>系统参数：默认日历、时间格式、提醒提前量、冻结时间、导出水印开关。</li>
+</ul>
+<hr/>
+<h2>五、数据模型</h2>
+<h3>5.1 任务表（TASK）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>字段</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>task_id</td><td>string</td><td>是</td><td>固定编号，唯一，不可修改</td></tr>
+<tr><td>task_name</td><td>string</td><td>是</td><td>任务名称</td></tr>
+<tr><td>plan_id</td><td>string</td><td>是</td><td>所属投产批次</td></tr>
+<tr><td>parent_id</td><td>string</td><td>否</td><td>父任务编号</td></tr>
+<tr><td>wbs_code</td><td>string</td><td>是</td><td>WBS 编号，系统自动编排，随结构变化重排</td></tr>
+<tr><td>wbs_level</td><td>int</td><td>是</td><td>层级深度（1 起）</td></tr>
+<tr><td>sort_no</td><td>int</td><td>是</td><td>同级排序序号，拖拽排序的依据</td></tr>
+<tr><td>is_summary</td><td>bool</td><td>是</td><td>是否为汇总任务（有子任务时自动置真）</td></tr>
+<tr><td>phase</td><td>string</td><td>是</td><td>所属阶段</td></tr>
+<tr><td>system_code</td><td>string</td><td>是</td><td>所属系统 / 应用</td></tr>
+<tr><td>env</td><td>enum</td><td>否</td><td>环境：生产 / 预发 / 灾备</td></tr>
+<tr><td>task_type</td><td>enum</td><td>是</td><td>停机 / 备份 / 部署 / 数据 / 验证 / 启服 / 回退</td></tr>
+<tr><td>change_no</td><td>string</td><td>否</td><td>关联变更单号</td></tr>
+<tr><td>plan_start</td><td>datetime</td><td>是</td><td>计划开始（分钟精度）</td></tr>
+<tr><td>plan_finish</td><td>datetime</td><td>是</td><td>计划完成（分钟精度）</td></tr>
+<tr><td>duration_min</td><td>int</td><td>是</td><td>工期（分钟）</td></tr>
+<tr><td>calendar_id</td><td>string</td><td>是</td><td>所属日历</td></tr>
+<tr><td>is_milestone</td><td>bool</td><td>是</td><td>是否里程碑</td></tr>
+<tr><td>constraint_type</td><td>enum</td><td>否</td><td>ASAP / SNET / MSO / MFO / FNLT</td></tr>
+<tr><td>constraint_time</td><td>datetime</td><td>否</td><td>约束时间点</td></tr>
+<tr><td>is_locked</td><td>bool</td><td>是</td><td>时间是否锁定</td></tr>
+<tr><td>owner</td><td>string</td><td>是</td><td>责任人</td></tr>
+<tr><td>executors</td><td>list</td><td>否</td><td>执行人</td></tr>
+<tr><td>verifier</td><td>string</td><td>否</td><td>验证人</td></tr>
+<tr><td>status</td><td>enum</td><td>是</td><td>未开始 / 进行中 / 已完成 / 失败 / 已回退 / 跳过</td></tr>
+<tr><td>progress</td><td>int</td><td>是</td><td>进度 0–100</td></tr>
+<tr><td>actual_start</td><td>datetime</td><td>否</td><td>实际开始</td></tr>
+<tr><td>actual_finish</td><td>datetime</td><td>否</td><td>实际完成</td></tr>
+<tr><td>risk_level</td><td>enum</td><td>否</td><td>高 / 中 / 低</td></tr>
+<tr><td>is_rollback_point</td><td>bool</td><td>是</td><td>是否可回退点</td></tr>
+<tr><td>rollback_group</td><td>string</td><td>否</td><td>回退任务组标识</td></tr>
+<tr><td>remark</td><td>text</td><td>否</td><td>备注</td></tr>
+<tr><td>attachments</td><td>list</td><td>否</td><td>附件</td></tr>
+<tr><td>ext_fields</td><td>json</td><td>否</td><td>自定义字段值</td></tr>
+<tr><td>version</td><td>int</td><td>是</td><td>乐观锁版本号</td></tr>
+<tr><td>created_by / created_at</td><td>—</td><td>是</td><td>创建人 / 时间</td></tr>
+<tr><td>updated_by / updated_at</td><td>—</td><td>是</td><td>修改人 / 时间</td></tr>
+</tbody></table></div>
+<h3>5.2 依赖关系表（TASK_DEPENDENCY）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>id</td><td>string</td><td>主键</td></tr>
+<tr><td>predecessor_id</td><td>string</td><td>前置任务编号</td></tr>
+<tr><td>successor_id</td><td>string</td><td>后置任务编号</td></tr>
+<tr><td>dep_type</td><td>enum</td><td>FS / SS / FF / SF</td></tr>
+<tr><td>lag_min</td><td>int</td><td>滞后量（分钟，可负）</td></tr>
+<tr><td>is_cross_plan</td><td>bool</td><td>是否跨计划依赖</td></tr>
+<tr><td>created_by / created_at</td><td>—</td><td>创建信息</td></tr>
+</tbody></table></div>
+<h3>5.3 自定义字段定义表（FIELD_DEF）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>field_id</td><td>string</td><td>字段标识（全局唯一）</td></tr>
+<tr><td>field_name</td><td>string</td><td>显示名称</td></tr>
+<tr><td>field_type</td><td>enum</td><td>见 4.5.1</td></tr>
+<tr><td>scope</td><td>enum</td><td>系统级 / 计划级</td></tr>
+<tr><td>required</td><td>bool</td><td>是否必填</td></tr>
+<tr><td>unique_flag</td><td>bool</td><td>是否唯一</td></tr>
+<tr><td>default_value</td><td>string</td><td>默认值</td></tr>
+<tr><td>option_set</td><td>json</td><td>选项集（单选 / 多选用）</td></tr>
+<tr><td>formula</td><td>string</td><td>公式表达式（公式列用）</td></tr>
+<tr><td>col_permission</td><td>json</td><td>列权限（角色 → 可见 / 可编辑）</td></tr>
+<tr><td>sort_no</td><td>int</td><td>展示顺序</td></tr>
+</tbody></table></div>
+<h3>5.4 变更日志表（CHANGE_LOG）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>log_id</td><td>string</td><td>主键</td></tr>
+<tr><td>object_type</td><td>enum</td><td>任务 / 依赖 / 字段定义 / 计划</td></tr>
+<tr><td>object_id</td><td>string</td><td>对象标识（任务编号等）</td></tr>
+<tr><td>field_name</td><td>string</td><td>变更字段</td></tr>
+<tr><td>old_value</td><td>text</td><td>变更前</td></tr>
+<tr><td>new_value</td><td>text</td><td>变更后</td></tr>
+<tr><td>operator</td><td>string</td><td>操作人</td></tr>
+<tr><td>op_time</td><td>datetime</td><td>操作时间</td></tr>
+<tr><td>source</td><td>enum</td><td>界面 / 导入 / 接口</td></tr>
+<tr><td>tx_id</td><td>string</td><td>事务号（批量操作归并）</td></tr>
+</tbody></table></div>
+<h3>5.5 其他主要实体</h3>
+<ul>
+<li><strong>PLAN</strong>：批次主表（批次号、名称、投产日期、窗口起止、负责组、状态）。</li>
+<li><strong>BASELINE</strong>：基线表（基线 ID、所属计划、名称、快照时间、快照数据引用）。</li>
+<li><strong>MAPPING_PROFILE</strong>：映射方案表（方案 ID、模板文件、字段映射配置 JSON、适用范围）。</li>
+<li><strong>ATTACHMENT / COMMENT / NOTIFICATION</strong>：附件、评论、通知消息表。</li>
+</ul>
+<hr/>
+<h2>六、接口需求</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>接口</th><th>方向</th><th>用途</th><th>优先级</th></tr></thead>
+<tbody>
+<tr><td>单点登录（SSO / OAuth2）</td><td>入</td><td>统一身份认证，免二次登录</td><td>高</td></tr>
+<tr><td>组织架构同步</td><td>入</td><td>拉取部门、人员、岗位，供指派与权限使用</td><td>高</td></tr>
+<tr><td>IM 消息推送（飞书 / 钉钉 / 企微）</td><td>出</td><td>任务指派、@提醒、超时升级、日报推送</td><td>高</td></tr>
+<tr><td>变更工单系统</td><td>双向</td><td>关联变更单号，回写投产执行状态</td><td>高</td></tr>
+<tr><td>邮件 / 短信网关</td><td>出</td><td>补充通知渠道、审批提醒</td><td>中</td></tr>
+<tr><td>监控与告警平台</td><td>双向</td><td>投产期间指标联动（可选）</td><td>低</td></tr>
+<tr><td>日历订阅（iCal）</td><td>出</td><td>里程碑导出至个人日历</td><td>低</td></tr>
+<tr><td>数据开放 API</td><td>出</td><td>供 BI / 数据平台取数</td><td>中</td></tr>
+<tr><td>Excel / Project 文件</td><td>双向</td><td>导入导出与映射文件</td><td>高</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>七、非功能需求</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>编号</th><th>类别</th><th>指标要求</th></tr></thead>
+<tbody>
+<tr><td>NFR-01</td><td>容量</td><td>单计划任务数 ≥ 5000；单批次依赖关系 ≥ 15000 条</td></tr>
+<tr><td>NFR-02</td><td>并发</td><td>全系统在线 ≥ 200 人；同一计划同时编辑 ≥ 50 人</td></tr>
+<tr><td>NFR-03</td><td>性能</td><td>3000 任务级联重算 + 预览返回 ≤ 3 秒</td></tr>
+<tr><td>NFR-04</td><td>性能</td><td>任务列表首屏 ≤ 2 秒；1000 任务甘特图渲染 ≤ 3 秒</td></tr>
+<tr><td>NFR-05</td><td>性能</td><td>10 万行数据导出 ≤ 60 秒（异步任务 + 下载通知）</td></tr>
+<tr><td>NFR-06</td><td>可用性</td><td>年度可用性 ≥ 99.9%；投产窗口期（每月集中 2 天）≥ 99.95%</td></tr>
+<tr><td>NFR-07</td><td>可靠性</td><td>RPO ≤ 15 分钟，RTO ≤ 30 分钟；支持双节点热备</td></tr>
+<tr><td>NFR-08</td><td>兼容性</td><td>Chrome / Edge / Safari 近两年版本；兼容奇安信、360 极速等国产浏览器内核</td></tr>
+<tr><td>NFR-09</td><td>终端</td><td>桌面端完整功能；移动端 H5 支持只读查看与执行打点</td></tr>
+<tr><td>NFR-10</td><td>安全</td><td>全链路 HTTPS；满足等保三级要求；最小权限原则</td></tr>
+<tr><td>NFR-11</td><td>审计</td><td>操作日志在线留存 ≥ 3 年，不可篡改</td></tr>
+<tr><td>NFR-12</td><td>数据保护</td><td>导出文件可选加水印（含操作人与时间）；导出行为需授权并留痕</td></tr>
+<tr><td>NFR-13</td><td>可维护</td><td>字段、字典、编号规则、通知规则均配置化，不改代码</td></tr>
+<tr><td>NFR-14</td><td>可扩展</td><td>支持插件式视图与自定义字段类型扩展；提供开放 API</td></tr>
+<tr><td>NFR-15</td><td>部署</td><td>支持行内私有化部署（内网），不依赖公网服务</td></tr>
+<tr><td>NFR-16</td><td>易用性</td><td>核心操作（新增任务、改时间、加前置）≤ 3 次点击；提供新手引导</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>八、验收标准</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>编号</th><th>对应需求</th><th>验收项</th><th>验收方法</th><th>通过标准</th></tr></thead>
+<tbody>
+<tr><td>AC-01</td><td>F-4.2.1</td><td>时间精度到分钟</td><td>录入并查看计划开始 / 完成</td><td>格式 YYYY-MM-DD HH:mm，无秒，跨零点正确</td></tr>
+<tr><td>AC-02</td><td>F-4.1.2</td><td>编号唯一且不可改</td><td>创建后尝试修改；删除后新建</td><td>编号只读；删除后编号不可再分配；作废清单可查</td></tr>
+<tr><td>AC-03</td><td>F-4.3.1</td><td>以编号建立前置</td><td>单前置、多前置、四种类型、正负 Lag</td><td>关系正确建立，甘特箭头正确，Lag 生效</td></tr>
+<tr><td>AC-04</td><td>F-4.4.2</td><td>级联重算正确</td><td>修改某前置完成时间，观察后继</td><td>全部下游任务按规则顺延，偏移量与手工计算一致</td></tr>
+<tr><td>AC-05</td><td>F-4.3.3</td><td>循环依赖阻断</td><td>构造 A→B→C→A</td><td>保存失败并高亮完整环路</td></tr>
+<tr><td>AC-06</td><td>F-4.6.2</td><td>并发协同</td><td>3 人同时编辑不同任务；2 人同改同一单元格</td><td>不同任务无冲突；同单元格有冲突提示且不静默覆盖</td></tr>
+<tr><td>AC-07</td><td>F-4.5.1 / 4.5.3</td><td>自定义列</td><td>新增文本、数字、日期、单选、公式列</td><td>列可增删改；公式（含时间差）计算正确</td></tr>
+<tr><td>AC-08</td><td>F-4.8.1</td><td>标准导出</td><td>设置筛选与列显隐后导出</td><td>导出内容与视图完全一致，层级缩进保留</td></tr>
+<tr><td>AC-09</td><td>F-4.8.2</td><td>映射导出</td><td>上传自定义模板，配置映射并导出</td><td>模板样式 / 公式 / 合并单元格保留，数据位置正确；方案可复用</td></tr>
+<tr><td>AC-10</td><td>F-4.4.7</td><td>重算性能</td><td>3000 任务规模压测</td><td>重算 + 预览返回 ≤ 3 秒</td></tr>
+<tr><td>AC-11</td><td>F-4.7</td><td>甘特图能力</td><td>缩放到 5 分钟刻度，拖动任务</td><td>刻度正确、依赖箭头正确、拖动后触发重算预览</td></tr>
+<tr><td>AC-12</td><td>F-4.11</td><td>超时升级</td><td>构造超期未打点任务</td><td>按规则逐级通知到指挥席，大屏红闪</td></tr>
+<tr><td>AC-13</td><td>F-4.9</td><td>基线对比</td><td>建立基线后修改计划并对比</td><td>双层甘特与差异表正确展示计划偏差</td></tr>
+<tr><td>AC-14</td><td>F-4.6.4</td><td>全量留痕</td><td>抽查任意修改</td><td>可查前后值、操作人、时间、来源</td></tr>
+<tr><td>AC-15</td><td>F-4.8.3</td><td>导入校验</td><td>导入含错误行的文件</td><td>阻断/提示准确，错误明细可下载并定位原行</td></tr>
+<tr><td>AC-16</td><td>F-4.1.5</td><td>WBS 自动编排</td><td>增删任务、调整顺序后查看 WBS</td><td>编号按 1、1.1、1.1.1 规则自动刷新，无重号无断号；格式掩码生效</td></tr>
+<tr><td>AC-17</td><td>F-4.1.6</td><td>升降级与拖拽</td><td>对任务执行降级、升级、跨层级拖拽</td><td>层级与 WBS 正确变更，父任务自动转为汇总，非法操作被阻断，可一键撤销</td></tr>
+<tr><td>AC-18</td><td>F-4.1.5</td><td>WBS 与固定编号解耦</td><td>WBS 重排后检查依赖与历史记录</td><td>依赖关系、通知、导出映射均不受影响，变更日志可查新旧 WBS</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>九、实施与交付</h2>
+<h3>9.1 阶段划分（建议）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>阶段</th><th>周期</th><th>主要工作</th><th>交付物</th></tr></thead>
+<tbody>
+<tr><td>需求确认</td><td>1 周</td><td>评审本文档，确认第十一章待确认事项</td><td>需求说明书 V1.1（定稿）</td></tr>
+<tr><td>方案与原型</td><td>2 周</td><td>界面原型、数据模型、排程算法说明</td><td>原型稿、概要设计、数据字典</td></tr>
+<tr><td>开发一期</td><td>8–10 周</td><td>任务 / 依赖 / 排程 / 自定义列 / 导入导出</td><td>可运行版本、接口文档</td></tr>
+<tr><td>开发二期</td><td>4 周</td><td>协同增强、指挥大屏、报表、移动端打点</td><td>增量版本</td></tr>
+<tr><td>测试（UAT）</td><td>2 周</td><td>按验收标准逐条验证，业务方实操演练</td><td>测试报告、问题清单</td></tr>
+<tr><td>试点</td><td>1 个批次</td><td>选取一个真实投产批次全流程试用</td><td>试点总结、优化清单</td></tr>
+<tr><td>推广</td><td>持续</td><td>培训、模板沉淀、历史数据迁移</td><td>操作手册、培训材料、运维手册</td></tr>
+</tbody></table></div>
+<h3>9.2 功能优先级建议</h3>
+<ul>
+<li><strong>P0（一期必做）</strong>：4.1 任务管理、4.2 时间管理、4.3 依赖管理、4.4 级联联动、4.8 导入导出与映射、4.6 基础协同与权限。</li>
+<li><strong>P1（一期可选）</strong>：4.5 自定义列高级能力（公式列）、4.7 甘特图与表格视图、4.9 基线与审批。</li>
+<li><strong>P2（二期）</strong>：4.11 指挥大屏与打点、4.10 报表体系、4.8.4 Project 互通、资源视图与冲突检测。</li>
+</ul>
+<h3>9.3 培训与推广</h3>
+<ul>
+<li>分角色培训：编制人（编制技巧）、责任人（打点与更新）、指挥席（大屏与告警处置）。</li>
+<li>提供 3 个标准计划模板：应用版本投产、数据库变更、基础设施割接。</li>
+<li>试点批次全程陪跑，形成《投产分时计划编制规范》配套制度文件。</li>
+</ul>
+<hr/>
+<h2>十、风险与约束</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>编号</th><th>风险 / 约束</th><th>影响</th><th>应对措施</th></tr></thead>
+<tbody>
+<tr><td>R1</td><td>历史计划格式各异，迁移成本高</td><td>推广阻力大</td><td>提供映射导入工具 + 人工复核；新批次强制用系统</td></tr>
+<tr><td>R2</td><td>用户习惯 Microsoft Project，交互差异带来抵触</td><td>使用率低</td><td>甘特图交互对齐 Project 习惯；提供 .mpp 导入</td></tr>
+<tr><td>R3</td><td>排程规则（跨零点、正负 Lag、约束优先级）与业务直觉不一致</td><td>结果不被信任</td><td>需求阶段用真实案例做「排程规则样例表」，双方签字确认</td></tr>
+<tr><td>R4</td><td>上千任务规模下的前端渲染性能</td><td>卡顿、体验差</td><td>虚拟滚动、增量渲染、服务端计算</td></tr>
+<tr><td>R5</td><td>多人同区域并发编辑冲突频发</td><td>数据反复覆盖</td><td>区域授权 + 单元格锁 + 变更提示</td></tr>
+<tr><td>R6</td><td>投产后系统本身成为新的单点依赖</td><td>故障时无法开工</td><td>支持计划一键导出 Excel 兜底；双节点热备；离线只读包</td></tr>
+<tr><td>R7</td><td>与现有变更审批流程重复建设</td><td>流程割裂</td><td>明确本系统只做轻量审批，主流程对接变更系统</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>十一、待确认事项</h2>
+<p>以下问题会直接影响数据模型与排程算法，建议在需求评审会上优先决策。</p>
+<div class="table-wrap"><table>
+<thead><tr><th>编号</th><th>问题</th><th>建议方案</th><th>影响</th></tr></thead>
+<tbody>
+<tr><td>Q1</td><td>固定编号是全局唯一，还是计划内唯一？</td><td>全局唯一，带批次前缀</td><td>编号规则、导入冲突策略</td></tr>
+<tr><td>Q2</td><td>是否需要支持「任一前置满足即可开始（OR）」？</td><td>支持，但默认 AND</td><td>排程算法复杂度</td></tr>
+<tr><td>Q3</td><td>跨零点任务是按连续分钟计算，还是按日折算工期？</td><td>按连续分钟计算</td><td>工期换算与甘特绘制</td></tr>
+<tr><td>Q4</td><td>默认日历是 7×24，还是区分工作时间？</td><td>默认 7×24，另提供割接窗口日历</td><td>时间推算结果差异大</td></tr>
+<tr><td>Q5</td><td>是否需要人力 / 资源冲突检测？</td><td>建议二期</td><td>数据模型需增加资源维度</td></tr>
+<tr><td>Q6</td><td>公式列是否需要支持跨任务引用（如与前置任务时间做差）？</td><td>支持基础跨任务引用</td><td>公式引擎与性能</td></tr>
+<tr><td>Q7</td><td>导出模板由业务方自带，还是系统提供标准模板？</td><td>两者都支持，先沉淀 3 套标准模板</td><td>映射功能优先级</td></tr>
+<tr><td>Q8</td><td>是否需要与 MS Project 双向互通？</td><td>一期先支持导入 <code>.mpp</code></td><td>引入解析组件成本</td></tr>
+<tr><td>Q9</td><td>变更审批走现有变更管理系统，还是系统内置轻量审批？</td><td>内置轻量审批 + 回写主系统</td><td>流程设计与接口</td></tr>
+<tr><td>Q10</td><td>移动端需要完整编辑，还是只读 + 打点？</td><td>只读 + 打点</td><td>前端工作量</td></tr>
+<tr><td>Q11</td><td>数据在线保留多久？归档策略？</td><td>在线 3 年，之后归档至冷存储</td><td>存储与性能规划</td></tr>
+<tr><td>Q12</td><td>部署方式：行内私有化内网，还是可接受 SaaS？</td><td>私有化内网</td><td>架构、性能指标、安全测评</td></tr>
+<tr><td>Q13</td><td>WBS 编号格式：纯数字（1.2.3）还是带前缀掩码（如批次号.1.1）？是否需要按阶段重置？</td><td>默认纯数字，支持掩码配置，不重置</td><td>WBS 生成规则、导出排版、与文档章节对照</td></tr>
+<tr><td>Q14</td><td>任务最大层级限制为几级？</td><td>系统支持 8 级，业务规范建议 5 级</td><td>界面缩进展示与导出列宽</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>十二、附录</h2>
+<h3>附录 A　固定编号规则示例</h3>
+<p>规则模板：<code>{批次号}-{系统码}-{阶段码}-{四位流水}</code></p>
+<div class="table-wrap"><table>
+<thead><tr><th>编号</th><th>含义</th></tr></thead>
+<tbody>
+<tr><td>2026Q4-CORE-CUT-0012</td><td>2026 年四季度投产批次、核心系统、割接阶段、第 12 个任务</td></tr>
+<tr><td>2026Q4-CORE-VER-0003</td><td>同一批次、核心系统、验证阶段、第 3 个任务</td></tr>
+<tr><td>2026Q4-PAY-DEP-0007</td><td>同一批次、支付系统、部署阶段、第 7 个任务</td></tr>
+</tbody></table></div>
+<p>说明：</p>
+<ul>
+<li>编号一旦生成不再变更；任务名称可随意修改，不影响引用。</li>
+<li>编号在导出文件中固定为第一列且不可隐藏，便于跨团队沟通。</li>
+<li>删除任务的编号进入作废清单，不回收再用。</li>
+</ul>
+<h3>附录 A.2　WBS 编号与固定编号对照示例</h3>
+<p>同一份计划中两套编号并行展示：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>WBS 编号</th><th>固定编号</th><th>任务名称</th><th>层级</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>2026Q4-CORE-CUT-0001</td><td>核心系统投产（汇总）</td><td>1</td></tr>
+<tr><td>1.1</td><td>2026Q4-CORE-CUT-0002</td><td>停机阶段（汇总）</td><td>2</td></tr>
+<tr><td>1.1.1</td><td>2026Q4-CORE-CUT-0003</td><td>停止应用服务</td><td>3</td></tr>
+<tr><td>1.1.2</td><td>2026Q4-CORE-CUT-0004</td><td>断开数据库连接</td><td>3</td></tr>
+<tr><td>1.2</td><td>2026Q4-CORE-CUT-0005</td><td>部署阶段（汇总）</td><td>2</td></tr>
+<tr><td>1.2.1</td><td>2026Q4-CORE-CUT-0006</td><td>版本包分发</td><td>3</td></tr>
+<tr><td>1.2.2</td><td>2026Q4-CORE-CUT-0007</td><td>应用部署与启动</td><td>3</td></tr>
+</tbody></table></div>
+<p>说明：</p>
+<ul>
+<li>在 1.1.1 与 1.1.2 之间插入新任务，则新任务 WBS 为 1.1.2，原 1.1.2 顺延为 1.1.3，其余依次后移。</li>
+<li>无论 WBS 如何变化，各任务的固定编号与前置关系均不受影响。</li>
+<li>将 1.1.2 降级为 1.1.1 的子任务，则其变为 1.1.1.1，原 1.1.2 位置由后续任务补位。</li>
+</ul>
+<h3>附录 B　映射方案配置示例</h3>
+<p>以「某系统投产上报表」模板为例：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>序号</th><th>系统字段</th><th>目标位置</th><th>数据格式</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>task_id</td><td>Sheet1!B5 起，行向下</td><td>文本</td><td>固定编号，明细区起始行</td></tr>
+<tr><td>2</td><td>task_name</td><td>Sheet1!C 列</td><td>文本</td><td>任务名称</td></tr>
+<tr><td>3</td><td>plan_start</td><td>Sheet1!D 列</td><td><code>yyyy-mm-dd hh:mm</code></td><td>计划开始</td></tr>
+<tr><td>4</td><td>plan_finish</td><td>Sheet1!E 列</td><td><code>yyyy-mm-dd hh:mm</code></td><td>计划完成</td></tr>
+<tr><td>5</td><td>duration_min</td><td>Sheet1!F 列</td><td>整数，单位分钟</td><td>工期</td></tr>
+<tr><td>6</td><td>predecessor_id</td><td>Sheet1!G 列</td><td>文本，多值逗号分隔</td><td>前置编号</td></tr>
+<tr><td>7</td><td>owner</td><td>Sheet1!H 列</td><td>文本</td><td>责任人</td></tr>
+<tr><td>8</td><td>（汇总）</td><td>Sheet1!F 末行</td><td><code>SUM(F5:F{n})</code></td><td>保留模板原有汇总公式</td></tr>
+</tbody></table></div>
+<p>导出结果：模板中的标题、Logo、表头、签字栏、汇总公式全部保留，仅 B5 起的明细区被填充。</p>
+<h3>附录 C　原始需求对照表</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>原始诉求</th><th>本文档对应章节</th><th>补充细化的内容</th></tr></thead>
+<tbody>
+<tr><td>1、任务计划时间要求到年月日时分</td><td>F-4.2.1 / 4.2.2 / 4.2.3</td><td>时间格式、时区存储、工期与日历折算、跨零点处理、时间校验规则</td></tr>
+<tr><td>2、每个任务有唯一固定编号</td><td>F-4.1.2 / 附录 A</td><td>编号规则、不可变性、不复用、手工指定、导入冲突策略、展示规则</td></tr>
+<tr><td>3、任务前置直接采用该固定编号</td><td>F-4.3.1 ~ 4.3.4</td><td>多前置、四种依赖类型、正负滞后量、录入方式、七类校验、影响链分析</td></tr>
+<tr><td>4、支持多人在线维护</td><td>F-4.6.1 ~ 4.6.5</td><td>实时同步、并发冲突处理、区域授权、评论协作、变更留痕、通知升级</td></tr>
+<tr><td>5、可像 Project 一样灵活增加自定义列</td><td>F-4.5.1 ~ 4.5.4</td><td>14 类字段类型、三种作用域、公式列、列权限、条件格式、视图方案</td></tr>
+<tr><td>6、前置变更时该任务及后续任务时间同步变更</td><td>F-4.4.1 ~ 4.4.7</td><td>触发条件、排程算法、影响范围计算、变更预览确认、撤销回滚、锁定与约束、冲突预警、性能指标</td></tr>
+<tr><td>7、可导出 Excel，且可建立映射文件导出</td><td>F-4.8.1 ~ 4.8.4</td><td>视图一致导出、模板映射三种粒度、方案复用、保真输出、拆分分发、反向导入、Project 互通</td></tr>
+<tr><td>8、需求文档需包含 WBS 编号，自动编制，支持任务层级升级/降级与跨层级拖拽（类似 Project）</td><td>F-4.1.5、F-4.1.6、附录 A.2</td><td>WBS 与固定编号的区别与解耦、自动编排与重排触发时机、格式掩码、升降级规则、拖拽落点判定、七类校验、批量与撤销、导入还原层级</td></tr>
+</tbody></table></div>
+<hr/>
+<p><strong>（文档结束）</strong></p>
+</div>
+</body>
+</html>
