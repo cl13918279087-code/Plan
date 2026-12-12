@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>投产分时计划系统 项目实施任务清单</title>
+<style>
+:root { --ink:#1a1a1a; --muted:#5b6472; --line:#d7dce5; --brand:#1F3864; --brand2:#2E5496; --zebra:#f4f7fb; }
+* { box-sizing: border-box; }
+body { margin:0; padding:0; background:#eceff4;
+  font-family: "PingFang SC","Songti SC","Microsoft YaHei",-apple-system,sans-serif;
+  color:var(--ink); line-height:1.75; font-size:15px; }
+.page { max-width: 1080px; margin: 0 auto; background:#fff; padding: 56px 64px 80px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+h1 { font-size: 27px; color: var(--brand); margin: 0 0 26px; padding-bottom: 14px;
+  border-bottom: 3px solid var(--brand); font-weight: 700; letter-spacing:.5px; }
+h2 { font-size: 21px; color: var(--brand); margin: 44px 0 16px; padding-left: 12px;
+  border-left: 5px solid var(--brand2); font-weight: 700; }
+h3 { font-size: 17px; color: var(--brand2); margin: 30px 0 12px; font-weight: 700; }
+h4 { font-size: 15px; color: #333; margin: 22px 0 10px; font-weight: 700; }
+p { margin: 10px 0; text-align: justify; }
+hr { border: none; border-top: 1px solid var(--line); margin: 34px 0; }
+ul { margin: 10px 0 10px 4px; padding-left: 22px; }
+li { margin: 6px 0; }
+blockquote { margin: 14px 0; padding: 10px 16px; background:#f6f8fb;
+  border-left: 4px solid #b8c4d9; color: var(--muted); }
+code { background:#f1f3f7; border:1px solid #e2e6ee; border-radius:4px;
+  padding: 1px 5px; font-family: "SF Mono",Menlo,Consolas,monospace; font-size: 13px; color:#b3306b; }
+a { color: var(--brand2); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.table-wrap { overflow-x: auto; margin: 14px 0 22px; }
+pre.ascii { background:#f7f9fc; border:1px solid #dde3ec; border-left:4px solid var(--brand2);
+  border-radius:4px; padding:16px 18px; overflow-x:auto; margin:16px 0 22px;
+  font-family:"SF Mono",Menlo,Consolas,"Courier New",monospace; font-size:12.2px;
+  line-height:1.55; color:#22303f; white-space:pre; }
+pre.ascii code { background:none; border:none; padding:0; color:inherit; font-size:inherit; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+thead th { background: var(--brand); color: #fff; font-weight: 600; text-align: left;
+  padding: 9px 11px; border: 1px solid var(--brand); white-space: nowrap; }
+tbody td { padding: 8px 11px; border: 1px solid var(--line); vertical-align: top; }
+tbody tr:nth-child(even) { background: var(--zebra); }
+@media print {
+  body { background:#fff; }
+  .page { max-width:none; box-shadow:none; padding: 0; }
+  h2, h3 { page-break-after: avoid; }
+  table, tr { page-break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+<h1>投产分时计划系统 项目实施任务清单</h1>
+<p><strong>文档编号</strong>：PLAN-CUT-PLAN-002</p>
+<div class="table-wrap"><table>
+<thead><tr><th>项目</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>文档名称</td><td>投产分时计划系统 项目实施任务清单（打勾版）</td></tr>
+<tr><td>文档版本</td><td>V1.0</td></tr>
+<tr><td>编制日期</td><td>2026-12-12</td></tr>
+<tr><td>编制人</td><td>陈黎</td></tr>
+<tr><td>依据</td><td>详细设计说明书 DES-CUT-PLAN-001 V1.0；总体架构说明书 ARCH-CUT-PLAN-001 V1.1</td></tr>
+<tr><td>总工作量</td><td>270 人日</td></tr>
+<tr><td>总周期</td><td>18 周（4 人并行）</td></tr>
+<tr><td>密级</td><td>内部</td></tr>
+</tbody></table></div>
+<h2>使用说明</h2>
+<ul>
+<li>每个任务一行，行首 <code>- [ ]</code> 为未完成，<code>- [x]</code> 为已完成。<strong>只改方括号内的字符，不要改动任务编号与行内其他内容</strong>，否则自动统计会失效。</li>
+<li>任务编号全局唯一，格式 <code>T-S{阶段}-{序号}</code>。统计脚本按 <code>T-S</code> 前缀归集到阶段。</li>
+<li>完成任务时在行尾追加 <code>（完成 YYYY-MM-DD）</code>，便于追溯，不影响解析。</li>
+<li>关键路径任务以 🔴 标记，延期即整体延期，必须当天上报。</li>
+<li>每周一上午由项目经理复核勾选状态；系统每日 19:00 自动核对仓库证据并给出差异提示（见第七章）。</li>
+</ul>
+<hr/>
+<h2>一、总体安排</h2>
+<h3>1.1 阶段划分</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>阶段</th><th>名称</th><th>周次</th><th>工作量</th><th>出口标志</th></tr></thead>
+<tbody>
+<tr><td>S0</td><td>环境与工程骨架</td><td>W1</td><td>13 人日</td><td>空壳服务可启动，CI 三门禁生效</td></tr>
+<tr><td>S1</td><td>任务与结构</td><td>W2–W4</td><td>39 人日</td><td>树形编辑可用，WBS 编排正确</td></tr>
+<tr><td>S2</td><td>依赖与排程</td><td>W5–W8</td><td>56 人日</td><td>时间可算、可预览、可应用、可撤销</td></tr>
+<tr><td>S3</td><td>甘特与协同</td><td>W9–W12</td><td>51 人日</td><td>可视化拖拽可用，多人协同不丢数据</td></tr>
+<tr><td>S4</td><td>导入导出与基线</td><td>W13–W15</td><td>38 人日</td><td>真实模板导入导出通过，审计可查</td></tr>
+<tr><td>S5</td><td>联调压测上线</td><td>W16–W18</td><td>45 人日</td><td>压测达标、安全无高危、灰度上线</td></tr>
+<tr><td>S6</td><td>上线观察与移交</td><td>W19–W20</td><td>8 人日</td><td>观察期无 P1 缺陷，运维移交完成</td></tr>
+</tbody></table></div>
+<p>合计 250 人日直接任务 + 20 人日缓冲 = 270 人日。</p>
+<h3>1.2 人力配置</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>角色</th><th>人数</th><th>主要职责</th></tr></thead>
+<tbody>
+<tr><td>后端开发 A（主）</td><td>1</td><td>domain 层、排程引擎、编号、WBS</td></tr>
+<tr><td>后端开发 B</td><td>1</td><td>接口层、持久化、导入导出、集成</td></tr>
+<tr><td>前端开发</td><td>1</td><td>甘特渲染、拖拽、协同、页面</td></tr>
+<tr><td>测试</td><td>1</td><td>用例、黄金用例、压测、缺陷跟踪</td></tr>
+<tr><td>架构/设计（兼）</td><td>0.5</td><td>评审、规则裁决、技术攻关</td></tr>
+<tr><td>项目经理（兼）</td><td>0.3</td><td>进度、风险、对外沟通</td></tr>
+</tbody></table></div>
+<h3>1.3 关键路径</h3>
+<pre class="ascii"><code>S0 骨架 → S1 领域模型 → S2 排程引擎 → S2 变更集 → S3 甘特渲染 → S3 拖拽 → S5 联调 → 上线</code></pre>
+<p>关键路径上任一环节延期 1 天，整体延期 1 天。非关键路径（导入导出、基线、自定义列）有 1–2 周浮动，可用来吸收关键路径的延期。</p>
+<hr/>
+<h2>二、进度总览（打勾看板）</h2>
+<blockquote>本章表格由第七章的定时检查任务自动刷新，人工只维护第三章的勾选状态。</blockquote>
+<h3>2.1 阶段进度</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>阶段</th><th>任务数</th><th>已完成</th><th>完成率</th><th>状态</th></tr></thead>
+<tbody>
+<tr><td>S0 环境与骨架</td><td>7</td><td>0</td><td>0%</td><td>未开始</td></tr>
+<tr><td>S1 任务与结构</td><td>12</td><td>0</td><td>0%</td><td>未开始</td></tr>
+<tr><td>S2 依赖与排程</td><td>14</td><td>0</td><td>0%</td><td>未开始</td></tr>
+<tr><td>S3 甘特与协同</td><td>12</td><td>0</td><td>0%</td><td>未开始</td></tr>
+<tr><td>S4 导入导出与基线</td><td>10</td><td>0</td><td>0%</td><td>未开始</td></tr>
+<tr><td>S5 联调压测上线</td><td>11</td><td>0</td><td>0%</td><td>未开始</td></tr>
+<tr><td>S6 上线观察移交</td><td>5</td><td>0</td><td>0%</td><td>未开始</td></tr>
+<tr><td><strong>合计</strong></td><td><strong>71</strong></td><td><strong>0</strong></td><td><strong>0%</strong></td><td><strong>未开始</strong></td></tr>
+</tbody></table></div>
+<h3>2.2 里程碑门禁</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>里程碑</th><th>计划周</th><th>实际</th><th>状态</th><th>通过条件</th></tr></thead>
+<tbody>
+<tr><td>M1 骨架通过</td><td>W1</td><td>—</td><td>☐ 未达</td><td>CI 三色通过、ArchUnit 生效、Flyway 可重建库</td></tr>
+<tr><td>M2 结构可用</td><td>W4</td><td>—</td><td>☐ 未达</td><td>WBS 全用例通过、1000 节点重排 &lt;2s</td></tr>
+<tr><td>M3 排程可信</td><td>W8</td><td>—</td><td>☐ 未达</td><td>黄金用例全绿、业务方签字确认规则</td></tr>
+<tr><td>M4 可视化可用</td><td>W12</td><td>—</td><td>☐ 未达</td><td>1000 任务甘特 &lt;3s、拖拽 ≥50fps</td></tr>
+<tr><td>M5 可试用</td><td>W15</td><td>—</td><td>☐ 未达</td><td>真实模板导入导出通过、审计可查</td></tr>
+<tr><td>M6 可上线</td><td>W18</td><td>—</td><td>☐ 未达</td><td>压测达标、安全无高危、回滚演练通过</td></tr>
+</tbody></table></div>
+<h3>2.3 前置条件（已完成，不计入实施工作量）</h3>
+<ul>
+<li>[x] 需求说明书 V1.2 通过内部评审（完成 2026-12-12）</li>
+<li>[x] 总体架构说明书 V1.1 通过内部评审（完成 2026-12-12）</li>
+<li>[x] 详细设计说明书 V1.0 编制完成（完成 2026-12-12）</li>
+<li>[ ] 业务方确认 DD-1（编号是否按批次重置）</li>
+<li>[ ] 业务方确认 DD-5（一个「天」折算 1440 还是 480 分钟）</li>
+<li>[ ] 开发环境与数据库实例申请到位</li>
+<li>[ ] 代码仓库与 CI 流水线审批通过</li>
+</ul>
+<p>后四项为 S0 的准入条件，未完成不得启动 S0。</p>
+<hr/>
+<h2>三、详细任务清单</h2>
+<h3>S0 环境与工程骨架（W1，13 人日）</h3>
+<ul>
+<li>[ ] <strong>T-S0-01</strong> 申请开发/测试环境（应用 2 节点、PG 主备、Redis、MinIO）｜交付：环境清单与访问凭证｜2 人日｜依赖：无｜验收：三方环境均可用，网络策略开通</li>
+<li>[ ] <strong>T-S0-02</strong> 建立代码仓库与分支策略（main / develop / feature）｜交付：仓库 + 分支保护规则｜1 人日｜依赖：T-S0-01｜验收：非 PR 无法直推 main</li>
+<li>[ ] <strong>T-S0-03</strong> Maven 多模块骨架（domain/application/infrastructure/adapter-web/adapter-job/bootstrap）｜交付：可编译空壳工程｜2 人日｜依赖：T-S0-02｜验收：<code>mvn -T 1C clean install</code> 通过，模块依赖方向正确</li>
+<li>[ ] <strong>T-S0-04</strong> 🔴 ArchUnit 分层校验用例（对应设计 §3.3）｜交付：ArchitectureTest｜2 人日｜依赖：T-S0-03｜验收：故意写违规代码能被 CI 拦住</li>
+<li>[ ] <strong>T-S0-05</strong> Flyway 基线脚本框架与本地重建脚本｜交付：V2026121201__init.sql + rebuild.sh｜2 人日｜依赖：T-S0-01｜验收：空库一键重建成功</li>
+<li>[ ] <strong>T-S0-06</strong> CI 流水线（编译、单测、Checkstyle、SpotBugs、ArchUnit 五道门禁）｜交付：流水线配置｜2 人日｜依赖：T-S0-03｜验收：任一环节失败即阻断合并</li>
+<li>[ ] <strong>T-S0-07</strong> 统一基础设施：错误码枚举、BusinessException、统一响应体、traceId 拦截器、Clock 注入｜交付：domain/shared + adapter 切面｜2 人日｜依赖：T-S0-03｜验收：任意接口异常返回标准响应体，日志含 traceId</li>
+</ul>
+<h3>S1 任务与结构（W2–W4，39 人日）</h3>
+<ul>
+<li>[ ] <strong>T-S1-01</strong> 🔴 值对象实现（TaskId / WbsCode / Duration / TimeRange / 枚举）｜交付：domain 值对象 + 单测｜2 人日｜依赖：T-S0-07｜验收：构造校验全覆盖，非法输入全部抛对应错误码</li>
+<li>[ ] <strong>T-S1-02</strong> 🔴 Task 聚合根实现（12 条不变式 I-1~I-12）｜交付：Task 实体 + 不变式单测｜4 人日｜依赖：T-S1-01｜验收：无 setter，每条不变式有对应用例</li>
+<li>[ ] <strong>T-S1-03</strong> 计划与日历实体（Plan / PlanCalendar / PlanMember）｜交付：domain + DDL｜3 人日｜依赖：T-S1-01｜验收：日历 work_periods 解析正确</li>
+<li>[ ] <strong>T-S1-04</strong> 🔴 任务编号生成器（DB 序列 + 作废表 + 手工指定）｜交付：TaskIdGenerator + task_id_void｜3 人日｜依赖：T-S1-02、T-S0-05｜验收：并发 50 线程无重号，跳号进作废表</li>
+<li>[ ] <strong>T-S1-05</strong> 🔴 WBS 编排器（重排、跨父移动、子树前缀重写）｜交付：WbsOrchestrator + updateWbsBatch｜5 人日｜依赖：T-S1-02｜验收：1000 节点跨父移动 &lt;30ms，wbs 无重复无空洞</li>
+<li>[ ] <strong>T-S1-06</strong> 🔴 层级校验器（V1~V7 七类校验）｜交付：HierarchyValidator｜3 人日｜依赖：T-S1-05｜验收：七类校验均有拒绝用例</li>
+<li>[ ] <strong>T-S1-07</strong> 汇总工期聚合（DurationAggregator）｜交付：聚合服务｜2 人日｜依赖：T-S1-05｜验收：三层结构汇总正确，汇总工期不可直改</li>
+<li>[ ] <strong>T-S1-08</strong> 仓储实现（TaskRepository / DependencyRepository，MyBatis + 乐观锁）｜交付：infrastructure 实现类｜4 人日｜依赖：T-S1-02、T-S0-05｜验收：Testcontainers 下 CRUD 与版本冲突用例通过</li>
+<li>[ ] <strong>T-S1-09</strong> 任务 CRUD 接口（A-01/A-02/A-03/A-04）｜交付：Controller + DTO + 校验｜4 人日｜依赖：T-S1-08｜验收：接口文档与设计 §7.3 一致，参数校验全覆盖</li>
+<li>[ ] <strong>T-S1-10</strong> 移动与排序接口（A-05/A-06）｜交付：MoveService + Controller｜3 人日｜依赖：T-S1-05、T-S1-06｜验收：拖拽三类意图均落到同一命令，时间字段不变</li>
+<li>[ ] <strong>T-S1-11</strong> 任务树与列表查询接口（A-01 懒加载、甘特取数前置）｜交付：查询服务 + 索引验证｜3 人日｜依赖：T-S1-08｜验收：5000 任务 3 层展开 P95 ≤400ms</li>
+<li>[ ] <strong>T-S1-12</strong> S1 回归与 M2 验收（WBS 全用例 + 性能）｜交付：测试报告｜3 人日｜依赖：T-S1-09~11｜验收：M2 门禁全部满足</li>
+</ul>
+<h3>S2 依赖与排程（W5–W8，56 人日）</h3>
+<ul>
+<li>[ ] <strong>T-S2-01</strong> 🔴 依赖实体与唯一约束（Dependency + uk_dep）｜交付：domain + DDL｜2 人日｜依赖：T-S1-08｜验收：同类型重复依赖被唯一约束拦截</li>
+<li>[ ] <strong>T-S2-02</strong> 🔴 环检测（加依赖前可达性判断 + 路径提示）｜交付：CycleDetector｜3 人日｜依赖：T-S2-01｜验收：自环/成环均拒绝，错误信息含环路径</li>
+<li>[ ] <strong>T-S2-03</strong> 🔴 依赖图构建（CSR + 反向图 + 位图 BFS 闭包）｜交付：DependencyGraph｜4 人日｜依赖：T-S2-01｜验收：5000/15000 规模建图 &lt;5ms，闭包 &lt;2ms</li>
+<li>[ ] <strong>T-S2-04</strong> 🔴 拓扑排序与环兜底（Kahn + 计划版本缓存）｜交付：TopoSort｜2 人日｜依赖：T-S2-03｜验收：全图拓扑 &lt;3ms，有环抛 E30301</li>
+<li>[ ] <strong>T-S2-05</strong> 🔴 四类依赖正推计算（FS/SS/FF/SF + 负 lag + 软硬混合）｜交付：Scheduler.forwardPass｜6 人日｜依赖：T-S2-04｜验收：四类公式与设计 §5.4.5 逐条对表通过</li>
+<li>[ ] <strong>T-S2-06</strong> 日历顺延与工作时间累加（跨非工作时段、跨零点、节假日）｜交付：CalendarCalculator｜4 人日｜依赖：T-S1-03｜验收：跨零点用例与节假日用例通过</li>
+<li>[ ] <strong>T-S2-07</strong> 约束处理（SNET/MSO/MFO/FNLT）与锁定任务处理｜交付：ConstraintResolver｜3 人日｜依赖：T-S2-05｜验收：FNLT 只告警不前移；锁定节点时间不变</li>
+<li>[ ] <strong>T-S2-08</strong> 🔴 变更集模型与持久化（sch_change_set / sch_change_item）｜交付：ChangeSet + 仓储｜3 人日｜依赖：T-S2-05｜验收：变更项含 before/after/afterVersion</li>
+<li>[ ] <strong>T-S2-09</strong> 🔴 重算预览接口（A-10，previewToken + Redis 存储）｜交付：RescheduleService.preview｜3 人日｜依赖：T-S2-08｜验收：预览不落库，令牌 5 分钟过期</li>
+<li>[ ] <strong>T-S2-10</strong> 🔴 重算应用接口（A-11，版本校验 + UNNEST 批量写 + 审计）｜交付：RescheduleService.apply｜4 人日｜依赖：T-S2-09、T-S1-08｜验收：任一行版本漂移整体回滚并返回 409</li>
+<li>[ ] <strong>T-S2-11</strong> 撤销实现（A-12，单级撤销 + 后续变更检测）｜交付：UndoService｜3 人日｜依赖：T-S2-10｜验收：重复撤销、后续变更多、版本冲突三类均拒绝</li>
+<li>[ ] <strong>T-S2-12</strong> 排程四段耗时埋点（closureMs/topoMs/forwardMs/serializeMs）｜交付：日志与指标｜1 人日｜依赖：T-S2-05｜验收：每次重算四段耗时齐全</li>
+<li>[ ] <strong>T-S2-13</strong> 🔴 黄金用例集（6 组：链式/菱形/夜间日历/中段锁定/强制开始/5000 基准）｜交付：fixtures/golden + 用例｜4 人日｜依赖：T-S2-10｜验收：全部用例通过，业务方签字</li>
+<li>[ ] <strong>T-S2-14</strong> S2 回归与 M3 验收（含 5000 任务 P95 ≤3s）｜交付：性能与规则验证报告｜4 人日｜依赖：T-S2-13｜验收：M3 门禁满足，P95 ≤3s</li>
+</ul>
+<h3>S3 甘特与协同（W9–W12，51 人日）</h3>
+<ul>
+<li>[ ] <strong>T-S3-01</strong> 前端工程初始化（Vue3 + TS + Vite + Pinia + 路由 + axios 拦截器）｜交付：cutplan-web 骨架｜3 人日｜依赖：T-S0-06｜验收：本地启动可连 Mock，构建产物可部署</li>
+<li>[ ] <strong>T-S3-02</strong> 🔴 任务树组件（懒加载、展开折叠、虚拟滚动）｜交付：TaskTree.vue｜4 人日｜依赖：T-S3-01、T-S1-11｜验收：5000 行滚动无白屏</li>
+<li>[ ] <strong>T-S3-03</strong> 🔴 甘特分层 Canvas 与虚拟滚动（数据→布局→可见区间→四层绘制）｜交付：GanttCanvas.vue + layout.worker.ts｜6 人日｜依赖：T-S3-01、T-S1-11｜验收：1000 任务渲染 &lt;3s，仅重绘交互层 &lt;1ms</li>
+<li>[ ] <strong>T-S3-04</strong> 🔴 五档时间刻度与刻度切换（保持视窗中心时间）｜交付：TimeAxis.vue + time.ts｜3 人日｜依赖：T-S3-03｜验收：五档切换中心时间不漂移</li>
+<li>[ ] <strong>T-S3-05</strong> 任务条渲染（正常/汇总/里程碑/进度/锁定/冲突角标）｜交付：BarRenderer｜3 人日｜依赖：T-S3-03｜验收：六种视觉状态与设计一致</li>
+<li>[ ] <strong>T-S3-06</strong> 依赖线渲染（四类折线路径 + 箭头）｜交付：DependencyLayer｜3 人日｜依赖：T-S3-03、T-S2-01｜验收：跨行跨列路径无重叠错位</li>
+<li>[ ] <strong>T-S3-07</strong> 🔴 拖拽状态机（五状态：改开始/改工期/平移/结构拖拽/建依赖）｜交付：useDrag.ts + HitTester｜6 人日｜依赖：T-S3-03~05｜验收：三类改时间走预览，结构拖拽不触发重算</li>
+<li>[ ] <strong>T-S3-08</strong> 刻度吸附与 Alt 精确模式｜交付：吸附逻辑｜1 人日｜依赖：T-S3-07｜验收：L5 吸附 15 分钟，Alt 取消吸附</li>
+<li>[ ] <strong>T-S3-09</strong> 任务编辑抽屉（字段编辑、工期单位、依赖编辑）｜交付：TaskDrawer.vue｜4 人日｜依赖：T-S3-02｜验收：字段与设计 §7.3 一致，保存后回填 version</li>
+<li>[ ] <strong>T-S3-10</strong> 🔴 冲突处理 UI（版本冲突三列弹窗、编辑锁行提示、预览过期自动重算）｜交付：ConflictDialog.vue + client.ts｜3 人日｜依赖：T-S3-09｜验收：三类冲突三种处理，无默认选中</li>
+<li>[ ] <strong>T-S3-11</strong> WebSocket 客户端与协同刷新（seq 单调、断线退避、dirty 保护）｜交付：wsStore.ts｜4 人日｜依赖：T-S3-02｜验收：双开浏览器互改可见，断线 60s 后整页刷新</li>
+<li>[ ] <strong>T-S3-12</strong> S3 回归与 M4 验收（帧率、渲染、协同）｜交付：前端性能报告｜4 人日｜依赖：T-S3-07~11｜验收：拖拽 ≥50fps，M4 门禁满足</li>
+</ul>
+<h3>S4 导入导出与基线（W13–W15，38 人日）</h3>
+<ul>
+<li>[ ] <strong>T-S4-01</strong> 导出模板与映射配置模型（io_export_template / io_mapping_config）｜交付：domain + DDL｜3 人日｜依赖：T-S1-08｜验收：模板指纹变更时提示重新映射</li>
+<li>[ ] <strong>T-S4-02</strong> 🔴 导出渲染器（SXSSF + 样式克隆 + 公式保持 + 编号文本格式）｜交付：PoiTemplateRenderer｜5 人日｜依赖：T-S4-01｜验收：1000 行样式不丢、公式列自动重算、000123 不变 123</li>
+<li>[ ] <strong>T-S4-03</strong> 异步导出任务（A-15/A-16，10 万行 ≤60s）｜交付：ExportJob + adapter-job｜3 人日｜依赖：T-S4-02｜验收：进度可查，文件经 MinIO 下载</li>
+<li>[ ] <strong>T-S4-04</strong> 导入解析（表头归一、类型转换、错误行收集 ≤200 条）｜交付：ImportService.parse｜4 人日｜依赖：T-S4-01｜验收：缺列整体拒绝，错行不中断</li>
+<li>[ ] <strong>T-S4-05</strong> 导入差异预览与三策略应用（SKIP/UPDATE/REPLACE）｜交付：ImportService.apply｜4 人日｜依赖：T-S4-04、T-S2-10｜验收：三策略行为符合设计 §5.9.3</li>
+<li>[ ] <strong>T-S4-06</strong> 基线发布与快照（sch_baseline 全量 jsonb）｜交付：BaselineService｜3 人日｜依赖：T-S2-08｜验收：5000 任务快照 ≤2MB，可独立校验</li>
+<li>[ ] <strong>T-S4-07</strong> 审计日志（分区表 + 只增触发器 + 应用层写入）｜交付：audit_log + 切面｜3 人日｜依赖：T-S0-07｜验收：UPDATE/DELETE 被触发器拒绝</li>
+<li>[ ] <strong>T-S4-08</strong> 日巡检任务（WBS 一致性、编号唯一性、出箱积压）｜交付：PatrolJob｜3 人日｜依赖：T-S1-05、T-S4-07｜验收：人为制造不一致能被检出并告警</li>
+<li>[ ] <strong>T-S4-09</strong> 本地消息表与出箱投递（SKIP LOCKED + 退避重试）｜交付：LocalMessageTable + CompensateJob｜3 人日｜依赖：T-S0-07｜验收：两实例消费不重复</li>
+<li>[ ] <strong>T-S4-10</strong> S4 回归与 M5 验收（真实模板端到端）｜交付：验收记录｜4 人日｜依赖：T-S4-05~09｜验收：业务方用真实模板走通导入→编辑→导出</li>
+</ul>
+<h3>S5 联调压测上线（W16–W18，45 人日）</h3>
+<ul>
+<li>[ ] <strong>T-S5-01</strong> 🔴 外部系统联调（变更单、组织人员、消息推送、变更单回写）｜交付：联调记录｜5 人日｜依赖：T-S4-09｜验收：四类接口联调通过，熔断重试生效</li>
+<li>[ ] <strong>T-S5-02</strong> 自定义列与公式引擎（解析、AST、求值、循环引用检测）｜交付：FormulaEngine + Web Worker｜6 人日｜依赖：T-S1-02｜验收：10 列 × 5000 行 ≤300ms，成环配置被拒</li>
+<li>[ ] <strong>T-S5-03</strong> 🔴 性能压测（六场景：树加载/重算/甘特/导出/并发编辑/长稳）｜交付：JMeter 脚本 + 报告｜5 人日｜依赖：T-S2-14、T-S3-12、T-S4-10｜验收：六场景全部达标</li>
+<li>[ ] <strong>T-S5-04</strong> 性能调优（按 SQL→批量→缓存→算法顺序）｜交付：调优记录｜4 人日｜依赖：T-S5-03｜验收：慢查询清零，P95 达标</li>
+<li>[ ] <strong>T-S5-05</strong> 安全加固（越权、路径穿越、SQL 注入、敏感信息脱敏、日志审计）｜交付：扫描报告 + 修复清单｜3 人日｜依赖：T-S5-01｜验收：无高危，中危全部整改</li>
+<li>[ ] <strong>T-S5-06</strong> 缺陷修复轮（P1 全清、P2 ≥90%）｜交付：缺陷清单与趋势｜8 人日｜依赖：T-S5-03~05｜验收：P1 零遗留</li>
+<li>[ ] <strong>T-S5-07</strong> 部署与灰度方案（双实例、回滚脚本、数据备份）｜交付：部署手册 + 回滚演练记录｜3 人日｜依赖：T-S5-05｜验收：回滚演练一次成功</li>
+<li>[ ] <strong>T-S5-08</strong> 运维移交材料（监控大盘、告警规则、常见故障处置）｜交付：运维手册｜3 人日｜依赖：T-S5-07｜验收：监控四项 RED 指标齐全</li>
+<li>[ ] <strong>T-S5-09</strong> 用户培训与操作手册｜交付：培训材料 + 录屏｜2 人日｜依赖：T-S5-06｜验收：关键用户可独立完成一次计划编制</li>
+<li>[ ] <strong>T-S5-10</strong> 🔴 上线（灰度 → 全量）｜交付：上线记录｜2 人日｜依赖：T-S5-07~09｜验收：灰度 24h 无 P1，全量切换成功</li>
+<li>[ ] <strong>T-S5-11</strong> M6 验收与项目总结｜交付：验收单 + 总结报告｜4 人日｜依赖：T-S5-10｜验收：六项门禁全部签字</li>
+</ul>
+<h3>S6 上线观察与移交（W19–W20，8 人日）</h3>
+<ul>
+<li>[ ] <strong>T-S6-01</strong> 上线观察期值守（每日巡检、缺陷响应）｜交付：值守记录｜3 人日｜依赖：T-S5-10｜验收：10 个工作日内无 P1</li>
+<li>[ ] <strong>T-S6-02</strong> 首批真实计划陪跑（1–2 个真实割接批次）｜交付：陪跑记录与问题清单｜2 人日｜依赖：T-S6-01｜验收：完成一次真实割接计划编制与导出</li>
+<li>[ ] <strong>T-S6-03</strong> 遗留问题收口（P2/P3 排期或转需求）｜交付：遗留清单｜1 人日｜依赖：T-S6-02｜验收：每条有明确归属与时间</li>
+<li>[ ] <strong>T-S6-04</strong> 代码与文档归档（含设计文档定稿、交接清单）｜交付：归档包｜1 人日｜依赖：T-S6-03｜验收：新接手人可独立启动与部署</li>
+<li>[ ] <strong>T-S6-05</strong> 项目复盘（进度偏差、规则分歧、估算准确度）｜交付：复盘纪要｜1 人日｜依赖：T-S6-04｜验收：产出 3 条可复用改进项</li>
+</ul>
+<hr/>
+<h2>四、周计划排布</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>周次</th><th>阶段</th><th>本周任务</th><th>本周产出</th></tr></thead>
+<tbody>
+<tr><td>W1</td><td>S0</td><td>T-S0-01~07</td><td>空壳服务可启动，CI 五道门禁生效（M1）</td></tr>
+<tr><td>W2</td><td>S1</td><td>T-S1-01, 02, 03</td><td>值对象与 Task 聚合完成，不变式可测</td></tr>
+<tr><td>W3</td><td>S1</td><td>T-S1-04, 05, 06</td><td>编号、WBS 重排、层级校验可用</td></tr>
+<tr><td>W4</td><td>S1</td><td>T-S1-07~12</td><td>任务 CRUD 与移动接口完成（M2）</td></tr>
+<tr><td>W5</td><td>S2</td><td>T-S2-01, 02, 03, 06</td><td>依赖模型、环检测、依赖图、日历计算</td></tr>
+<tr><td>W6</td><td>S2</td><td>T-S2-04, 05, 07</td><td>拓扑与四类正推可用</td></tr>
+<tr><td>W7</td><td>S2</td><td>T-S2-08, 09, 12</td><td>变更集与预览接口完成</td></tr>
+<tr><td>W8</td><td>S2</td><td>T-S2-10, 11, 13, 14</td><td>应用、撤销、黄金用例全绿（M3）</td></tr>
+<tr><td>W9</td><td>S3</td><td>T-S3-01, 02, 03</td><td>前端骨架、任务树、甘特分层渲染</td></tr>
+<tr><td>W10</td><td>S3</td><td>T-S3-04, 05, 06</td><td>五档刻度、任务条、依赖线</td></tr>
+<tr><td>W11</td><td>S3</td><td>T-S3-07, 08, 09</td><td>拖拽状态机与编辑抽屉</td></tr>
+<tr><td>W12</td><td>S3</td><td>T-S3-10, 11, 12</td><td>冲突处理、协同、性能达标（M4）</td></tr>
+<tr><td>W13</td><td>S4</td><td>T-S4-01, 02, 07</td><td>模板模型、导出渲染、审计</td></tr>
+<tr><td>W14</td><td>S4</td><td>T-S4-03, 04, 08, 09</td><td>异步导出、导入解析、巡检、出箱</td></tr>
+<tr><td>W15</td><td>S4</td><td>T-S4-05, 06, 10</td><td>导入应用、基线、端到端验收（M5）</td></tr>
+<tr><td>W16</td><td>S5</td><td>T-S5-01, 02</td><td>外部联调、自定义列公式</td></tr>
+<tr><td>W17</td><td>S5</td><td>T-S5-03, 04, 05</td><td>压测、调优、安全加固</td></tr>
+<tr><td>W18</td><td>S5</td><td>T-S5-06~11</td><td>缺陷清零、上线、M6 验收</td></tr>
+<tr><td>W19</td><td>S6</td><td>T-S6-01, 02</td><td>观察期值守、真实批次陪跑</td></tr>
+<tr><td>W20</td><td>S6</td><td>T-S6-03, 04, 05</td><td>遗留收口、归档、复盘</td></tr>
+</tbody></table></div>
+<p>排布原则：每周留出约 20% 余量给缺陷与临时插入；S2 与 S3 各有 1 周浮动，用于吸收关键路径延期，不从 S5 里挤时间——压缩联调期是上线事故的主要来源。</p>
+<hr/>
+<h2>五、里程碑门禁细则</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>里程碑</th><th>门禁项</th><th>判定方式</th><th>不通过时</th></tr></thead>
+<tbody>
+<tr><td>M1</td><td>CI 五道门禁生效</td><td>故意提交违规代码，确认被拦</td><td>不得进入 S1</td></tr>
+<tr><td>M1</td><td>Flyway 从零重建</td><td>空库执行 rebuild.sh</td><td>不得进入 S1</td></tr>
+<tr><td>M1</td><td>traceId 贯穿</td><td>抓一次请求日志</td><td>当周内修复</td></tr>
+<tr><td>M2</td><td>WBS 全部用例通过</td><td>单元测试 + 手工 8 类场景</td><td>不进入 S2</td></tr>
+<tr><td>M2</td><td>1000 节点跨父移动 &lt;2s</td><td>基准脚本</td><td>当周优化至达标</td></tr>
+<tr><td>M3</td><td>黄金用例全绿</td><td>6 组快照比对</td><td>不进入 S3</td></tr>
+<tr><td>M3</td><td>业务方签字</td><td>规则确认单</td><td>争议项走设计变更</td></tr>
+<tr><td>M4</td><td>1000 任务甘特 &lt;3s</td><td>前端性能面板</td><td>不进入 S4</td></tr>
+<tr><td>M4</td><td>拖拽 ≥50fps</td><td>Chrome Performance 录制</td><td>当周定位并修复</td></tr>
+<tr><td>M5</td><td>真实模板端到端</td><td>业务方用现行模板走一遍</td><td>不进入 S5</td></tr>
+<tr><td>M5</td><td>审计不可改</td><td>直接 UPDATE 审计表，确认报错</td><td>当周修复</td></tr>
+<tr><td>M6</td><td>六场景压测达标</td><td>JMeter 报告</td><td>延期上线，不降标准</td></tr>
+<tr><td>M6</td><td>安全无高危</td><td>扫描报告</td><td>高危清零才可上线</td></tr>
+<tr><td>M6</td><td>回滚演练成功</td><td>演练记录</td><td>重做演练</td></tr>
+</tbody></table></div>
+<p>门禁是「不得进入下一阶段」，不是「建议」。历史上绝大多数返工，都源于门禁被当作提醒。</p>
+<hr/>
+<h2>六、角色与职责（RACI）</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>任务类别</th><th>后端 A</th><th>后端 B</th><th>前端</th><th>测试</th><th>架构</th><th>PM</th></tr></thead>
+<tbody>
+<tr><td>领域模型与算法</td><td>R/A</td><td>C</td><td>I</td><td>C</td><td>C</td><td>I</td></tr>
+<tr><td>接口与持久化</td><td>C</td><td>R/A</td><td>I</td><td>C</td><td>I</td><td>I</td></tr>
+<tr><td>甘特与交互</td><td>I</td><td>C</td><td>R/A</td><td>C</td><td>C</td><td>I</td></tr>
+<tr><td>导入导出</td><td>C</td><td>R/A</td><td>C</td><td>C</td><td>I</td><td>I</td></tr>
+<tr><td>测试与质量</td><td>C</td><td>C</td><td>C</td><td>R/A</td><td>I</td><td>I</td></tr>
+<tr><td>排程规则裁决</td><td>C</td><td>C</td><td>I</td><td>I</td><td>R/A</td><td>C</td></tr>
+<tr><td>进度与对外沟通</td><td>I</td><td>I</td><td>I</td><td>I</td><td>C</td><td>R/A</td></tr>
+<tr><td>上线决策</td><td>C</td><td>C</td><td>C</td><td>C</td><td>C</td><td>R/A</td></tr>
+</tbody></table></div>
+<p>R=负责执行，A=最终问责，C=需征询，I=需知会。「排程规则裁决」必须由架构/设计角色 A，否则规则分歧会长期悬空（对应风险 R3）。</p>
+<hr/>
+<h2>七、进度检查机制</h2>
+<h3>7.1 两层检查</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>层</th><th>频率</th><th>执行者</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>人工复核</td><td>每周一 09:30</td><td>项目经理</td><td>逐条核对勾选状态，更新本章看板，确认本周任务</td></tr>
+<tr><td>自动核对</td><td>每日 19:00（周一至周五）</td><td>定时任务</td><td>按仓库证据核对进度，输出打勾看板与偏差提示</td></tr>
+</tbody></table></div>
+<p>自动核对<strong>只提示、不代勾</strong>。理由：代码提交不等于任务完成（可能缺测试、缺验收），由机器改勾选状态会制造虚假进度——这比不检查更危险。定时任务的职责是把「证据」摆到人面前，让人 10 秒内做出判断。</p>
+<h3>7.2 证据口径</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>证据</th><th>采集方式</th><th>支撑的任务类型</th></tr></thead>
+<tbody>
+<tr><td>提交记录</td><td><code>git log --since</code> 按周统计</td><td>所有开发任务</td></tr>
+<tr><td>关键文件存在性</td><td>检查特定路径是否存在且非空</td><td>骨架、ArchUnit、黄金用例、DDL</td></tr>
+<tr><td>测试报告</td><td>检查 <code>target/surefire-reports</code> 或 CI 产物</td><td>有单测要求的任务</td></tr>
+<tr><td>迁移脚本</td><td>统计 <code>db/migration</code> 下脚本数</td><td>数据库相关任务</td></tr>
+<tr><td>前端产物</td><td>检查 <code>cutplan-web/dist</code> 是否可构建</td><td>前端任务</td></tr>
+</tbody></table></div>
+<h3>7.3 判定规则</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>情况</th><th>输出</th></tr></thead>
+<tbody>
+<tr><td>已勾选且证据齐备</td><td>✅ 已确认</td></tr>
+<tr><td>已勾选但无证据</td><td>⚠️ 建议补充证据（列出缺失项）</td></tr>
+<tr><td>未勾选但证据齐备</td><td>🔔 建议勾选（列出证据）</td></tr>
+<tr><td>未勾选且无证据</td><td>☐ 未开始</td></tr>
+<tr><td>关键路径任务处于「未开始」且已过计划周</td><td>🔴 红色预警</td></tr>
+<tr><td>非关键路径任务延期 ≤1 周</td><td>🟡 黄色提示</td></tr>
+<tr><td>非关键路径任务延期 &gt;1 周</td><td>🔴 红色预警</td></tr>
+</tbody></table></div>
+<h3>7.4 报告格式</h3>
+<p>每日报告固定五段，不超过一屏：</p>
+<pre class="ascii"><code>【投产分时计划 · 实施进度】2026-12-15（第 1 周 / 共 20 周）
+
+总进度  ████░░░░░░░░░░░░░░░░  5/71（7%）
+本周应完成 7 项，实际完成 5 项
+
+S0 环境与骨架   ██████████████░░  5/7
+  ✅ T-S0-01 环境申请      ✅ T-S0-02 仓库与分支
+  ✅ T-S0-03 多模块骨架    ✅ T-S0-04 ArchUnit
+  ✅ T-S0-05 Flyway        ☐ T-S0-06 CI 流水线
+  ☐ T-S0-07 统一基础设施
+S1–S6  未开始
+
+🔴 关键路径：T-S0-06 计划 W1 完成，今日为 W1 第 3 天，尚有 2 天
+🔔 证据齐备建议勾选：无
+⚠️ 已勾选待补证据：无</code></pre>
+<p>字符进度条用 20 格，<code>█</code> 表示已完成比例，<code>░</code> 表示剩余，便于在钉钉里快速扫读。</p>
+<h3>7.5 定时任务配置</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>项</th><th>配置</th></tr></thead>
+<tbody>
+<tr><td>频率</td><td>每周一至周五 19:00</td></tr>
+<tr><td>时区</td><td>Asia/Shanghai</td></tr>
+<tr><td>检查对象</td><td><code>/Users/clzxr/研究室/cework/投产分时计划项目</code> 与设计文档勾选状态</td></tr>
+<tr><td>输出</td><td>本会话（钉钉）推送五段式报告</td></tr>
+<tr><td>异常</td><td>检查脚本失败时只报「检查失败 + 原因」，不输出虚假进度</td></tr>
+<tr><td>调整方式</td><td>需要改频率或停用，直接告知即可，不手动改系统</td></tr>
+</tbody></table></div>
+<h3>7.6 偏差处理</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>偏差</th><th>触发条件</th><th>处置</th></tr></thead>
+<tbody>
+<tr><td>黄色</td><td>非关键路径延期 ≤1 周</td><td>项目经理在周会说明，用浮动吸收</td></tr>
+<tr><td>红色</td><td>关键路径延期 &gt;2 天，或非关键路径延期 &gt;1 周</td><td>24 小时内上报，召开 30 分钟专题会</td></tr>
+<tr><td>红色（严重）</td><td>关键路径延期 &gt;1 周，或门禁连续两周不通过</td><td>调整范围或加人，重新基线化计划并留档</td></tr>
+</tbody></table></div>
+<p>追赶手段的优先级固定：<strong>砍范围 &gt; 加人 &gt; 加班 &gt; 降标准</strong>。降标准（如跳过门禁、放宽压测）不在选项内——它只把成本推到上线后。</p>
+<hr/>
+<h2>八、任务统计口径</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>指标</th><th>定义</th></tr></thead>
+<tbody>
+<tr><td>任务完成率</td><td>已勾选任务数 / 阶段任务总数</td></tr>
+<tr><td>人日完成率</td><td>已勾选任务的工作量之和 / 阶段工作量之和</td></tr>
+<tr><td>计划偏差</td><td>实际完成率 − 按周应完成率</td></tr>
+<tr><td>关键路径健康度</td><td>关键路径上「未开始且已过计划周」的任务数，必须为 0</td></tr>
+</tbody></table></div>
+<p>两个完成率都要看：任务数完成率高而人日完成率低，说明在做小事、大事没动——这是最典型的「假进度」。</p>
+<hr/>
+<h2>九、文档维护</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>场景</th><th>动作</th></tr></thead>
+<tbody>
+<tr><td>完成任务</td><td>把 <code>- [ ]</code> 改为 <code>- [x]</code>，行尾追加完成日期</td></tr>
+<tr><td>任务拆分</td><td>新增编号用 <code>T-S{阶段}-{序号}b</code>，不重排既有编号</td></tr>
+<tr><td>任务取消</td><td>改为 <code>- [x]</code> 并在行尾标注「（取消：原因）」，不删除行</td></tr>
+<tr><td>计划变更</td><td>在修订记录追加版本，不覆盖历史</td></tr>
+<tr><td>新增阶段</td><td>用 S7 及以后编号，不改既有阶段</td></tr>
+</tbody></table></div>
+<p>禁止删除已完成或已取消的任务行：删掉行等于抹掉历史，后续无法解释「为什么这周只完成了 3 项」。</p>
+<h2>修订记录</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>版本</th><th>日期</th><th>修订内容</th><th>编制</th></tr></thead>
+<tbody>
+<tr><td>V1.0</td><td>2026-12-12</td><td>首次编制。7 阶段 71 项任务，20 周排布，六道里程碑门禁，两层进度检查机制</td><td>陈黎</td></tr>
+</tbody></table></div>
+</div>
+</body>
+</html>
