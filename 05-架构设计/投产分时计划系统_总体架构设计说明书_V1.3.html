@@ -55,7 +55,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <thead><tr><th>项目</th><th>内容</th></tr></thead>
 <tbody>
 <tr><td>文档名称</td><td>投产分时计划系统 总体架构设计说明书</td></tr>
-<tr><td>文档版本</td><td>V1.2</td></tr>
+<tr><td>文档版本</td><td>V1.3</td></tr>
 <tr><td>编制日期</td><td>2026-12-12</td></tr>
 <tr><td>编制人</td><td>陈黎</td></tr>
 <tr><td>评审状态</td><td>待评审</td></tr>
@@ -68,6 +68,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <div class="table-wrap"><table>
 <thead><tr><th>版本</th><th>日期</th><th>修订内容</th><th>编制</th><th>评审</th></tr></thead>
 <tbody>
+<tr><td>V1.3</td><td>2026-12-12</td><td>按业务确认单闭合四项：依赖类型仅保留 FS（§5.4 边属性、约束表、§6.3 <code>dep_type</code> 收敛为单值；取消 OR 逻辑）；前置编号悬空时移除该前置（新增校验与导入语义）；撤销改为多级可配步数并带修订人确认（§5.8 撤销栈重写）；确认一期不做资源冲突检测（数据架构不含资源维度）</td><td>陈黎</td><td>待定</td></tr>
 <tr><td>V1.2</td><td>2026-12-12</td><td>业务确认后闭合两项架构待决事项：Q15/AQ-1 编号固定全局流水、不按批次重置（§5.1 取消 PER_BATCH 预留开关，改为唯一实现，并说明变更代价）；Q16/AQ-2 一个「天」折算 1440 分钟（§5.5 单位换算口径锁定，删除 480 候选）</td><td>陈黎</td><td>待定</td></tr>
 <tr><td>V1.1</td><td>2026-12-12</td><td>新增第十三章「与既有 AI 知识库平台的复用设计」（复用清单、明确排除项、旁路 sidecar 拓扑、数据治理要求、P1–P3 落地顺序）；新增 ADR-11、约束 C8、风险 AR-7/AR-8；原第十三/十四章顺延为第十四/十五章</td><td>陈黎</td><td>待定</td></tr>
 <tr><td>V1.0</td><td>2026-12-12</td><td>首次编制。基于需求说明书 V1.2（含 6 位纯数字编号、WBS 自动编排、工期单位配置）完成总体架构设计</td><td>陈黎</td><td>待定</td></tr>
@@ -357,10 +358,10 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <tr><td>父回普通</td><td>子节点清空后 <code>is_summary=false</code>，工期恢复可编辑并取默认值</td><td>删除 / Outdent</td><td>自动</td></tr>
 <tr><td>跨阶段跨系统</td><td>子任务阶段/系统与父不一致时提示（可配置为阻断）</td><td>拖拽</td><td>200 + warning</td></tr>
 </tbody></table></div>
-<p><strong>撤销</strong>。每步结构变更记一条 <code>structure_change_log</code>，含操作类型、受影响任务 ID 列表、变更前后 WBS 快照。撤销时按快照回滚并重排，栈深 20 步（需求约定）。时间字段变更走另一套 <code>schedule_change_log</code>，两套日志独立，互不覆盖。</p>
+<p><strong>撤销</strong>。每步结构变更记一条 <code>structure_change_log</code>，含操作类型、受影响任务 ID 列表、变更前后 WBS 快照。撤销时按快照回滚并重排。时间字段变更走另一套 <code>schedule_change_log</code>，两套日志独立，互不覆盖。撤销步数由系统参数 <code>undo.max_steps</code> 控制（默认 20），详见 §5.8。</p>
 <h3>5.3 依赖图与级联重算（F-4.3、F-4.4）</h3>
 <p>这是整个系统计算复杂度最高、正确性风险最高的部分。</p>
-<p><strong>图模型</strong>。节点为任务，有向边为依赖，边属性含类型（FS/SS/FF/SF）与滞后量（分钟，可负）。用 CSR（压缩稀疏行）结构存储：<code>TaskNode[]</code> + <code>int[] edgeStart</code> + <code>int[] edgeTo</code> + <code>EdgeMeta[]</code>，内存紧凑，遍历快。</p>
+<p><strong>图模型</strong>。节点为任务，有向边为依赖，边属性含固定类型 FS 与滞后量（分钟，可负）。用 CSR（压缩稀疏行）结构存储：<code>TaskNode[]</code> + <code>int[] edgeStart</code> + <code>int[] edgeTo</code> + <code>EdgeMeta[]</code>，内存紧凑，遍历快。</p>
 <p><strong>重算算法</strong>。需求明确「仅重算下游闭包」，因此不是全图重排：</p>
 <pre class="ascii"><code>recalculate(changedTaskIds):
     # 1. 反向 BFS 求下游闭包
@@ -382,11 +383,8 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <thead><tr><th>类型</th><th>约束式</th></tr></thead>
 <tbody>
 <tr><td>FS</td><td><code>start(B) &gt;= finish(A) + lag</code></td></tr>
-<tr><td>SS</td><td><code>start(B) &gt;= start(A) + lag</code></td></tr>
-<tr><td>FF</td><td><code>finish(B) &gt;= finish(A) + lag</code></td></tr>
-<tr><td>SF</td><td><code>finish(B) &gt;= start(A) + lag</code></td></tr>
 </tbody></table></div>
-<p>多前置默认取所有约束的最大值（AND 语义）；若配置为 OR，则取最小值。日历折算在 <code>applyConstraints</code> 中处理：算出候选时间后，若落在非工作时间，顺延到下一个工作时间片段的起点。</p>
+<p><strong>只有 FS 一种约束式</strong>（业务确认 2026-12-12）。所有前置产生的候选开始时间取最大值（AND 语义），不提供 OR 分支——多一条分支就多一处「为什么这个任务提前了」的解释成本，而割接场景不存在「任一前置完成即可开工」的合理语义。日历折算在 <code>applyConstraints</code> 中处理：算出候选时间后，若落在非工作时间，顺延到下一个工作时间片段的起点。</p>
 <p><strong>性能设计</strong>。5000 任务、15000 依赖的目标是 3s 内完成。预估：闭包 BFS 约 5ms，拓扑排序约 8ms，正推 5000 节点约 15ms，日历折算是主要开销（走缓存的时间片段索引）。整体远低于 3s，余量用于变更集序列化与传输。真正的风险点是<strong>闭包过大</strong>（改一个根节点导致全表重算），因此：</p>
 <ul>
 <li>前端提示「本次变更将影响 N 个任务」，N &gt; 500 时二次确认。</li>
@@ -492,8 +490,16 @@ toMinutes(value, unit, calendar):        # 反向，四舍五入到整分钟
   "summary": { "affected": 2, "delayed": 2, "advanced": 0 }
 }</code></pre>
 <p>前端拿到变更集后弹出差异面板（按任务分组、按字段高亮），用户确认才真正提交。<strong>预览不落库</strong>——预览阶段在内存中计算，只有确认才写事务。这一点决定了 <code>recalculate</code> 必须是纯函数，不能边算边写。</p>
-<p><strong>撤销栈</strong>。每个 ChangeSet 存 <code>before</code> 快照，撤销即反向应用。栈深 20 步，超出后最旧记录转为只读历史（仍可查，不可一键回退）。</p>
-<p><strong>取消失败处理</strong>。撤销前必须校验「期间是否有他人修改过同一批任务」——若 <code>version</code> 已变则拒绝撤销并提示，否则会覆盖他人工作。这是协同场景下撤销功能最易出事的地方。</p>
+<p><strong>撤销栈（多级，业务确认 2026-12-12）</strong>。每个 ChangeSet 存 <code>before</code> 快照，撤销即反向应用。</p>
+<ul>
+<li><strong>步数可配</strong>：系统参数 <code>undo.max_steps</code>（默认 20）决定可回退步数。该参数只约束「还能往回退多远」，不影响历史记录保存——超出步数的变更仍完整留档、可查，只是不能再一键回退。参数调小不删除已有记录，调大也不会复活已过期行程；实现上以「栈顶指针 + 有效窗口」表达，避免物理截断。</li>
+<li><strong>按计划维度全局排序</strong>：撤销栈不是一个用户一个栈，而是按 <code>plan_id</code> 汇总所有 ChangeSet 按时间倒序排列。多人协同下 Ctrl+Z 撤的是「这个计划的最近一步」，不是「我自己的上一步」——后者会让两个人各自回退，最终状态无人能预测。</li>
+<li><strong>回退前二次确认</strong>：前端先取 <code>GET /api/v1/plans/{id}/undo/preview</code>，返回该步的操作人、操作时间、变更摘要（任务编号与名称、字段新旧值、受影响任务数）。弹窗确认后才调 <code>POST .../undo</code>。取消则不发写请求。</li>
+<li><strong>他人修订的显式提示</strong>：若目标步之后已存在他人 ChangeSet，预览响应带 <code>interveningChanges: N</code>，弹窗必须显示「该步之后还有 N 次他人修订，回退将一并影响」。不隐藏这个事实，也不因此禁止回退——禁止会让误操作无法收拾，隐瞒会让人以为只撤了自己那一步。</li>
+<li><strong>不可回退的硬边界</strong>：已发布基线之后的结构变更、已归档（超过在线保留期）的变更集，预览接口直接返回不可撤销原因。</li>
+<li><strong>回退本身产生新 ChangeSet</strong>（<code>cause = UNDO</code>，<code>ref_change_set</code> 指向被撤销的那步），不删除原记录，审计链完整可回溯。</li>
+</ul>
+<p><strong>取消失败处理</strong>。应用反向快照时对每条任务做 <code>version</code> 乐观锁校验；若 <code>version</code> 已变（说明该任务在此期间被改过），整次回退失败并返回 <code>E30502</code>，列出冲突任务清单，由用户决定是否刷新后重试。不做「部分回退」——半截回退比不回退还难收拾。</p>
 <p><strong>版本与基线</strong>。版本是变更集的有序集合，基线是版本的冻结快照。基线表存全量任务快照（JSON 压缩存储），用于「当前 vs 基线」的偏差分析。版本对比用任务级 diff，不做文本 diff。</p>
 <hr/>
 <h2>六、数据架构</h2>
@@ -562,11 +568,11 @@ plan --1:N-- plan_member (计划级授权)</code></pre>
 <tr><td>plan_id</td><td>bigint</td><td>计划，便于按计划整体加载建图</td></tr>
 <tr><td>predecessor_id</td><td>bigint</td><td>前置任务物理 ID</td></tr>
 <tr><td>successor_id</td><td>bigint</td><td>后继任务物理 ID</td></tr>
-<tr><td>dep_type</td><td>char(2)</td><td>FS / SS / FF / SF</td></tr>
+<tr><td>dep_type</td><td>char(2)</td><td>固定 <code>FS</code>（CHECK 约束限定单值，业务确认 2026-12-12）</td></tr>
 <tr><td>lag_minutes</td><td>int</td><td>滞后量，可负</td></tr>
-<tr><td>logic</td><td>char(3)</td><td>AND / OR</td></tr>
+<tr><td>logic</td><td>char(3)</td><td>固定 <code>AND</code>（不再提供 OR，字段保留以兼容存量数据）</td></tr>
 </tbody></table></div>
-<p>约束：<code>UNIQUE(predecessor_id, successor_id, dep_type)</code>；<code>CHECK (predecessor_id &lt;&gt; successor_id)</code>。依赖用<strong>物理 ID</strong> 而非 6 位编号做外键，避免字符串比较开销；展示时再关联出编号。</p>
+<p>约束：<code>UNIQUE(predecessor_id, successor_id)</code>（类型只有 FS，无需参与唯一键）；<code>CHECK (predecessor_id &lt;&gt; successor_id)</code>；<code>CHECK (dep_type = 'FS')</code>；<code>CHECK (logic = 'AND')</code>。依赖用<strong>物理 ID</strong> 而非 6 位编号做外键，避免字符串比较开销；展示时再关联出编号。</p>
 <p><strong>task_change_log（审计表，按月分区）</strong></p>
 <div class="table-wrap"><table>
 <thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead>
@@ -705,7 +711,8 @@ plan --1:N-- plan_member (计划级授权)</code></pre>
 <tr><td>POST</td><td>/api/v1/tasks/{taskId}/dependencies</td><td>加依赖（含成环校验）</td><td>F-4.3.4</td></tr>
 <tr><td>POST</td><td>/api/v1/plans/{id}/reschedule/preview</td><td>级联重算预览</td><td>F-4.4.3</td></tr>
 <tr><td>POST</td><td>/api/v1/plans/{id}/reschedule/apply</td><td>确认应用变更集</td><td>F-4.4.3</td></tr>
-<tr><td>POST</td><td>/api/v1/plans/{id}/undo</td><td>撤销上一步</td><td>F-4.4.4</td></tr>
+<tr><td>GET</td><td>/api/v1/plans/{id}/undo/preview</td><td>查看下一步可撤销内容（操作人/时间/摘要/他人介入次数）</td><td>F-4.4.4</td></tr>
+<tr><td>POST</td><td>/api/v1/plans/{id}/undo</td><td>执行回退一步（需带 <code>expectedVersion</code> 与确认标记）</td><td>F-4.4.4</td></tr>
 <tr><td>GET</td><td>/api/v1/plans/{id}/gantt</td><td>甘特数据（按视窗裁剪）</td><td>F-4.7.2</td></tr>
 <tr><td>POST</td><td>/api/v1/custom-fields</td><td>自定义列定义</td><td>F-4.5</td></tr>
 <tr><td>POST</td><td>/api/v1/plans/{id}/import/validate</td><td>导入校验（不落库）</td><td>F-4.8.1</td></tr>
@@ -997,7 +1004,7 @@ plan --1:N-- plan_member (计划级授权)</code></pre>
 <tr><td>F-4.2.2</td><td>日历与工作时间</td><td>5.3、5.6</td><td>日历实体承载 minutesPerDay</td></tr>
 <tr><td>F-4.2.3</td><td>任务时间编辑</td><td>5.3</td><td>三点联动，锁定与约束</td></tr>
 <tr><td>F-4.2.4</td><td>工期录入与单位配置</td><td>5.6</td><td>分钟存储，四档单位，三级优先级</td></tr>
-<tr><td>F-4.3.1</td><td>依赖类型</td><td>5.3</td><td>FS/SS/FF/SF + lag</td></tr>
+<tr><td>F-4.3.1</td><td>依赖类型</td><td>5.3</td><td>仅 FS + lag；悬空前置移除</td></tr>
 <tr><td>F-4.3.4</td><td>成环校验</td><td>5.3</td><td>添加时可达性判断</td></tr>
 <tr><td>F-4.4.1</td><td>自动排程</td><td>5.3</td><td>拓扑排序正推</td></tr>
 <tr><td>F-4.4.3</td><td>变更预览</td><td>5.8</td><td>ChangeSet 纯函数计算，确认后落库</td></tr>
@@ -1033,7 +1040,7 @@ plan --1:N-- plan_member (计划级授权)</code></pre>
 <tr><td>割接 / 投产</td><td>银行生产系统上线切换过程，通常在夜间窗口进行</td></tr>
 <tr><td>分时计划</td><td>把割接作业拆解到分钟级时间点的执行计划</td></tr>
 <tr><td>WBS</td><td>工作分解结构，任务的层级编号体系</td></tr>
-<tr><td>FS / SS / FF / SF</td><td>完成-开始 / 开始-开始 / 完成-完成 / 开始-完成 四种依赖关系</td></tr>
+<tr><td>FS</td><td>完成-开始。唯一依赖类型；多前置全部满足（AND），不支持 OR</td></tr>
 <tr><td>Lag</td><td>依赖之间的滞后时间，可正可负</td></tr>
 <tr><td>闭包（下游）</td><td>从变更节点出发沿后继边可达的所有节点集合</td></tr>
 <tr><td>基线</td><td>某一时点冻结的计划快照，用于对比与追责</td></tr>

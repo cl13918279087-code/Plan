@@ -55,7 +55,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <thead><tr><th>项目</th><th>内容</th></tr></thead>
 <tbody>
 <tr><td>文档名称</td><td>投产分时计划系统 详细设计说明书</td></tr>
-<tr><td>文档版本</td><td>V1.1</td></tr>
+<tr><td>文档版本</td><td>V1.2</td></tr>
 <tr><td>编制日期</td><td>2026-12-12</td></tr>
 <tr><td>编制人</td><td>陈黎</td></tr>
 <tr><td>评审状态</td><td>待评审</td></tr>
@@ -68,6 +68,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <thead><tr><th>版本</th><th>日期</th><th>修订内容</th><th>编制</th><th>评审</th></tr></thead>
 <tbody>
 <tr><td>V1.0</td><td>2026-12-12</td><td>首次编制。承接架构说明书 V1.1，给出可直接编码与建库的详细设计：模块与依赖规则、领域模型与不变式、九类核心算法伪代码、PostgreSQL DDL、接口 DTO 与错误码、并发与事务实现、前端甘特渲染管线、测试与实施计划</td><td>陈黎</td><td>待定</td></tr>
+<tr><td>V1.2</td><td>2026-12-12</td><td>按业务确认单闭合四项：依赖类型收敛为仅 FS（§3.2 取消枚举、§5.4 正推去掉 switch 与 OR 分支、§3.4 约束表、§5.5.2 唯一性、§6.4 DDL）；前置编号悬空时移除该前置（新增 §5.5.4）；撤销改为多级可配步数 + 预览确认（§5.6.2 重写、错误码 E30402/E30404/E30412 重定义）；确认一期不做资源冲突检测</td><td>陈黎</td><td>待定</td></tr>
 <tr><td>V1.1</td><td>2026-12-12</td><td>业务确认两项关键事项并落入设计：DD-1 编号固定全局流水、不按批次重置（取消 PER_BATCH 序列分支，§5.1/§6.2/§6.9）；DD-5 一个「天」折算 1440 分钟（锁定 <code>dayMinutes</code> 默认与校验区间，§5.7/§6.2）。§13.2 由「待确认」改为「决策记录」</td><td>陈黎</td><td>待定</td></tr>
 </tbody></table></div>
 <hr/>
@@ -361,7 +362,8 @@ public final class TimeRange {
     public Duration duration() { ... }
 }
 
-public enum DependencyType { FS, SS, FF, SF }
+// 依赖类型只有 FS（业务确认 2026-12-12），不设枚举，用常量表达，避免误加分支
+public final class DepType { public static final String FS = "FS"; }
 public enum DurationUnit   { MINUTE, HOUR, DAY, WEEK }
 public enum ConstraintType { ASAP, SNET, MSO, MFO, FNLT }
 public enum TaskStatus     { NOT_STARTED, IN_PROGRESS, DONE, BLOCKED, CANCELLED }
@@ -698,21 +700,11 @@ WHERE plan_id = :planId
             result[u] = t.planStart            # 锁定：保持原值，作为下游计算的基准
             continue
 
-        estCandidates = []                    # AND 关系取 max
-        orCandidates  = []                    # OR 关系取 min
-        for each edge (p -&gt; u, type, lag) in inEdges(u):
-            pStart = starts[p]; pFinish = finishes[p]
-            est = switch type:
-                FS -&gt; pFinish + lag
-                SS -&gt; pStart  + lag
-                FF -&gt; pFinish + lag - t.duration
-                SF -&gt; pStart  + lag - t.duration
-            if edge.isMandatory: estCandidates.add(est)
-            else:                orCandidates.add(est)
+        estCandidates = []                    # 只有 FS，全部取 max（AND）
+        for each edge (p -&gt; u, lag) in inEdges(u):
+            estCandidates.add(finishes[p] + lag)   # FS: 前置完成 + 滞后
 
         base = max(estCandidates, default = t.constraintBaselineStart)
-        if orCandidates.notEmpty():
-            base = max(base, min(orCandidates))   # 软依赖：任一条满足即可
 
         start  = applyCalendar(base, t.calendarId)          # 顺延到工作时间
         start  = applyConstraint(start, t)                  # SNET/MSO/MFO/FNLT
@@ -722,15 +714,13 @@ WHERE plan_id = :planId
         starts[u] = start; finishes[u] = finish
         if start != t.planStart or finish != t.planFinish:
             changes.add(ChangeItem(u, oldStart, oldFinish, newStart, newFinish, CASCADE))</code></pre>
-<p>四个约束式必须逐条对：</p>
+<p>只有一条约束式，不存在按类型分支：</p>
 <div class="table-wrap"><table>
 <thead><tr><th>类型</th><th>含义</th><th>公式</th></tr></thead>
 <tbody>
 <tr><td>FS</td><td>完成后开始</td><td><code>succ.start &gt;= pred.finish + lag</code></td></tr>
-<tr><td>SS</td><td>同时开始</td><td><code>succ.start &gt;= pred.start + lag</code></td></tr>
-<tr><td>FF</td><td>同时完成</td><td><code>succ.finish &gt;= pred.finish + lag</code></td></tr>
-<tr><td>SF</td><td>开始后完成</td><td><code>succ.finish &gt;= pred.start + lag</code></td></tr>
 </tbody></table></div>
+<p>多前置时取所有候选的最大值，即 AND 语义；不实现 OR。「全都做完才开工」是割接场景唯一的合理语义，OR 会让排程结果无法向现场解释（业务确认 2026-12-12）。</p>
 <p><code>lag</code> 可为负（提前），负 lag 不得导致 <code>succ.finish &lt; succ.start</code>，出现时按「工期压缩」处理并记 WARN。</p>
 <h4>5.4.6 约束与日历</h4>
 <ul>
@@ -769,10 +759,9 @@ WHERE id = :id AND version = :expectedVersion;</code></pre>
 <thead><tr><th>用例</th><th>期望</th></tr></thead>
 <tbody>
 <tr><td>FS 链 A→B→C，改 A 工期 +60</td><td>B、C 均后移 60，变更项 2 条</td></tr>
-<tr><td>SS 依赖，改前驱开始</td><td>后继开始同步移动，工期不变</td></tr>
-<tr><td>FF 依赖，改前驱完成</td><td>后继完成对齐，开始前移，工期不变</td></tr>
-<tr><td>两条 FS 指向同一后继</td><td>取 max（晚的那个）</td></tr>
-<tr><td>一硬一软两条依赖</td><td>软依赖不改变 max 结果但要记录</td></tr>
+<tr><td>两条 FS 指向同一后继，其中一条带 lag +120</td><td>取较晚者，滞后量生效</td></tr>
+<tr><td>FS 带负 lag（-30）</td><td>后继可提前 30 分钟开始，不产生负工期</td></tr>
+<tr><td>三条 FS 前置，其中一条被锁定</td><td>锁定节点作为基准参与 max 取值</td></tr>
 <tr><td>锁定节点在闭包内</td><td>其时间不变，下游按其时间重算</td></tr>
 <tr><td>加一条 A→A 的自环</td><td>E30301</td></tr>
 <tr><td>加一条形成环的依赖</td><td>加依赖时即拒绝（前置检测），非重算时才发现</td></tr>
@@ -793,8 +782,8 @@ WHERE id = :id AND version = :expectedVersion;</code></pre>
 <div class="table-wrap"><table>
 <thead><tr><th>规则</th><th>处理</th></tr></thead>
 <tbody>
-<tr><td>同一对任务同类型重复添加</td><td>唯一约束 <code>(predecessor_id, successor_id, dep_type)</code> 拦截，返回 E30303</td></tr>
-<tr><td>同一对任务不同类型（既 FS 又 SS）</td><td><strong>允许</strong>，但前端提示「同一对任务存在多条依赖」；报表统计时按最紧约束计</td></tr>
+<tr><td>同一对任务重复添加依赖</td><td>唯一约束 <code>(predecessor_id, successor_id)</code> 拦截，返回 E30303</td></tr>
+<tr><td>非 FS 类型的依赖（导入数据或历史数据带入）</td><td><code>CHECK (dep_type = 'FS')</code> 拒绝写入；导入阶段先归一为 FS 并记 WARN，不中断导入</td></tr>
 <tr><td>传递性冗余（A→B→C 又有 A→C）</td><td>允许保留，不做自动清理（清理会改变业务语义），仅在规划视图给出提示</td></tr>
 </tbody></table></div>
 <h4>5.5.3 删除任务时的依赖清理</h4>
@@ -810,6 +799,27 @@ WHERE id = :id AND version = :expectedVersion;</code></pre>
     wbsOrchestrator.reindex(planId, {parentOf(taskPk)})
     publish TaskDeletedEvent</code></pre>
 <p><code>soft_delete</code> 保留行（<code>deleted_at</code> 非空），因为审计与变更集要能反查已删任务的名字。物理清理由归档任务在 36 个月后执行。</p>
+<h4>5.5.4 悬空前置的清理规则（业务确认 2026-12-12）</h4>
+<p>「前置编号在本计划内查不到对应任务」是导入与批量粘贴最高频的脏数据形态。业务确认的处理口径是<strong>移除该前置、不阻断本次保存</strong>：</p>
+<pre class="ascii"><code>function resolvePredecessors(planId, texts, mode):
+    resolved, dangling = [], []
+    for text in texts:
+        t = matchByTaskId(planId, text) ?? matchByWbs(planId, text) ?? matchByName(planId, text)
+        if t == null: dangling.add(text)
+        else:         resolved.add(t)
+    if dangling.notEmpty:
+        warnings.add(E30305, "编号 {dangling} 不存在，已移除该前置")
+        audit.warn(TASK_PREDECESSOR_DROPPED, planId, dangling)   # 留痕，便于事后追溯为何少了一条前置
+    if resolved.isEmpty():
+        warnings.add("该任务已无有效前置，可立即开始")
+    return resolved</code></pre>
+<p>三个约束必须同时满足，否则「不阻断」会变成「静默丢数据」：</p>
+<ul>
+<li><strong>必须提示</strong>：返回体带 <code>warnings</code>，前端列表顶部展示，导入错误清单里同样出现。</li>
+<li><strong>必须留痕</strong>：写一条 <code>audit</code> 记录（谁、哪个计划、丢了哪些编号），事后能解释「为什么这个任务没有等前置」。</li>
+<li><strong>必须只丢依赖、不丢任务</strong>：任务本身照常保存，只是少了一条前置边，绝不因前置不存在而拒绝整个任务行。</li>
+</ul>
+<p>注意与 §5.5.3 的区别：删除任务时若有外部依赖指向它，仍按 E30206 要求确认——那是「别人依赖我」，影响他人计划；而悬空前置是「我依赖一个不存在的东西」，只影响自己，故可直接清理。</p>
 <h3>5.6 变更集预览、应用与撤销（UndoService）</h3>
 <h4>5.6.1 三阶段模型</h4>
 <pre class="ascii"><code>预览（不落库）   calculate(seeds) -&gt; ChangeSet(内存, 带 previewToken)
@@ -817,28 +827,58 @@ WHERE id = :id AND version = :expectedVersion;</code></pre>
 撤销（落库）     undo(changeSetId) -&gt; 校验 version -&gt; 反向写 task + 记新变更集</code></pre>
 <p><code>previewToken</code> 的实现：把 <code>ChangeSet</code> 序列化后放 Redis，<code>key = preview:{planId}:{uuid}</code>，TTL 5 分钟，value 内含 <code>baseVersions</code>（每个任务的 version 快照）。应用时取回并逐条比对 version，任何不一致即 409，提示「计划已被他人修改，请重新预览」。</p>
 <p>不把预览结果放前端再回传的原因：5000 任务的变更集可能有上千项，回传体积大且可被篡改；放服务端还能天然实现「5 分钟未确认自动失效」。</p>
-<h4>5.6.2 撤销的实现</h4>
-<pre class="ascii"><code>function undo(changeSetId):
-    cs = changeSetRepo.load(changeSetId)
-    if cs.undoneBy != null: throw E30401 "该变更已撤销"
-    if existsLaterChangeOn(cs.items.taskIds): throw E30402 "后续已有新变更，无法撤销"
+<h4>5.6.2 撤销的实现（多级，业务确认 2026-12-12）</h4>
+<p>撤销分两步走：先取预览（只读），再提交确认（写入）。不提供「一键静默回退」，因为回退的是整个计划的最近一步，用户必须知道自己在回退谁的、什么改动。</p>
+<pre class="ascii"><code>function undoPreview(planId):                          # GET .../undo/preview
+    cs = undoStack.top(planId)                         # 按 seq 倒序取第一个可撤销变更集
+    if cs == null: throw E30404 "没有可撤销的变更"
 
-    for item in cs.items:
-        current = taskRepo.findById(item.taskPk)
-        if current.version != item.afterVersion:
-            throw E30403 "任务 {taskId} 已被修改，无法撤销"
-        current.restore(item.beforeValue, UNDO)
-        taskRepo.save(current)
+    if undoDepthExceeded(planId, cs):                  # 距栈底已超 max_steps
+        throw E30402 "已超出可撤销步数（{maxSteps}），该变更不可再回退"
 
-    newCs = ChangeSet.of(cause = UNDO, reversedFrom = changeSetId, items = cs.reversedItems())
+    later = changeSetRepo.countAfter(planId, cs.seq)   # 该步之后还有几次变更
+    return UndoPreview(
+        changeSetId   = cs.id,
+        operator      = cs.createdBy,                  # 谁改的
+        operatedAt    = cs.createdAt,
+        cause         = cs.cause,                       # 手工/级联/约束/导入
+        summary       = cs.summary,                     # 「修改 3 个任务工期，级联影响 12 个」
+        items         = cs.items.brief(),               # 任务编号+名称+字段新旧值
+        affectedCount = cs.items.size(),
+        intervening   = later,                          # 之后的他人/本人变更次数
+        baseVersions  = cs.items.map(afterVersion),
+        previewToken  = uuid()
+    )
+
+function undo(planId, cmd):                            # POST .../undo
+    pv = redis.get("undo:{planId}:{cmd.previewToken}")  # TTL 3 分钟
+    if pv == null:               throw E30410 "撤销预览已过期，请重新确认"
+    if pv.changeSetId != cmd.changeSetId: throw E30412 "预览与提交不一致，请重新预览"
+    if !cmd.confirmed:           throw E30411 "撤销需二次确认"
+
+    for item in pv.items:                              # 乐观锁逐条校验
+        cur = taskRepo.findById(item.taskPk)
+        if cur == null:                        throw E30403 "任务 {item.taskId} 已删除，无法撤销"
+        if cur.version != item.afterVersion:   throw E30403 "任务 {item.taskId} 已被他人修改，无法撤销"
+        cur.restore(item.beforeValue, UNDO)
+        taskRepo.save(cur)
+
+    newCs = ChangeSet.of(cause = UNDO, refChangeSet = pv.changeSetId,
+                         undoable = false, items = pv.items.reversed())
     changeSetRepo.save(newCs)
-    markUndone(changeSetId, newCs.id)</code></pre>
+    markUndone(pv.changeSetId, newCs.id)
+    undoStack.pop(planId)
+    publish UndoAppliedEvent(planId, pv.changeSetId, newCs.id)</code></pre>
 <p>关键点：</p>
 <ul>
-<li><strong>撤销产生新变更集</strong>，不删除原变更集。审计链只增不改。</li>
-<li><strong>撤销前必须确认没有后续变更</strong>。判断依据：同一批任务上是否存在 <code>created_at &gt; cs.created_at</code> 的变更项。存在即拒绝——不是「尽量合并」，而是明确拒绝，让用户看清冲突。</li>
-<li><strong>撤销本身也要过乐观锁</strong>，因为它同样是一次写操作。</li>
-<li>只支持撤销最近一次（栈深 1），不做多级撤销。多级撤销在多人协同下语义不可靠，收益低于风险。架构已定「双日志栈深 20」仅用于本地编辑历史展示，不用于跨用户回滚。</li>
+<li><strong>撤销产生新变更集，不删除原变更集</strong>。审计链只增不改，任何时候都能回答「谁在何时把什么改回了什么」。</li>
+<li><strong>步数以 <code>undo.max_steps</code> 为准（默认 20），一次变更集算一步</strong>。系统参数可在管理端调整；调小只是让更旧的变更退出可撤销窗口，记录仍在、仍可查，不会被删。</li>
+<li><strong>撤销产生的变更集本身不进撤销栈</strong>（<code>undoable = false</code>）。否则 Ctrl+Z 会在两步之间来回横跳，用户按三次可能只前进一步，行为无法预期。要回到更早状态，继续 Ctrl+Z 往更旧的变更集走即可。</li>
+<li><strong>必须二次确认，且确认前看到的是人而不是编号</strong>：预览返回操作人姓名、时间、变更摘要与逐条新旧值。多人协同下「这是谁改的」是用户唯一能做出判断的信息。</li>
+<li><strong>允许跨越他人变更，但必须显式告知</strong>：<code>intervening &gt; 0</code> 时弹窗写明「该步之后还有 N 次修订（含他人），回退将一并影响」。旧设计是直接拒绝（原 E30402），但那会让「别人改了一下，我就永远撤不回去」——误操作同样收不了场。改为告知后允许，责任清晰。</li>
+<li><strong>不提供部分回退</strong>：任一任务版本冲突即整次失败，返回冲突任务清单。半截回退比不回退还难收拾。</li>
+<li><strong>撤销本身也过乐观锁</strong>，因为它同样是一次写操作。</li>
+<li><strong>硬边界</strong>：已发布基线之前的结构变更、已归档变更集、超出步数的变更，预览接口直接返回不可撤销原因，不给「点了才失败」的体验。</li>
 </ul>
 <h3>5.7 工期换算（DurationConverter）</h3>
 <h4>5.7.1 换算规则</h4>
@@ -1090,15 +1130,14 @@ CREATE INDEX idx_task_executor ON task USING gin(executor_ids);</code></pre>
     plan_id         bigint  NOT NULL REFERENCES plan(id),
     predecessor_id  bigint  NOT NULL REFERENCES task(id),
     successor_id    bigint  NOT NULL REFERENCES task(id),
-    dep_type        char(2) NOT NULL,            -- FS/SS/FF/SF
-    lag_minutes     integer NOT NULL DEFAULT 0,  -- 可负
-    is_mandatory    boolean NOT NULL DEFAULT true,
+    dep_type        char(2) NOT NULL DEFAULT 'FS',  -- 仅 FS（业务确认 2026-12-12）
+    lag_minutes     integer NOT NULL DEFAULT 0,     -- 可负
     created_at timestamptz NOT NULL DEFAULT now(),
     created_by bigint NOT NULL,
 
-    CONSTRAINT ck_dep_type  CHECK (dep_type IN ('FS','SS','FF','SF')),
+    CONSTRAINT ck_dep_type  CHECK (dep_type = 'FS'),
     CONSTRAINT ck_dep_self  CHECK (predecessor_id &lt;&gt; successor_id),
-    CONSTRAINT uk_dep       UNIQUE (predecessor_id, successor_id, dep_type)
+    CONSTRAINT uk_dep       UNIQUE (predecessor_id, successor_id)   -- 类型唯一，无需进唯一键
 );
 CREATE INDEX idx_dep_plan ON dependency(plan_id);
 CREATE INDEX idx_dep_pred ON dependency(predecessor_id);
@@ -1340,7 +1379,8 @@ LIMIT :limit OFFSET :offset;</code></pre>
 <tr><td>A-09</td><td>DELETE</td><td><code>/dependencies/{depId}</code></td><td>F-4.3.2</td><td>删依赖</td></tr>
 <tr><td>A-10</td><td>POST</td><td><code>/plans/{planId}/reschedule/preview</code></td><td>F-4.4.1</td><td>重算预览</td></tr>
 <tr><td>A-11</td><td>POST</td><td><code>/plans/{planId}/reschedule/apply</code></td><td>F-4.4.2</td><td>应用变更集</td></tr>
-<tr><td>A-12</td><td>POST</td><td><code>/change-sets/{id}/undo</code></td><td>F-4.4.6</td><td>撤销</td></tr>
+<tr><td>A-12</td><td>GET</td><td><code>/plans/{planId}/undo/preview</code></td><td>F-4.4.4</td><td>撤销预览（操作人/时间/摘要/后续变更数）</td></tr>
+<tr><td>A-12b</td><td>POST</td><td><code>/plans/{planId}/undo</code></td><td>F-4.4.4</td><td>执行回退一步（需 previewToken + confirmed）</td></tr>
 <tr><td>A-13</td><td>POST</td><td><code>/plans/{planId}/baselines</code></td><td>F-4.9.1</td><td>发布基线</td></tr>
 <tr><td>A-14</td><td>GET</td><td><code>/plans/{planId}/gantt</code></td><td>F-4.7.1</td><td>甘特视窗数据</td></tr>
 <tr><td>A-15</td><td>POST</td><td><code>/plans/{planId}/exports</code></td><td>F-4.8.1</td><td>发起导出（异步）</td></tr>
@@ -1742,10 +1782,14 @@ CREATE INDEX idx_outbox_pending ON msg_outbox(next_retry_at) WHERE status = 'PEN
 <tr><td>E30302</td><td>400</td><td>该依赖会形成循环：{0}</td><td>环路径提示</td></tr>
 <tr><td>E30303</td><td>409</td><td>相同依赖已存在</td><td>唯一约束</td></tr>
 <tr><td>E30304</td><td>400</td><td>依赖的两端任务必须在同一计划</td><td>跨计划依赖</td></tr>
+<tr><td>E30305</td><td>200</td><td>编号 {0} 不存在，已移除该前置</td><td>悬空前置清理（WARN，不阻断）</td></tr>
 <tr><td>E30401</td><td>409</td><td>该变更已撤销</td><td>重复撤销</td></tr>
-<tr><td>E30402</td><td>409</td><td>后续已有新的变更，无法撤销</td><td>撤销前置检查</td></tr>
-<tr><td>E30403</td><td>409</td><td>任务 {0} 已被修改，无法撤销</td><td>撤销版本冲突</td></tr>
-<tr><td>E30410</td><td>410</td><td>预览已过期，请重新计算</td><td>previewToken 失效</td></tr>
+<tr><td>E30402</td><td>409</td><td>已超出可撤销步数（{0}），该变更不可再回退</td><td><code>undo.max_steps</code> 限制</td></tr>
+<tr><td>E30403</td><td>409</td><td>任务 {0} 已被修改或删除，无法撤销</td><td>撤销版本冲突</td></tr>
+<tr><td>E30404</td><td>409</td><td>没有可撤销的变更</td><td>撤销栈为空</td></tr>
+<tr><td>E30410</td><td>410</td><td>预览已过期，请重新确认</td><td>previewToken 失效</td></tr>
+<tr><td>E30411</td><td>409</td><td>撤销需二次确认（缺少 confirmed）</td><td>未带确认标记</td></tr>
+<tr><td>E30412</td><td>409</td><td>预览与提交不一致，请重新预览</td><td>changeSetId 与 token 不匹配</td></tr>
 <tr><td>E30411</td><td>409</td><td>存在未处理的约束冲突，请确认后重试</td><td>acceptConflicts=false</td></tr>
 <tr><td>E30501</td><td>400</td><td>工期数值不合法（{0}）</td><td>负数/精度超限</td></tr>
 <tr><td>E30502</td><td>400</td><td>公式表达式语法错误：{0}</td><td>解析失败</td></tr>
@@ -1788,7 +1832,8 @@ CREATE INDEX idx_outbox_pending ON msg_outbox(next_retry_at) WHERE status = 'PEN
 <tr><td>T-05</td><td>锁定任务在闭包内的处理</td><td>AC-11</td></tr>
 <tr><td>T-06</td><td>5000 任务重算性能（P95 ≤ 3s）</td><td>NFR-03</td></tr>
 <tr><td>T-07</td><td>工期换算：单位切换、日历变更、导出单位</td><td>AC-20</td></tr>
-<tr><td>T-08</td><td>撤销：正常、重复撤销、后续变更多、版本冲突</td><td>AC-14</td></tr>
+<tr><td>T-08</td><td>多级撤销：连续回退 3 步、重复撤销、超出 max_steps、跨越他人变更、版本冲突、预览过期</td><td>AC-14、AC-21</td></tr>
+<tr><td>T-08b</td><td>悬空前置：录入不存在编号、批量导入含 3 条脏前置、全部前置悬空</td><td>AC-22</td></tr>
 <tr><td>T-09</td><td>并发编辑 409 与冲突弹窗数据</td><td>AC-13</td></tr>
 <tr><td>T-10</td><td>导出：1000 行样式保持、公式生效、编号前导零</td><td>AC-15</td></tr>
 <tr><td>T-11</td><td>导入：三策略、错误行收集、环检测</td><td>AC-15</td></tr>
@@ -1912,13 +1957,13 @@ CREATE INDEX idx_outbox_pending ON msg_outbox(next_retry_at) WHERE status = 'PEN
 <tbody>
 <tr><td>DD-1</td><td>编号是否按批次重置（<code>numbering.scope</code>）</td><td>取号逻辑与唯一索引</td><td><strong>已确认 2026-12-12：全局流水，不按批次重置</strong>；<code>numbering_scope</code> 固定 GLOBAL 并有 CHECK 约束</td></tr>
 <tr><td>DD-2</td><td>汇总任务是否允许人工覆盖工期</td><td>I-6 是否放宽</td><td>待定；默认不允许，必须调叶子</td></tr>
-<tr><td>DD-3</td><td>是否允许同一对任务存在多条不同类型依赖</td><td>排程取值规则</td><td>待定；默认允许，按最紧约束</td></tr>
-<tr><td>DD-4</td><td>撤销是否只支持最近一次</td><td>撤销栈深度</td><td>待定；默认只支持一次</td></tr>
+<tr><td>DD-3</td><td>是否允许同一对任务存在多条不同类型依赖</td><td>排程取值规则</td><td><strong>已消解（2026-12-12）</strong>：依赖类型只剩 FS，不存在「不同类型」；同一对任务只允许一条依赖（<code>uk_dep</code>）</td></tr>
+<tr><td>DD-4</td><td>撤销是否只支持最近一次</td><td>撤销栈深度</td><td><strong>已确认 2026-12-12：多级撤销</strong>，步数由 <code>undo.max_steps</code> 控制（默认 20），每次回退前展示操作人与变更摘要并二次确认</td></tr>
 <tr><td>DD-5</td><td>一个「天」折算分钟数</td><td>工期换算与展示</td><td><strong>已确认 2026-12-12：1440 分钟/天</strong>；<code>plan_calendar.day_minutes</code> 默认 1440，CHECK 区间 60~1440</td></tr>
 <tr><td>DD-6</td><td>已发布基线计划能否结构性变更</td><td>V7 是否放宽</td><td>待定；默认不能，需先撤销基线</td></tr>
 <tr><td>DD-7</td><td>导入 REPLACE 策略是否开放给业务</td><td>数据风险</td><td>待定；默认仅管理员可用</td></tr>
 </tbody></table></div>
-<p>DD-1、DD-5 已闭环，S1 可直接开工，无返工风险。剩余 DD-2/DD-3/DD-4/DD-6/DD-7 五项可在 S2 前定，未定期间按上表默认取向实现。</p>
+<p>DD-1、DD-3、DD-4、DD-5 已闭环（DD-3 因类型收敛自动消解），S1/S2 的关键口径已确定。剩余 DD-2（汇总工期可否手工覆盖）、DD-6（基线后能否改结构）、DD-7（导入 REPLACE 开放范围）三项可在对应阶段前定，未定期间按上表默认取向实现。资源冲突检测已由业务确认为一期不做（Q5），数据模型不引入资源维度。</p>
 <h3>13.3 与其他文档的关系</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>文档</th><th>编号</th><th>关系</th></tr></thead>

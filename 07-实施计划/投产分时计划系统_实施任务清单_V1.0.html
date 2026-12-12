@@ -55,11 +55,11 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <thead><tr><th>项目</th><th>内容</th></tr></thead>
 <tbody>
 <tr><td>文档名称</td><td>投产分时计划系统 项目实施任务清单（打勾版）</td></tr>
-<tr><td>文档版本</td><td>V1.0</td></tr>
+<tr><td>文档版本</td><td>V1.1</td></tr>
 <tr><td>编制日期</td><td>2026-12-12</td></tr>
 <tr><td>编制人</td><td>陈黎</td></tr>
 <tr><td>依据</td><td>详细设计说明书 DES-CUT-PLAN-001 V1.1；总体架构说明书 ARCH-CUT-PLAN-001 V1.2</td></tr>
-<tr><td>总工作量</td><td>270 人日</td></tr>
+<tr><td>总工作量</td><td>271 人日</td></tr>
 <tr><td>总周期</td><td>18 周（4 人并行）</td></tr>
 <tr><td>密级</td><td>内部</td></tr>
 </tbody></table></div>
@@ -79,13 +79,13 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <tbody>
 <tr><td>S0</td><td>环境与工程骨架</td><td>W1</td><td>13 人日</td><td>空壳服务可启动，CI 三门禁生效</td></tr>
 <tr><td>S1</td><td>任务与结构</td><td>W2–W4</td><td>39 人日</td><td>树形编辑可用，WBS 编排正确</td></tr>
-<tr><td>S2</td><td>依赖与排程</td><td>W5–W8</td><td>56 人日</td><td>时间可算、可预览、可应用、可撤销</td></tr>
+<tr><td>S2</td><td>依赖与排程</td><td>W5–W8</td><td>57 人日</td><td>时间可算、可预览、可应用、可多级撤销</td></tr>
 <tr><td>S3</td><td>甘特与协同</td><td>W9–W12</td><td>51 人日</td><td>可视化拖拽可用，多人协同不丢数据</td></tr>
 <tr><td>S4</td><td>导入导出与基线</td><td>W13–W15</td><td>38 人日</td><td>真实模板导入导出通过，审计可查</td></tr>
 <tr><td>S5</td><td>联调压测上线</td><td>W16–W18</td><td>45 人日</td><td>压测达标、安全无高危、灰度上线</td></tr>
 <tr><td>S6</td><td>上线观察与移交</td><td>W19–W20</td><td>8 人日</td><td>观察期无 P1 缺陷，运维移交完成</td></tr>
 </tbody></table></div>
-<p>合计 250 人日直接任务 + 20 人日缓冲 = 270 人日。</p>
+<p>合计 251 人日直接任务 + 20 人日缓冲 = 271 人日。</p>
 <h3>1.2 人力配置</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>角色</th><th>人数</th><th>主要职责</th></tr></thead>
@@ -171,13 +171,13 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <li>[ ] <strong>T-S2-02</strong> 🔴 环检测（加依赖前可达性判断 + 路径提示）｜交付：CycleDetector｜3 人日｜依赖：T-S2-01｜验收：自环/成环均拒绝，错误信息含环路径</li>
 <li>[ ] <strong>T-S2-03</strong> 🔴 依赖图构建（CSR + 反向图 + 位图 BFS 闭包）｜交付：DependencyGraph｜4 人日｜依赖：T-S2-01｜验收：5000/15000 规模建图 &lt;5ms，闭包 &lt;2ms</li>
 <li>[ ] <strong>T-S2-04</strong> 🔴 拓扑排序与环兜底（Kahn + 计划版本缓存）｜交付：TopoSort｜2 人日｜依赖：T-S2-03｜验收：全图拓扑 &lt;3ms，有环抛 E30301</li>
-<li>[ ] <strong>T-S2-05</strong> 🔴 四类依赖正推计算（FS/SS/FF/SF + 负 lag + 软硬混合）｜交付：Scheduler.forwardPass｜6 人日｜依赖：T-S2-04｜验收：四类公式与设计 §5.4.5 逐条对表通过</li>
+<li>[ ] <strong>T-S2-05</strong> 🔴 FS 单类型正推计算（前置完成 + lag 取 max、负 lag 处理、锁定节点作基准；不含 SS/FF/SF 与 OR 分支）｜交付：Scheduler.forwardPass｜4 人日｜依赖：T-S2-04｜验收：FS 公式与设计 §5.4.5 对表通过，多前置取最晚值，负 lag 不产生负工期</li>
 <li>[ ] <strong>T-S2-06</strong> 日历顺延与工作时间累加（跨非工作时段、跨零点、节假日）｜交付：CalendarCalculator｜4 人日｜依赖：T-S1-03｜验收：跨零点用例与节假日用例通过</li>
 <li>[ ] <strong>T-S2-07</strong> 约束处理（SNET/MSO/MFO/FNLT）与锁定任务处理｜交付：ConstraintResolver｜3 人日｜依赖：T-S2-05｜验收：FNLT 只告警不前移；锁定节点时间不变</li>
 <li>[ ] <strong>T-S2-08</strong> 🔴 变更集模型与持久化（sch_change_set / sch_change_item）｜交付：ChangeSet + 仓储｜3 人日｜依赖：T-S2-05｜验收：变更项含 before/after/afterVersion</li>
 <li>[ ] <strong>T-S2-09</strong> 🔴 重算预览接口（A-10，previewToken + Redis 存储）｜交付：RescheduleService.preview｜3 人日｜依赖：T-S2-08｜验收：预览不落库，令牌 5 分钟过期</li>
 <li>[ ] <strong>T-S2-10</strong> 🔴 重算应用接口（A-11，版本校验 + UNNEST 批量写 + 审计）｜交付：RescheduleService.apply｜4 人日｜依赖：T-S2-09、T-S1-08｜验收：任一行版本漂移整体回滚并返回 409</li>
-<li>[ ] <strong>T-S2-11</strong> 撤销实现（A-12，单级撤销 + 后续变更检测）｜交付：UndoService｜3 人日｜依赖：T-S2-10｜验收：重复撤销、后续变更多、版本冲突三类均拒绝</li>
+<li>[ ] <strong>T-S2-11</strong> 🔴 多级撤销实现（A-12 预览 + A-12b 提交，<code>undo.max_steps</code> 默认 20、跨他人变更提示、乐观锁校验、回退生成新变更集）｜交付：UndoService｜6 人日｜依赖：T-S2-10｜验收：连续回退 3 步、超出步数拒绝、跨越他人变更可回退并提示、版本冲突整次失败、预览过期重取；覆盖 AC-21</li>
 <li>[ ] <strong>T-S2-12</strong> 排程四段耗时埋点（closureMs/topoMs/forwardMs/serializeMs）｜交付：日志与指标｜1 人日｜依赖：T-S2-05｜验收：每次重算四段耗时齐全</li>
 <li>[ ] <strong>T-S2-13</strong> 🔴 黄金用例集（6 组：链式/菱形/夜间日历/中段锁定/强制开始/5000 基准）｜交付：fixtures/golden + 用例｜4 人日｜依赖：T-S2-10｜验收：全部用例通过，业务方签字</li>
 <li>[ ] <strong>T-S2-14</strong> S2 回归与 M3 验收（含 5000 任务 P95 ≤3s）｜交付：性能与规则验证报告｜4 人日｜依赖：T-S2-13｜验收：M3 门禁满足，P95 ≤3s</li>
@@ -392,6 +392,7 @@ S1–S6  未开始
 <div class="table-wrap"><table>
 <thead><tr><th>版本</th><th>日期</th><th>修订内容</th><th>编制</th></tr></thead>
 <tbody>
+<tr><td>V1.1</td><td>2026-12-12</td><td>按业务确认单调整：T-S2-05 由四类依赖正推改为 FS 单类型（6→4 人日）；T-S2-11 由单级撤销改为多级可配撤销（3→6 人日）；S2 合计 56→57 人日，总量 270→271 人日</td><td>陈黎</td></tr>
 <tr><td>V1.0</td><td>2026-12-12</td><td>首次编制。7 阶段 71 项任务，20 周排布，六道里程碑门禁，两层进度检查机制</td><td>陈黎</td></tr>
 </tbody></table></div>
 </div>
