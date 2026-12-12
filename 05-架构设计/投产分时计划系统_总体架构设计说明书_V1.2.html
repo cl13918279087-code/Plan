@@ -55,7 +55,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <thead><tr><th>项目</th><th>内容</th></tr></thead>
 <tbody>
 <tr><td>文档名称</td><td>投产分时计划系统 总体架构设计说明书</td></tr>
-<tr><td>文档版本</td><td>V1.1</td></tr>
+<tr><td>文档版本</td><td>V1.2</td></tr>
 <tr><td>编制日期</td><td>2026-12-12</td></tr>
 <tr><td>编制人</td><td>陈黎</td></tr>
 <tr><td>评审状态</td><td>待评审</td></tr>
@@ -68,6 +68,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <div class="table-wrap"><table>
 <thead><tr><th>版本</th><th>日期</th><th>修订内容</th><th>编制</th><th>评审</th></tr></thead>
 <tbody>
+<tr><td>V1.2</td><td>2026-12-12</td><td>业务确认后闭合两项架构待决事项：Q15/AQ-1 编号固定全局流水、不按批次重置（§5.1 取消 PER_BATCH 预留开关，改为唯一实现，并说明变更代价）；Q16/AQ-2 一个「天」折算 1440 分钟（§5.5 单位换算口径锁定，删除 480 候选）</td><td>陈黎</td><td>待定</td></tr>
 <tr><td>V1.1</td><td>2026-12-12</td><td>新增第十三章「与既有 AI 知识库平台的复用设计」（复用清单、明确排除项、旁路 sidecar 拓扑、数据治理要求、P1–P3 落地顺序）；新增 ADR-11、约束 C8、风险 AR-7/AR-8；原第十三/十四章顺延为第十四/十五章</td><td>陈黎</td><td>待定</td></tr>
 <tr><td>V1.0</td><td>2026-12-12</td><td>首次编制。基于需求说明书 V1.2（含 6 位纯数字编号、WBS 自动编排、工期单位配置）完成总体架构设计</td><td>陈黎</td><td>待定</td></tr>
 </tbody></table></div>
@@ -310,7 +311,9 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <li>导入时若单元格类型为数值，读取原始值后左补零至 6 位；若为字符串但长度不足 6 位，同样补齐并记一条「编号已补零」的导入告警。</li>
 <li>前端表格该列按字符串渲染，不做数字格式化；复制粘贴走 <code>text/plain</code>，不走数值剪贴板。</li>
 </ul>
-<p><strong>编号池耗尽处理</strong>（对应 Q15）。若业务确认「按批次重置编号」，则改为复合序列 <code>seq_task_id_{batchId}</code>，表结构不变（<code>task_id</code> 仍为 6 位字符串），但唯一约束从全局唯一改为 <code>(batch_id, task_id)</code> 唯一。架构上预留开关 <code>numbering.scope = GLOBAL | PER_BATCH</code>，两种模式共用同一套生成器接口，切换成本低。</p>
+<p><strong>编号作用域</strong>（对应 Q15 / AQ-1，2026-12-12 已确认）：编号为<strong>全局流水，不按批次重置</strong>。系统只保留一条序列 <code>task_id_seq_global</code>，唯一约束为全局唯一 <code>task_id</code>。</p>
+<p>架构上不再预留 <code>PER_BATCH</code> 开关——保留未使用的双模式会让生成器、唯一约束、导入校验、跨系统对接都背上无用分支，且容易被误用。若未来业务确需按批次重置，代价是明确的：新增 <code>seq_task_id_{batchId}</code>、唯一约束改为 <code>(batch_id, task_id)</code>、存量编号一次性迁移校验、并需停机窗口，属变更范围而非配置项。</p>
+<p><strong>编号池耗尽处理</strong>：序列达到 <code>MAXVALUE 999999</code> 时取号抛 <code>E30102</code>，并在管理端提供扩容评估（升位或启用批次前缀），不做静默回绕。</p>
 <h3>5.2 WBS 自动编排与层级调整（F-4.1.5、F-4.1.6）</h3>
 <p><strong>核心不变式</strong>：<code>wbs_code</code> 是位置的函数，<code>task_id</code> 是身份的函数。前者随结构重排全量刷新，后者永不改变。</p>
 <p><strong>数据表达</strong>。任务表存 <code>parent_id</code>、<code>sort_no</code>（同级序号）、<code>wbs_level</code>（层级深度）、<code>wbs_code</code>（物化的点分编号）。采用「邻接表 + 物化路径」混合模型：</p>
@@ -421,7 +424,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
     switch unit:
         MINUTE: return minutes
         HOUR:   return minutes / 60
-        DAY:    return minutes / calendar.minutesPerDay      # 7x24 -&gt; 1440；标准 -&gt; 480
+        DAY:    return minutes / calendar.minutesPerDay      # 默认 1440（Q16 已确认）
         WEEK:   return minutes / (calendar.minutesPerDay * calendar.workDaysPerWeek)
 
 toMinutes(value, unit, calendar):        # 反向，四舍五入到整分钟
@@ -430,7 +433,7 @@ toMinutes(value, unit, calendar):        # 反向，四舍五入到整分钟
         HOUR:   return round(value * 60)
         DAY:    return round(value * calendar.minutesPerDay)
         WEEK:   return round(value * calendar.minutesPerDay * calendar.workDaysPerWeek)</code></pre>
-<p>所有展示与录入都过这一层，业务代码里<strong>禁止出现 1440、480 这类魔法数字</strong>，只能在日历实体上读 <code>minutesPerDay</code>。</p>
+<p>所有展示与录入都过这一层，业务代码里<strong>禁止出现 1440、60 这类魔法数字</strong>，只能在日历实体上读 <code>minutesPerDay</code>。日历默认 <code>minutesPerDay = 1440</code>（Q16 已确认，2026-12-12），即割接按连续作业计；该值仍可按计划配置，但配置变更须提示「已存储的分钟值不变，展示值将随之变化」。</p>
 <p><strong>单位设置优先级</strong>：视图级 &gt; 计划级 &gt; 系统级，逐级向上取第一个非空值。切换单位只改配置不改数据，O(1) 操作，但需记审计（旧单位、新单位、操作人、生效时间）。</p>
 <p><strong>精度</strong>。计算全程用 <code>BigDecimal</code> 或 <code>long</code> 分钟数，仅在最终格式化时按 0–2 位小数四舍五入。绝不用 <code>float</code> 累计，否则 5000 个 0.1 天累加会产生可见误差。</p>
 <p><strong>三点联动</strong>（沿用 Project 语义，需求 F-4.2.4）：</p>
@@ -1043,8 +1046,8 @@ plan --1:N-- plan_member (计划级授权)</code></pre>
 <div class="table-wrap"><table>
 <thead><tr><th>编号</th><th>事项</th><th>架构影响</th><th>建议</th></tr></thead>
 <tbody>
-<tr><td>AQ-1</td><td>编号是否按批次重置（对应需求 Q15）</td><td>唯一约束范围与生成器实现</td><td>建议全局唯一，简化跨计划引用</td></tr>
-<tr><td>AQ-2</td><td>1 天折算工时口径（对应需求 Q16）</td><td>日历实体默认值</td><td>建议割接场景默认 24h/天</td></tr>
+<tr><td>~~AQ-1~~</td><td>~~编号是否按批次重置（对应需求 Q15）~~</td><td>唯一约束范围与生成器实现</td><td><strong>已决 2026-12-12：全局流水，不重置</strong></td></tr>
+<tr><td>~~AQ-2~~</td><td>~~1 天折算工时口径（对应需求 Q16）~~</td><td>日历实体默认值</td><td><strong>已决 2026-12-12：1440 分钟/天</strong></td></tr>
 <tr><td>AQ-3</td><td>跨零点任务如何归属日期</td><td>报表统计口径</td><td>建议按开始时间归属，报表另给「跨日」标识</td></tr>
 <tr><td>AQ-4</td><td>变更审批归属部门</td><td>审批流节点配置</td><td>需业务确认，架构已预留多级审批扩展点</td></tr>
 <tr><td>AQ-5</td><td>是否需要与行内变更系统实时联动</td><td>集成层工作量</td><td>建议首期做单号关联，二期做状态同步</td></tr>

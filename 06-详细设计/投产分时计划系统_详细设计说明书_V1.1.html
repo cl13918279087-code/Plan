@@ -55,7 +55,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <thead><tr><th>项目</th><th>内容</th></tr></thead>
 <tbody>
 <tr><td>文档名称</td><td>投产分时计划系统 详细设计说明书</td></tr>
-<tr><td>文档版本</td><td>V1.0</td></tr>
+<tr><td>文档版本</td><td>V1.1</td></tr>
 <tr><td>编制日期</td><td>2026-12-12</td></tr>
 <tr><td>编制人</td><td>陈黎</td></tr>
 <tr><td>评审状态</td><td>待评审</td></tr>
@@ -68,6 +68,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <thead><tr><th>版本</th><th>日期</th><th>修订内容</th><th>编制</th><th>评审</th></tr></thead>
 <tbody>
 <tr><td>V1.0</td><td>2026-12-12</td><td>首次编制。承接架构说明书 V1.1，给出可直接编码与建库的详细设计：模块与依赖规则、领域模型与不变式、九类核心算法伪代码、PostgreSQL DDL、接口 DTO 与错误码、并发与事务实现、前端甘特渲染管线、测试与实施计划</td><td>陈黎</td><td>待定</td></tr>
+<tr><td>V1.1</td><td>2026-12-12</td><td>业务确认两项关键事项并落入设计：DD-1 编号固定全局流水、不按批次重置（取消 PER_BATCH 序列分支，§5.1/§6.2/§6.9）；DD-5 一个「天」折算 1440 分钟（锁定 <code>dayMinutes</code> 默认与校验区间，§5.7/§6.2）。§13.2 由「待确认」改为「决策记录」</td><td>陈黎</td><td>待定</td></tr>
 </tbody></table></div>
 <hr/>
 <h2>一、概述</h2>
@@ -223,7 +224,7 @@ com.bank.cutplan.task.adapter.web.TaskController</code></pre>
 <li>公开方法必须有 Javadoc：前置条件、副作用、抛出的错误码。</li>
 <li>单方法不超过 60 行，超过必须拆分并命名。</li>
 <li>圈复杂度不超过 10；排程核心算法例外，但必须配完整单测。</li>
-<li>禁止魔法数字：<code>1440</code>、<code>480</code>、<code>60</code> 必须来自 <code>Calendar</code> 或常量类。</li>
+<li>禁止魔法数字：<code>1440</code>、<code>60</code>、<code>1000</code> 必须来自 <code>PlanCalendar</code> 或常量类；<code>dayMinutes</code> 只能从日历读取。</li>
 <li>SQL 禁止 <code>SELECT *</code>；禁止循环内查库，用批量查询。</li>
 <li>对外接口入参必须校验（<code>@Valid</code> + 领域二次校验）。</li>
 <li>新增表必须同时提交 Flyway 脚本与索引说明。</li>
@@ -483,7 +484,7 @@ public interface DependencyRepository {
 <div class="table-wrap"><table>
 <thead><tr><th>项</th><th>内容</th></tr></thead>
 <tbody>
-<tr><td>输入</td><td><code>planId</code>、<code>operatorId</code>、<code>boolean manualAssign</code>、<code>String manualTaskId</code>（可空）、<code>batchNo</code>（当 <code>numbering.scope=PER_BATCH</code> 时需要）</td></tr>
+<tr><td>输入</td><td><code>planId</code>、<code>operatorId</code>、<code>boolean manualAssign</code>、<code>String manualTaskId</code>（可空）</td></tr>
 <tr><td>输出</td><td><code>TaskId</code>（6 位字符串）</td></tr>
 <tr><td>副作用</td><td>序列前进；手工指定时写 <code>task_id_void</code> 记录空洞</td></tr>
 <tr><td>复杂度</td><td>O(1)</td></tr>
@@ -511,7 +512,10 @@ public interface DependencyRepository {
 <ul>
 <li><strong>取号必须走数据库序列，不得用 Redis INCR</strong>。原因：Redis 主从切换会回退序列，导致重号；DB 序列即使回滚事务也不回退，只会产生空洞——而空洞是可接受的，重号不可接受。</li>
 <li><strong>事务回滚不回退序列</strong>。这是刻意选择：宁可跳号，不可并发重号。业务方需知晓此行为（已写入文档说明）。</li>
-<li><strong><code>numbering.scope</code> 两种模式</strong>：<code>GLOBAL</code> 用一个全局序列；<code>PER_BATCH</code> 按批次建独立序列（<code>task_id_seq_b{batchNo}</code>），对应待确认项 AQ-1。切换模式属于高危操作，需停机 + 存量校验 + 管理端二次确认。</li>
+<li><strong>编号作用域固定为 GLOBAL（DD-1 已确认，2026-12-12）</strong>：全部计划共用一个序列 <code>task_id_seq_global</code>，不按批次重置。<code>plan.numbering_scope</code> 列保留但恒定写 <code>GLOBAL</code>，管理端不提供切换入口；<code>Plan</code> 领域对象对该字段只有只读访问器，构造时硬校验为 <code>GLOBAL</code>，传入其他值抛 <code>E10001</code>。</li>
+</ul>
+<p>不做 PER_BATCH 的原因不是实现难，而是它会带来两个不可接受的后果：一是同一编号在不同批次含义不同，跨批次追溯必须同时带批次号，导出与外部系统对接全要改；二是「新增批次即新建序列」属于运行时 DDL，回滚与权限都复杂。若未来确需此能力，属变更范围，需新增 <code>task_id_seq_b{batchNo}</code> + 存量编号校验 + 停机窗口，不在本期实现。</p>
+<ul>
 <li><strong>作废表的作用</strong>：手工指定编号会跳过若干号，若不记录，后续用户手工填到这些号时会「凭空复用」，破坏审计链。作废表即「这些号曾经属于别人」的证据。</li>
 <li><strong>耗尽告警</strong>：序列用到 90%（900000）时每日巡检任务发告警，预留业务处置时间。</li>
 </ul>
@@ -843,7 +847,7 @@ WHERE id = :id AND version = :expectedVersion;</code></pre>
 <tbody>
 <tr><td>MINUTE</td><td><code>minutes = m</code></td><td>基准</td></tr>
 <tr><td>HOUR</td><td><code>minutes = h * 60</code></td><td>固定 60，不受日历影响</td></tr>
-<tr><td>DAY</td><td><code>minutes = d * dayMinutes</code></td><td><code>dayMinutes</code> 来自计划日历（默认 1440，割接场景）</td></tr>
+<tr><td>DAY</td><td><code>minutes = d * dayMinutes</code></td><td><code>dayMinutes</code> 来自计划日历，默认 1440（DD-5 已确认，2026-12-12）</td></tr>
 <tr><td>WEEK</td><td><code>minutes = w * 5 * dayMinutes</code></td><td>工作周固定 5 天，不允许 6/7 天（如业务需要另立字段）</td></tr>
 </tbody></table></div>
 <pre class="ascii"><code>public final class DurationConverter {
@@ -879,7 +883,7 @@ WHERE id = :id AND version = :expectedVersion;</code></pre>
 <tr><td>录入 90 分钟，单位小时</td><td>存 90，显示 1.5</td></tr>
 <tr><td>录入 1.5 天（1440/天）</td><td>存 2160</td></tr>
 <tr><td>切换到小时再切回天</td><td>显示值不变（2.25 天 → 54 小时 → 2.25 天）</td></tr>
-<tr><td>日历改为 480/天 后打开旧计划</td><td>分钟值不变，显示值变大（2.25 天 → 6.75 天），并有提示</td></tr>
+<tr><td>日历 <code>dayMinutes</code> 改为 720 后打开旧计划</td><td>分钟值不变，显示值变大（2.25 天 → 4.5 天），并有提示</td></tr>
 <tr><td>录入 -1 或 3 位小数</td><td>E30501</td></tr>
 <tr><td>里程碑录入 30 分钟</td><td>E30205</td></tr>
 </tbody></table></div>
@@ -981,7 +985,7 @@ updated_by   bigint      NOT NULL</code></pre>
     cutover_finish  timestamptz  NOT NULL,
     calendar_id     bigint       NOT NULL,
     status          varchar(20)  NOT NULL DEFAULT 'DRAFT',  -- DRAFT/REVIEW/APPROVED/ARCHIVED
-    numbering_scope varchar(16)  NOT NULL DEFAULT 'GLOBAL', -- GLOBAL/PER_BATCH
+    numbering_scope varchar(16)  NOT NULL DEFAULT 'GLOBAL', -- 固定 GLOBAL（DD-1），CHECK 约束见下
     plan_version    bigint       NOT NULL DEFAULT 0,        -- 依赖图缓存键
     remark          varchar(1000),
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -989,7 +993,8 @@ updated_by   bigint      NOT NULL</code></pre>
     updated_at timestamptz NOT NULL DEFAULT now(),
     updated_by bigint NOT NULL,
     deleted_at timestamptz,
-    CONSTRAINT uk_plan_code UNIQUE (plan_code)
+    CONSTRAINT uk_plan_code UNIQUE (plan_code),
+    CONSTRAINT ck_plan_numbering CHECK (numbering_scope = 'GLOBAL')   -- DD-1 已确认
 );
 CREATE INDEX idx_plan_status ON plan(status) WHERE deleted_at IS NULL;
 
@@ -1263,8 +1268,8 @@ CREATE TABLE io_import_job (
 );</code></pre>
 <h3>6.9 序列与并发语义</h3>
 <pre class="ascii"><code>CREATE SEQUENCE task_id_seq_global START 1 INCREMENT 1 MAXVALUE 999999 CACHE 1;
--- PER_BATCH 模式：按批次动态创建
--- CREATE SEQUENCE task_id_seq_b20261201 START 1 MAXVALUE 999999 CACHE 1;</code></pre>
+-- 已确认不再按批次建序列（DD-1）：运行时 DDL 会破坏回滚与权限模型，
+-- 且编号失去跨批次唯一性。库中只保留 task_id_seq_global 一条序列。</code></pre>
 <p><code>CACHE 1</code> 是刻意选择。PostgreSQL 的序列缓存（<code>CACHE n</code>）会预分配 n 个值给单个会话，会话崩溃则这 n 个值永久丢失——取号场景下会产生不可解释的大段跳号，业务方难以接受。<code>CACHE 1</code> 稍慢（每次一次 <code>nextval</code> 往返，约 0.1ms），换来跳号可解释。</p>
 <h3>6.10 三条关键查询</h3>
 <h4>6.10.1 子树查询（优选方案）</h4>
@@ -1903,17 +1908,17 @@ CREATE INDEX idx_outbox_pending ON msg_outbox(next_retry_at) WHERE status = 'PEN
 </tbody></table></div>
 <h3>13.2 本轮需业务确认的事项</h3>
 <div class="table-wrap"><table>
-<thead><tr><th>编号</th><th>事项</th><th>影响</th><th>默认取向（未确认时按此实现）</th></tr></thead>
+<thead><tr><th>编号</th><th>事项</th><th>影响</th><th>结论（含确认日期）</th></tr></thead>
 <tbody>
-<tr><td>DD-1</td><td>编号是否按批次重置（<code>numbering.scope</code>）</td><td>取号逻辑与唯一索引</td><td>全局不重置（GLOBAL）</td></tr>
-<tr><td>DD-2</td><td>汇总任务是否允许人工覆盖工期</td><td>I-6 是否放宽</td><td>不允许，必须调叶子</td></tr>
-<tr><td>DD-3</td><td>是否允许同一对任务存在多条不同类型依赖</td><td>排程取值规则</td><td>允许，按最紧约束</td></tr>
-<tr><td>DD-4</td><td>撤销是否只支持最近一次</td><td>撤销栈深度</td><td>只支持一次</td></tr>
-<tr><td>DD-5</td><td>一个「天」折算分钟数（1440 还是 480）</td><td>工期换算与展示</td><td>1440（割接连续作业）</td></tr>
-<tr><td>DD-6</td><td>已发布基线计划能否结构性变更</td><td>V7 是否放宽</td><td>不能，需先撤销基线</td></tr>
-<tr><td>DD-7</td><td>导入 REPLACE 策略是否开放给业务</td><td>数据风险</td><td>仅管理员可用</td></tr>
+<tr><td>DD-1</td><td>编号是否按批次重置（<code>numbering.scope</code>）</td><td>取号逻辑与唯一索引</td><td><strong>已确认 2026-12-12：全局流水，不按批次重置</strong>；<code>numbering_scope</code> 固定 GLOBAL 并有 CHECK 约束</td></tr>
+<tr><td>DD-2</td><td>汇总任务是否允许人工覆盖工期</td><td>I-6 是否放宽</td><td>待定；默认不允许，必须调叶子</td></tr>
+<tr><td>DD-3</td><td>是否允许同一对任务存在多条不同类型依赖</td><td>排程取值规则</td><td>待定；默认允许，按最紧约束</td></tr>
+<tr><td>DD-4</td><td>撤销是否只支持最近一次</td><td>撤销栈深度</td><td>待定；默认只支持一次</td></tr>
+<tr><td>DD-5</td><td>一个「天」折算分钟数</td><td>工期换算与展示</td><td><strong>已确认 2026-12-12：1440 分钟/天</strong>；<code>plan_calendar.day_minutes</code> 默认 1440，CHECK 区间 60~1440</td></tr>
+<tr><td>DD-6</td><td>已发布基线计划能否结构性变更</td><td>V7 是否放宽</td><td>待定；默认不能，需先撤销基线</td></tr>
+<tr><td>DD-7</td><td>导入 REPLACE 策略是否开放给业务</td><td>数据风险</td><td>待定；默认仅管理员可用</td></tr>
 </tbody></table></div>
-<p>这七项中 DD-1、DD-5 必须在 S1 前定，否则编号与工期两处会返工；其余可在 S2/S4 前定。</p>
+<p>DD-1、DD-5 已闭环，S1 可直接开工，无返工风险。剩余 DD-2/DD-3/DD-4/DD-6/DD-7 五项可在 S2 前定，未定期间按上表默认取向实现。</p>
 <h3>13.3 与其他文档的关系</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>文档</th><th>编号</th><th>关系</th></tr></thead>
