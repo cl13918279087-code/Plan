@@ -107,14 +107,25 @@ public class Task {
     /**
      * 移动到新父节点下的新位置。
      *
-     * <p>注意：本方法**不校验**「新父节点是否为自身子孙」（需要全树信息，见
-     * {@code HierarchyValidator}）与跨计划挂载（需要查库）。它只保证
-     * 「级别不超过 8 层」这一条能凭入参判定的规则。
+     * <p>本方法负责能凭入参判定的两条不变式：
+     * <ul>
+     *   <li>I-3：子任务必须与父任务同属一个计划</li>
+     *   <li>I-4：层级不得超过 8</li>
+     * </ul>
+     * 而「新父节点是否为自身子孙」（I-5）需要全树信息，落在
+     * {@code HierarchyValidator}，不在聚合内判定。
+     *
+     * @param newParentId     新父任务物理 id；null 表示升为顶级
+     * @param newParentPlanId 新父任务所属计划 id；newParentId 为 null 时忽略
      */
-    public void moveTo(Long newParentId, WbsCode newWbsCode, int newSortNo) {
+    public void moveTo(Long newParentId, Long newParentPlanId, WbsCode newWbsCode, int newSortNo) {
         Objects.requireNonNull(newWbsCode, "newWbsCode");
         if (newSortNo < 1) {
             throw new BusinessException(ErrorCode.E30211);
+        }
+        if (newParentId != null && !Objects.equals(newParentPlanId, this.planId)) {
+            // I-3：跨计划挂载会让日历、权限、编号三个域同时失效，直接拒绝
+            throw new BusinessException(ErrorCode.E30201);
         }
         if (newWbsCode.level() > WbsCode.MAX_DEPTH) {
             throw new BusinessException(ErrorCode.E30202, String.valueOf(WbsCode.MAX_DEPTH));

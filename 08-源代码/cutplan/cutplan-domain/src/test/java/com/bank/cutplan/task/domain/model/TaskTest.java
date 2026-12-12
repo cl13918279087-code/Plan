@@ -93,7 +93,7 @@ class TaskTest {
 
         @Test
         void 移动产生Moved事件且不含时间事件() {
-            task.moveTo(9L, WbsCode.of("1.1"), 1);
+            task.moveTo(9L, 1L, WbsCode.of("1.1"), 1);
             assertThat(task.parentId()).isEqualTo(9L);
             assertThat(task.wbsCode().value()).isEqualTo("1.1");
             assertThat(task.peekEvents()).hasSize(1);
@@ -102,10 +102,18 @@ class TaskTest {
 
         @Test
         void 超过八层被拒() {
-            assertThatThrownBy(() -> task.moveTo(9L, WbsCode.of("1.1.1.1.1.1.1.1.1"), 1))
+            assertThatThrownBy(() -> task.moveTo(9L, 1L, WbsCode.of("1.1.1.1.1.1.1.1.1"), 1))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).code())
                 .isEqualTo(ErrorCode.E30202);
+        }
+
+        @Test
+        void 跨计划挂载被拒() {
+            // I-3：父任务在另一个计划（planId=2）下，应拒
+            assertThat(codeOf(() -> task.moveTo(9L, 2L, WbsCode.of("1.1"), 1)))
+                .isEqualTo(ErrorCode.E30201);
+            assertThat(task.parentId()).isNull();
         }
 
         @Test
