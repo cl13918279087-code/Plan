@@ -1,7 +1,7 @@
 package com.bank.cutplan.adapter.web.common;
 
-import com.bank.cutplan.domain.shared.BusinessException;
-import com.bank.cutplan.domain.shared.ErrorCode;
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.HashMap;
 import java.util.Map;

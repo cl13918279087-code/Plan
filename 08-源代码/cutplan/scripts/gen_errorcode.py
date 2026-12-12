@@ -7,7 +7,7 @@ from pathlib import Path
 
 DOC = Path("/Users/clzxr/研究室/cework/投产分时计划项目/06-详细设计/投产分时计划系统_详细设计说明书_V1.3.md")
 OUT = Path("/Users/clzxr/研究室/cework/投产分时计划项目/08-源代码/cutplan/"
-           "cutplan-domain/src/main/java/com/bank/cutplan/domain/shared/ErrorCode.java")
+           "cutplan-domain/src/main/java/com/bank/cutplan/shared/ErrorCode.java")
 
 rows = []
 for line in DOC.read_text(encoding="utf-8").splitlines():
@@ -20,7 +20,7 @@ assert len(rows) >= 50, len(rows)
 
 # 枚举名：E30101 -> E30101，直接用码做枚举名更稳（避免语义名与码脱节）
 lines = []
-lines.append("package com.bank.cutplan.domain.shared;")
+lines.append("package com.bank.cutplan.shared;")
 lines.append("")
 lines.append("/**")
 lines.append(" * 错误码枚举。由 06-详细设计 §10.2 错误码全表生成，禁止手工修改。")

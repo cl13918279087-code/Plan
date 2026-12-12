@@ -1,4 +1,4 @@
-package com.bank.cutplan.domain.shared;
+package com.bank.cutplan.shared;
 
 /**
  * 错误码枚举。由 06-详细设计 §10.2 错误码全表生成，禁止手工修改。

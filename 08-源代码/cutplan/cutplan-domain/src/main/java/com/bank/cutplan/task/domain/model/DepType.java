@@ -1,4 +1,4 @@
-package com.bank.cutplan.domain.model;
+package com.bank.cutplan.task.domain.model;
 
 /**
  * 依赖类型。业务确认（2026-12-12）：一期只支持完成-开始（FS）。

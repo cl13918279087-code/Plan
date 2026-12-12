@@ -1,4 +1,4 @@
-package com.bank.cutplan.domain.shared;
+package com.bank.cutplan.shared;
 
 import java.time.Clock;
 import java.time.LocalDate;

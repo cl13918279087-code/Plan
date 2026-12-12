@@ -18,21 +18,23 @@ import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
  */
 @AnalyzeClasses(
     packages = "com.bank.cutplan",
-    importOptions = {ImportOption.DoNotIncludeTests.class, ImportOption.DoNotIncludeJars.class}
+    // 不排除 jar：本项目其余模块在 bootstrap 的测试类路径上是 jar 形式，
+    // 排掉 jar 就等于只扫 bootstrap 自己，规则会集体“空转”而假装通过。
+    importOptions = {ImportOption.DoNotIncludeTests.class}
 )
 class ArchitectureTest {
 
-    /** L1：domain 不得依赖框架。 */
+    /** L1：domain 与 shared 不得依赖框架。 */
     @ArchTest
     static final ArchRule L1_domain_is_framework_free =
-        noClasses().that().resideInAPackage("..domain..")
+        noClasses().that().resideInAnyPackage("..domain..", "..shared..")
             .should().dependOnClassesThat().resideInAnyPackage(
                 "org.springframework..",
                 "com.fasterxml..",
                 "org.apache.ibatis..",
                 "jakarta.persistence..",
                 "com.baomidou..")
-            .because("L1：domain 必须是纯 Java，框架只出现在外层");
+            .because("L1：domain 与 shared 必须是纯 Java，框架只出现在外层");
 
     /** L2 + L3 + L4：分层依赖方向。 */
     @ArchTest
@@ -41,7 +43,7 @@ class ArchitectureTest {
             .optionalLayer("Bootstrap").definedBy("..bootstrap..")
             .layer("Adapter").definedBy("..adapter..")
             .layer("Application").definedBy("..application..")
-            .layer("Domain").definedBy("..domain..")
+            .layer("Domain").definedBy("..domain..", "..shared..")
             .layer("Infrastructure").definedBy("..infrastructure..")
             .whereLayer("Adapter").mayNotBeAccessedByAnyLayer()
             .whereLayer("Application").mayOnlyBeAccessedByLayers("Adapter", "Bootstrap")
@@ -68,7 +70,7 @@ class ArchitectureTest {
     /** 补充：domain 不得依赖 application。 */
     @ArchTest
     static final ArchRule domain_must_not_depend_on_application =
-        noClasses().that().resideInAPackage("..domain..")
+        noClasses().that().resideInAnyPackage("..domain..", "..shared..")
             .should().dependOnClassesThat().resideInAPackage("..application..")
             .because("内层不得反向依赖外层");
 }

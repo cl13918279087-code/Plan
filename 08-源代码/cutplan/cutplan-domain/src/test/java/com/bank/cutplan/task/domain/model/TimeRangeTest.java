@@ -1,10 +1,10 @@
-package com.bank.cutplan.domain.model;
+package com.bank.cutplan.task.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.bank.cutplan.domain.shared.BusinessException;
-import com.bank.cutplan.domain.shared.ErrorCode;
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import org.junit.jupiter.api.Test;

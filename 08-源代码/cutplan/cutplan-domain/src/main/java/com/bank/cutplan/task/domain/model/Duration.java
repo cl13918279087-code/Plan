@@ -1,7 +1,7 @@
-package com.bank.cutplan.domain.model;
+package com.bank.cutplan.task.domain.model;
 
-import com.bank.cutplan.domain.shared.BusinessException;
-import com.bank.cutplan.domain.shared.ErrorCode;
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
 
 /**
  * 工期，唯一口径为分钟。里程碑为 0。

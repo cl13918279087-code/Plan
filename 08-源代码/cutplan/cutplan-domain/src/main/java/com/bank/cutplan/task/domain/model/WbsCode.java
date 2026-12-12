@@ -1,7 +1,7 @@
-package com.bank.cutplan.domain.model;
+package com.bank.cutplan.task.domain.model;
 
-import com.bank.cutplan.domain.shared.BusinessException;
-import com.bank.cutplan.domain.shared.ErrorCode;
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
 
 /**
  * WBS 位置编号，如 {@code "1.2.3"}。与 {@link TaskId} 的分工：

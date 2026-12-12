@@ -1,6 +1,6 @@
 package com.bank.cutplan.bootstrap;
 
-import com.bank.cutplan.domain.shared.ClockSupport;
+import com.bank.cutplan.shared.ClockSupport;
 import java.time.Clock;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;

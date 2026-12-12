@@ -1,4 +1,4 @@
-package com.bank.cutplan.domain.shared;
+package com.bank.cutplan.shared;
 
 /**
  * 业务异常。domain 抛出，由 adapter 的全局异常处理器统一转响应体。
