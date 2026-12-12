@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>投产分时计划系统 总体架构设计说明书</title>
+<style>
+:root { --ink:#1a1a1a; --muted:#5b6472; --line:#d7dce5; --brand:#1F3864; --brand2:#2E5496; --zebra:#f4f7fb; }
+* { box-sizing: border-box; }
+body { margin:0; padding:0; background:#eceff4;
+  font-family: "PingFang SC","Songti SC","Microsoft YaHei",-apple-system,sans-serif;
+  color:var(--ink); line-height:1.75; font-size:15px; }
+.page { max-width: 1080px; margin: 0 auto; background:#fff; padding: 56px 64px 80px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+h1 { font-size: 27px; color: var(--brand); margin: 0 0 26px; padding-bottom: 14px;
+  border-bottom: 3px solid var(--brand); font-weight: 700; letter-spacing:.5px; }
+h2 { font-size: 21px; color: var(--brand); margin: 44px 0 16px; padding-left: 12px;
+  border-left: 5px solid var(--brand2); font-weight: 700; }
+h3 { font-size: 17px; color: var(--brand2); margin: 30px 0 12px; font-weight: 700; }
+h4 { font-size: 15px; color: #333; margin: 22px 0 10px; font-weight: 700; }
+p { margin: 10px 0; text-align: justify; }
+hr { border: none; border-top: 1px solid var(--line); margin: 34px 0; }
+ul { margin: 10px 0 10px 4px; padding-left: 22px; }
+li { margin: 6px 0; }
+blockquote { margin: 14px 0; padding: 10px 16px; background:#f6f8fb;
+  border-left: 4px solid #b8c4d9; color: var(--muted); }
+code { background:#f1f3f7; border:1px solid #e2e6ee; border-radius:4px;
+  padding: 1px 5px; font-family: "SF Mono",Menlo,Consolas,monospace; font-size: 13px; color:#b3306b; }
+a { color: var(--brand2); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.table-wrap { overflow-x: auto; margin: 14px 0 22px; }
+pre.ascii { background:#f7f9fc; border:1px solid #dde3ec; border-left:4px solid var(--brand2);
+  border-radius:4px; padding:16px 18px; overflow-x:auto; margin:16px 0 22px;
+  font-family:"SF Mono",Menlo,Consolas,"Courier New",monospace; font-size:12.2px;
+  line-height:1.55; color:#22303f; white-space:pre; }
+pre.ascii code { background:none; border:none; padding:0; color:inherit; font-size:inherit; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+thead th { background: var(--brand); color: #fff; font-weight: 600; text-align: left;
+  padding: 9px 11px; border: 1px solid var(--brand); white-space: nowrap; }
+tbody td { padding: 8px 11px; border: 1px solid var(--line); vertical-align: top; }
+tbody tr:nth-child(even) { background: var(--zebra); }
+@media print {
+  body { background:#fff; }
+  .page { max-width:none; box-shadow:none; padding: 0; }
+  h2, h3 { page-break-after: avoid; }
+  table, tr { page-break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+<h1>投产分时计划系统 总体架构设计说明书</h1>
+<p><strong>文档编号</strong>：ARCH-CUT-PLAN-001</p>
+<div class="table-wrap"><table>
+<thead><tr><th>项目</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>文档名称</td><td>投产分时计划系统 总体架构设计说明书</td></tr>
+<tr><td>文档版本</td><td>V1.0</td></tr>
+<tr><td>编制日期</td><td>2026-12-12</td></tr>
+<tr><td>编制人</td><td>陈黎</td></tr>
+<tr><td>评审状态</td><td>待评审</td></tr>
+<tr><td>需求基线</td><td>《投产分时计划系统 需求说明书》V1.2</td></tr>
+<tr><td>适用范围</td><td>总体架构、逻辑架构、数据架构、部署架构、关键机制设计</td></tr>
+<tr><td>密级</td><td>内部</td></tr>
+</tbody></table></div>
+<h2>修订记录</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>版本</th><th>日期</th><th>修订内容</th><th>编制</th><th>评审</th></tr></thead>
+<tbody>
+<tr><td>V1.0</td><td>2026-12-12</td><td>首次编制。基于需求说明书 V1.2（含 6 位纯数字编号、WBS 自动编排、工期单位配置）完成总体架构设计</td><td>陈黎</td><td>待定</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>一、架构概述</h2>
+<h3>1.1 设计目标</h3>
+<p>本系统面向银行生产投产（割接）场景，把过去散落在 Excel、邮件、即时消息中的分时作业计划，收敛为一个<strong>多人在线、分钟级、强约束、可追溯</strong>的统一计划平台。架构设计需要在四个方向同时成立：</p>
+<ul>
+<li><strong>计算正确性优先于功能丰富度</strong>。级联重算一旦算错，整个割接窗口的时序判断都会失效，因此排程内核必须可测试、可复现、可回放。</li>
+<li><strong>协同不冲突</strong>。50 人同时编辑同一份计划，不能出现静默覆盖——这是需求 F-4.6.2 的硬约束，架构上必须做单元格级并发控制，而不是靠「最后保存者获胜」。</li>
+<li><strong>投产窗口的高可用</strong>。割接当晚系统不可用，等于指挥体系失明。可用性目标 99.9%，窗口期 99.95%。</li>
+<li><strong>可审计、可追责</strong>。银行审计要求变更留痕 3 年以上，任何一次时间调整都要能回答「谁在什么时候改了什么、改前改后是多少」。</li>
+</ul>
+<h3>1.2 架构约束</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>编号</th><th>约束</th><th>来源</th><th>架构影响</th></tr></thead>
+<tbody>
+<tr><td>C1</td><td>部署在银行内网，禁止访问互联网</td><td>行内安全基线</td><td>全部依赖需可离线部署；前端资源本地化，禁止 CDN</td></tr>
+<tr><td>C2</td><td>需通过等保三级测评</td><td>监管要求</td><td>身份鉴别、访问控制、安全审计、数据完整性四项必须原生支持</td></tr>
+<tr><td>C3</td><td>兼容 Chrome / Edge / Safari 及奇安信、360 极速</td><td>需求 NFR</td><td>前端不得依赖实验性 API；甘特图需 Canvas 渲染而非纯 DOM</td></tr>
+<tr><td>C4</td><td>单计划 ≥5000 任务、依赖 ≥15000</td><td>需求 NFR-01</td><td>排程内核需 O(V+E) 复杂度，禁止全表递归查询</td></tr>
+<tr><td>C5</td><td>级联重算 ≤3s（5000 任务规模）</td><td>需求 F-4.4.7</td><td>需要内存图计算 + 增量重算，不可每次全量重排</td></tr>
+<tr><td>C6</td><td>并发在线 ≥200，同计划 ≥50 人编辑</td><td>需求 NFR-02</td><td>需要水平扩展 + 会话粘性 + 分布式锁</td></tr>
+<tr><td>C7</td><td>数据不得出内网，不使用公有云 AI 能力</td><td>行内数据分级</td><td>无外部 LLM 依赖，全部规则引擎本地实现</td></tr>
+</tbody></table></div>
+<h3>1.3 设计原则</h3>
+<ul>
+<li><strong>单一事实源</strong>：任务的权威数据只在关系库存一份，甘特图、报表、导出均为派生视图，不做双向同步。</li>
+<li><strong>编号即契约</strong>：任务固定编号（6 位数字）是跨系统、跨文档、跨人员的唯一引用键，任何模块不得用「名称 + 模糊匹配」代替。</li>
+<li><strong>位置与身份分离</strong>：WBS 编号表「位置」可变，固定编号表「身份」不变。违反这一条必然导致重排后依赖错乱。</li>
+<li><strong>计算与展示分离</strong>：工期底层恒以分钟存储，展示单位是视图层属性。任何把「天」写进存储层的设计都属于缺陷。</li>
+<li><strong>先预览后落库</strong>：一切影响多任务的变更（级联重算、批量升降级、导入覆盖）都先算差异、出预览、待确认，再事务提交。</li>
+<li><strong>失败安全</strong>：宁可拒绝执行，不可部分成功。导入、重算、导出均为「全成或全败」的原子操作。</li>
+</ul>
+<h3>1.4 与需求文档的对应关系</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>需求域</th><th>需求编号</th><th>架构章节</th></tr></thead>
+<tbody>
+<tr><td>计划与任务管理</td><td>F-4.1.x</td><td>5.2、6.1、6.2</td></tr>
+<tr><td>时间与工期</td><td>F-4.2.x</td><td>5.3、6.5</td></tr>
+<tr><td>前置依赖</td><td>F-4.3.x</td><td>6.3</td></tr>
+<tr><td>自动排程与级联</td><td>F-4.4.x</td><td>6.3、6.7</td></tr>
+<tr><td>自定义列</td><td>F-4.5.x</td><td>5.5、7.4</td></tr>
+<tr><td>多人协同</td><td>F-4.6.x</td><td>6.4</td></tr>
+<tr><td>视图展示</td><td>F-4.7.x</td><td>5.4</td></tr>
+<tr><td>导入导出与映射</td><td>F-4.8.x</td><td>6.6</td></tr>
+<tr><td>版本基线审批</td><td>F-4.9.x</td><td>7.5</td></tr>
+<tr><td>报表统计</td><td>F-4.10.x</td><td>5.6</td></tr>
+<tr><td>投产场景特化</td><td>F-4.11.x</td><td>5.7</td></tr>
+<tr><td>系统管理</td><td>F-4.12.x</td><td>5.8、11</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>二、架构总览</h2>
+<h3>2.1 分层架构</h3>
+<p>系统采用五层架构，自上而下为接入层、应用层、领域层、数据层、集成层。层间通过接口调用，禁止跨层反向依赖。</p>
+<pre class="ascii"><code>+--------------------------------------------------------------------------+
+| 用户接入                                                                  |
+| Chrome / Edge / Safari / 奇安信 / 360 极速      |  指挥大屏（只读）         |
++-----------------------------------+--------------------------------------+
+                                    | HTTPS / WSS
++-----------------------------------v--------------------------------------+
+| 接入层 Gateway                                                            |
+| Nginx（TLS 终止、静态资源、限流）                                          |
+| API 网关（鉴权、路由、审计埋点、请求签名）                                  |
++-----------------------------------+--------------------------------------+
+                                    |
++-----------------------------------v--------------------------------------+
+| 应用层 Application（无状态，可水平扩展）                                   |
+| +------------+------------+------------+------------+------------------+ |
+| | 计划服务   | 任务服务   | 排程服务   | 协同服务   | 导入导出服务     | |
+| +------------+------------+------------+------------+------------------+ |
+| | 权限服务   | 审批服务   | 报表服务   | 通知服务   | 文件服务         | |
+| +------------+------------+------------+------------+------------------+ |
+| WebSocket 网关（订阅 / 广播）                                             |
++-----------------------------------+--------------------------------------+
+                                    |
++-----------------------------------v--------------------------------------+
+| 领域层 Domain（纯业务逻辑，不依赖框架，可单元测试）                        |
+| +--------------+--------------+--------------+----------------------+   |
+| | 编号生成器   | WBS 编排器   | 依赖图引擎   | 工期换算器           |   |
+| +--------------+--------------+--------------+----------------------+   |
+| | 排程算法     | 变更差异器   | 校验规则集   | 映射模板引擎         |   |
+| +--------------+--------------+--------------+----------------------+   |
++-----------------------------------+--------------------------------------+
+                                    |
++-----------------------------------v--------------------------------------+
+| 数据层                                                                    |
+| PostgreSQL（主从） | Redis | MinIO 对象存储 | Elasticsearch（可选）        |
++-----------------------------------+--------------------------------------+
+                                    |
++-----------------------------------v--------------------------------------+
+| 集成层                                                                    |
+| 统一认证 LDAP/AD/行内 SSO | 变更管理系统 | 监控告警 | 短信 / 邮件网关      |
++--------------------------------------------------------------------------+</code></pre>
+<h3>2.2 关键架构决策（ADR 摘要）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>编号</th><th>决策</th><th>备选方案</th><th>选择理由</th><th>代价</th></tr></thead>
+<tbody>
+<tr><td>ADR-01</td><td>关系库选 PostgreSQL</td><td>MySQL 8 / Oracle</td><td>递归 CTE 处理 WBS 树、窗口函数做排名与依赖分析、JSONB 存自定义列值，三者均强于 MySQL，且无授权成本</td><td>行内 DBA 习惯偏 Oracle/MySQL，需培训</td></tr>
+<tr><td>ADR-02</td><td>排程内核在应用内存中以图算法运行，不落 SQL</td><td>纯 SQL 递归 / 存储过程</td><td>5000 任务 15000 依赖的拓扑排序在内存中约 20ms，SQL 递归需数百毫秒且难以增量</td><td>需保证内存与库内一致，靠版本号校验</td></tr>
+<tr><td>ADR-03</td><td>甘特图采用 Canvas 渲染 + 虚拟滚动</td><td>DOM 表格 / SVG</td><td>5000 行 × 多列 DOM 直接卡死；Canvas 只绘可视区，滚动 60fps</td><td>无障碍与文本选取弱，需另提供表格视图</td></tr>
+<tr><td>ADR-04</td><td>协同采用「单元格乐观锁 + 任务级编辑锁」双轨</td><td>OT / CRDT / 悲观锁</td><td>OT/CRDT 适合字符级协同，本项目是结构化字段，版本号比对足够且可解释；悲观锁在 50 人场景等待过久</td><td>极端并发需重试，前端要有冲突提示</td></tr>
+<tr><td>ADR-05</td><td>编号生成用数据库序列 + 应用层零填充</td><td>Redis INCR / UUID</td><td>序列天然单调且事务安全，不引入额外组件；6 位上限 999999 与业务规模匹配</td><td>分库时需改造，当前不做分库</td></tr>
+<tr><td>ADR-06</td><td>自定义列值存 JSONB 而非动态加列</td><td>EAV 表 / 动态 DDL</td><td>JSONB 支持 GIN 索引，读写简单，避免 DDL 锁表；EAV 查询需大量 JOIN</td><td>强类型校验需应用层保证</td></tr>
+<tr><td>ADR-07</td><td>审计日志独立表按月分区，写后不可改</td><td>同表加字段 / 外部日志系统</td><td>满足等保三级审计独立性要求，分区便于 3 年保留期归档</td><td>存储成本上升，需容量规划</td></tr>
+<tr><td>ADR-08</td><td>前端 Vue 3 + TypeScript</td><td>React / Angular</td><td>团队既有栈为 Vue，降低交付风险；Composition API 适合复杂甘特组件拆分</td><td>部分甘特生态偏 React，需自研渲染层</td></tr>
+<tr><td>ADR-09</td><td>不引入工作流引擎，审批用状态机自实现</td><td>Flowable / Activiti</td><td>审批仅「提交-审核-批准-发布」四态，引引擎增加运维与学习成本</td><td>后续若审批复杂化需重构</td></tr>
+<tr><td>ADR-10</td><td>文件存储用 MinIO 而非共享 NAS</td><td>NFS / 直接存库</td><td>S3 协议兼容、支持版本与预签名 URL、可离线部署</td><td>增加一个需运维的组件</td></tr>
+</tbody></table></div>
+<h3>2.3 运行时视图</h3>
+<p>一次典型的「修改任务工期」请求，跨模块调用顺序如下：</p>
+<pre class="ascii"><code>浏览器          网关         任务服务        排程服务          库 / 缓存
+  |  PATCH /tasks/000123  |              |                |
+  +----------------------&gt;|              |                |
+  |                       +- 鉴权/审计 -&gt;|                |
+  |                       |              +- 校验版本锁 -----------------&gt;|
+  |                       |              |&lt;-- 版本一致 -------------------+
+  |                       |              +- 写任务（事务开始）-----------&gt;|
+  |                       |              +- 调排程 -----&gt;|                |
+  |                       |              |               +- 加载下游子图  |
+  |                       |              |               +- 拓扑排序+正推 |
+  |                       |              |&lt;-- 变更集 -----+                |
+  |                       |              +- 写变更集+审计 ---------------&gt;|
+  |                       |              +- 提交事务 --------------------&gt;|
+  |&lt;-- 200 + 变更摘要 ----+              |                |
+  |                       |              +- 发布 WS 事件 -&gt; Redis Pub/Sub |</code></pre>
+<p>要点：<strong>变更集与业务数据在同一事务内提交</strong>，保证「库里看到的时间」与「推送出去的时间」永远一致；WS 广播在事务提交之后触发，避免推送了被回滚的数据。</p>
+<hr/>
+<h2>三、技术选型</h2>
+<h3>3.1 选型总表</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>层次</th><th>组件</th><th>版本建议</th><th>选型说明</th></tr></thead>
+<tbody>
+<tr><td>前端框架</td><td>Vue 3 + TypeScript</td><td>3.4+</td><td>组合式 API，类型安全，团队熟悉</td></tr>
+<tr><td>前端构建</td><td>Vite</td><td>5.x</td><td>冷启动快，产物可完全本地化</td></tr>
+<tr><td>UI 组件</td><td>Element Plus</td><td>2.7+</td><td>表格、表单、树控件成熟，适合中后台</td></tr>
+<tr><td>甘特渲染</td><td>自研 Canvas 渲染器</td><td>—</td><td>现成库难满足 5000 任务与拖拽升降级；核心绘制约 2000 行，可控</td></tr>
+<tr><td>状态管理</td><td>Pinia</td><td>2.x</td><td>轻量，模块化</td></tr>
+<tr><td>实时通信</td><td>原生 WebSocket + STOMP 子协议</td><td>—</td><td>内网浏览器均支持原生 WS，无需 SockJS 兼容层</td></tr>
+<tr><td>后端语言</td><td>Java 17</td><td>LTS</td><td>行内主流，人才储备充足；暂不采用 21 虚拟线程，规避新特性风险</td></tr>
+<tr><td>后端框架</td><td>Spring Boot 3.2</td><td>—</td><td>生态成熟，安全组件完备</td></tr>
+<tr><td>领域层</td><td>纯 Java 模块，无框架依赖</td><td>—</td><td>排程算法可脱离容器单测，便于用真实案例做回归</td></tr>
+<tr><td>关系库</td><td>PostgreSQL</td><td>15+</td><td>见 ADR-01</td></tr>
+<tr><td>缓存</td><td>Redis</td><td>7.x</td><td>会话、分布式锁、Pub/Sub、热点计划缓存</td></tr>
+<tr><td>对象存储</td><td>MinIO</td><td>最新稳定</td><td>附件、导入导出文件，S3 兼容</td></tr>
+<tr><td>消息队列</td><td>RabbitMQ</td><td>3.12+</td><td>通知与异步导出解耦；量级不需要 Kafka</td></tr>
+<tr><td>定时任务</td><td>XXL-Job</td><td>2.4+</td><td>超时预警扫描、报表预生成、归档清理</td></tr>
+<tr><td>反向代理</td><td>Nginx</td><td>1.24+</td><td>TLS 终止、静态资源、WS 升级</td></tr>
+<tr><td>容器编排</td><td>Kubernetes</td><td>1.28+</td><td>行内已有 K8s 平台则复用，否则 Docker Compose 双实例起步</td></tr>
+<tr><td>监控</td><td>Prometheus + Grafana</td><td>—</td><td>指标采集与看板</td></tr>
+<tr><td>日志</td><td>Loki 或 ELK</td><td>—</td><td>结构化日志，按 traceId 串联</td></tr>
+<tr><td>链路追踪</td><td>OpenTelemetry</td><td>—</td><td>排程耗时定位</td></tr>
+</tbody></table></div>
+<h3>3.2 前端关键技术点</h3>
+<p><strong>甘特图渲染策略</strong>。5000 任务全量 DOM 渲染不可行。方案为左侧任务表 + 右侧时间轴双区联动，两者都只渲染可视区域（约 40 行），滚动时按行高偏移重绘。时间轴刻度按缩放级别动态切换（年/月/日/时/分五档），割接场景默认落在「时」档，一格 10 分钟。</p>
+<p>拖拽升降级用命中测试实现：鼠标位置换算为（行索引、横向像素），横向像素落在该行的不同缩进区，判定为「同级 / 降级 / 升级」三种意图，实时绘制落点指示线与 WBS 预览编号，松手后调用后端校验接口，通过才提交。对应需求 F-4.1.6，前端不自行改数据，只发意图。</p>
+<p><strong>本地化要求</strong>。所有 JS、字体、图标必须打包进产物，<code>index.html</code> 不含任何外链。字体优先用系统字体栈（PingFang SC / Microsoft YaHei），避免内网加载 web font 失败导致布局跳动。</p>
+<h3>3.3 后端关键技术点</h3>
+<p><strong>领域层独立</strong>。排程、编号、WBS、工期换算四块逻辑放在独立 Maven 模块 <code>cutplan-domain</code>，不依赖 Spring，只依赖 JDK 与少量工具类。这样能：</p>
+<ul>
+<li>用 JUnit 直接对 5000 任务的图做性能与正确性测试，不需起容器。</li>
+<li>用脱敏后的真实割接案例做回归集，每次改算法跑一遍，防止「修一个场景坏三个场景」。</li>
+<li>未来若要把排程能力开放给其他系统，可直接打成 SDK。</li>
+</ul>
+<p><strong>事务边界</strong>。写操作事务范围是「业务表 + 变更集表 + 审计表」，三者在同一本地事务内。跨服务（如通知）不做分布式事务，改用「本地消息表 + 定时补偿」，保证通知最终一致即可，不阻塞主流程。</p>
+<hr/>
+<h2>四、逻辑架构</h2>
+<h3>4.1 模块划分</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>模块</th><th>职责</th><th>关键组件</th><th>依赖</th></tr></thead>
+<tbody>
+<tr><td>计划服务</td><td>计划、批次、阶段的增删改查与授权</td><td>PlanService、BatchService</td><td>权限服务</td></tr>
+<tr><td>任务服务</td><td>任务 CRUD、批量操作、层级调整</td><td>TaskService、HierarchyService</td><td>编号生成器、WBS 编排器</td></tr>
+<tr><td>排程服务</td><td>依赖维护、级联重算、变更预览</td><td>ScheduleService、DependencyGraph</td><td>依赖图引擎、工期换算器</td></tr>
+<tr><td>协同服务</td><td>WS 连接管理、事件广播、在线状态</td><td>CollabGateway、PresenceService</td><td>Redis Pub/Sub</td></tr>
+<tr><td>导入导出</td><td>Excel 导入校验、标准导出、映射导出</td><td>ImportService、ExportService、MappingEngine</td><td>文件服务、任务服务</td></tr>
+<tr><td>权限服务</td><td>角色、计划级授权、字段级权限</td><td>AuthzService</td><td>集成层 SSO</td></tr>
+<tr><td>审批服务</td><td>版本提交、审核、批准、基线冻结</td><td>ApprovalStateMachine</td><td>通知服务</td></tr>
+<tr><td>报表服务</td><td>进度汇总、资源负载、偏差分析</td><td>ReportService</td><td>只读副本</td></tr>
+<tr><td>通知服务</td><td>站内、邮件、短信、@提醒</td><td>NotifyService</td><td>RabbitMQ</td></tr>
+<tr><td>文件服务</td><td>附件上传下载、预签名、病毒扫描钩子</td><td>FileService</td><td>MinIO</td></tr>
+</tbody></table></div>
+<h3>4.2 服务拆分粒度说明</h3>
+<p><strong>当前不做微服务拆分</strong>。理由：</p>
+<ul>
+<li>用户规模 200 并发、5000 任务/计划，模块化单体完全能承载，微服务带来的是运维复杂度而非收益。</li>
+<li>排程与任务操作在同一事务内，拆开就要引入分布式事务或 Saga，正确性风险显著上升。</li>
+<li>行内运维团队规模有限，多一个服务就多一套部署、监控、升级流程。</li>
+</ul>
+<p><strong>保留拆分可能性的做法</strong>：模块间只通过接口调用，不跨模块直接访问对方的表；未来若报表或导出成为瓶颈，优先把这两个无状态模块独立部署，因为它们不参与写事务。</p>
+<h3>4.3 并发模型</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>场景</th><th>并发策略</th></tr></thead>
+<tbody>
+<tr><td>任务字段编辑</td><td>单元格级乐观锁（version 字段），冲突返回 409 并附当前值</td></tr>
+<tr><td>任务结构编辑（升降级、拖拽）</td><td>任务级编辑锁（Redis，TTL 30s），锁持有者独占该子树</td></tr>
+<tr><td>级联重算</td><td>计划级排他锁（Redis，TTL 60s），同计划同一时刻只允许一次重算</td></tr>
+<tr><td>批量导入</td><td>计划级排他锁 + 任务队列，导入期间该计划只读</td></tr>
+<tr><td>导出</td><td>无锁，读只读副本，快照隔离</td></tr>
+<tr><td>报表</td><td>无锁，读只读副本</td></tr>
+</tbody></table></div>
+<p>锁统一走 Redisson 或自研 <code>SET NX PX</code> + Lua 释放脚本，key 命名 <code>lock:{planId}:{type}</code>，必须有 TTL，防止进程崩溃导致死锁。</p>
+<h3>4.4 缓存策略</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>缓存内容</th><th>位置</th><th>失效策略</th></tr></thead>
+<tbody>
+<tr><td>用户会话与权限</td><td>Redis</td><td>TTL 30min，权限变更主动清除</td></tr>
+<tr><td>计划元数据（阶段、系统、日历）</td><td>本地 Caffeine + Redis 二级</td><td>变更时发布失效事件</td></tr>
+<tr><td>任务列表快照（按视图）</td><td>Redis</td><td>写操作后按 planId 前缀删除</td></tr>
+<tr><td>依赖图</td><td>应用内存（计划级）</td><td>计划版本号变化时重建</td></tr>
+<tr><td>甘特图静态数据</td><td>前端 IndexedDB</td><td>版本号比对增量拉取</td></tr>
+</tbody></table></div>
+<p>依赖图放内存是性能关键：5000 任务 15000 依赖的图构建约 30ms，若不缓存则每次重算都要重建。用 <code>planVersion</code> 做一致性校验，任何写操作 +1。</p>
+<hr/>
+<h2>五、核心机制设计</h2>
+<h3>5.1 任务固定编号生成（F-4.1.2）</h3>
+<p><strong>目标</strong>：全局唯一、6 位纯数字、不含含义、创建后不可改、删除不复用。</p>
+<p><strong>实现</strong>：</p>
+<ul>
+<li>数据库序列 <code>seq_task_id</code> 起始 1、步长 1、不循环。</li>
+<li>应用层取号后格式化为 <code>String.format("%06d", n)</code>，超过 999999 直接抛业务异常并告警。</li>
+<li>作废清单表 <code>task_id_void</code> 记录已删除编号，校验时同时查 <code>task</code> 与 <code>task_id_void</code>，保证不复用。</li>
+<li>手工指定编号（管理员对齐外部工单）走独立接口，需校验格式 + 唯一性 + 不在作废清单，并记审计。</li>
+</ul>
+<pre class="ascii"><code>取号流程
+  客户端 --&gt; TaskService.create()
+              |
+              +- 若指定编号：校验 /^\d{6}$/ --&gt; 查 task + task_id_void 唯一
+              |
+              +- 否则：SELECT nextval('seq_task_id')
+                        |
+                        +- n &gt; 999999 --&gt; 抛异常 + 告警「编号池耗尽」
+                        +- format("%06d", n) --&gt; 写入 task.task_id</code></pre>
+<p><strong>防前导零丢失</strong>（需求 AC-19）。这是交付后最容易被业务投诉的细节：</p>
+<ul>
+<li>导出时该列强制设为文本格式（POI 中 <code>cellStyle.setDataFormat(49)</code> 即 <code>@</code>），单元格值写字符串而非数字。</li>
+<li>导入时若单元格类型为数值，读取原始值后左补零至 6 位；若为字符串但长度不足 6 位，同样补齐并记一条「编号已补零」的导入告警。</li>
+<li>前端表格该列按字符串渲染，不做数字格式化；复制粘贴走 <code>text/plain</code>，不走数值剪贴板。</li>
+</ul>
+<p><strong>编号池耗尽处理</strong>（对应 Q15）。若业务确认「按批次重置编号」，则改为复合序列 <code>seq_task_id_{batchId}</code>，表结构不变（<code>task_id</code> 仍为 6 位字符串），但唯一约束从全局唯一改为 <code>(batch_id, task_id)</code> 唯一。架构上预留开关 <code>numbering.scope = GLOBAL | PER_BATCH</code>，两种模式共用同一套生成器接口，切换成本低。</p>
+<h3>5.2 WBS 自动编排与层级调整（F-4.1.5、F-4.1.6）</h3>
+<p><strong>核心不变式</strong>：<code>wbs_code</code> 是位置的函数，<code>task_id</code> 是身份的函数。前者随结构重排全量刷新，后者永不改变。</p>
+<p><strong>数据表达</strong>。任务表存 <code>parent_id</code>、<code>sort_no</code>（同级序号）、<code>wbs_level</code>（层级深度）、<code>wbs_code</code>（物化的点分编号）。采用「邻接表 + 物化路径」混合模型：</p>
+<ul>
+<li>邻接表（<code>parent_id</code>）便于单条移动，写入代价 O(1)。</li>
+<li>物化 <code>wbs_code</code> 便于排序、筛选、导出、按前缀查子树（<code>WHERE wbs_code LIKE '1.2.%'</code>），读取代价 O(log n)。</li>
+</ul>
+<p>两者由 <code>WbsOrchestrator</code> 统一维护，任何结构变更后同步刷新，不允许不一致。</p>
+<p><strong>重排算法</strong>。结构变更（新增、删除、升降级、拖拽、批量导入、复制）后，对被影响的父节点整棵子树做一次深度优先遍历，按 <code>sort_no</code> 顺序重新赋号：</p>
+<pre class="ascii"><code>reindex(parentId, parentPrefix, parentLevel):
+    children = SELECT * FROM task
+               WHERE parent_id = ? AND deleted_at IS NULL
+               ORDER BY sort_no
+    for i, child in enumerate(children, start = 1):
+        child.wbs_code  = (parentPrefix == null ? "" : parentPrefix + ".") + i
+        child.wbs_level = parentLevel + 1
+        if child.is_summary:
+            reindex(child.id, child.wbs_code, child.wbs_level)
+    batch UPDATE task SET wbs_code, wbs_level WHERE id IN (...)</code></pre>
+<p>复杂度 O(受影响子树节点数)，而非全表。移动一个末级任务只影响其原父与新父两棵子树，5000 任务规模下通常 &lt;10ms。</p>
+<p><strong>关键约束：重排不触发排程</strong>。这是需求中最容易做错的地方。WBS 重排只改 <code>wbs_code</code> / <code>wbs_level</code>，不触碰任何时间字段，也不触发依赖重算。实现上用<strong>事件隔离</strong>保证：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>事件</th><th>订阅方</th><th>是否触发重算</th></tr></thead>
+<tbody>
+<tr><td>TaskMovedEvent</td><td>WbsOrchestrator</td><td>否</td></tr>
+<tr><td>TaskRenumberedEvent</td><td>无（仅前端刷新）</td><td>否</td></tr>
+<tr><td>TaskTimeChangedEvent</td><td>ScheduleService</td><td>是</td></tr>
+<tr><td>DependencyChangedEvent</td><td>ScheduleService</td><td>是</td></tr>
+<tr><td>CalendarChangedEvent</td><td>ScheduleService</td><td>是（全计划）</td></tr>
+</tbody></table></div>
+<p>这条规则必须写进代码注释与单元测试，否则后续维护者很容易「顺手」加上重算，造成一次拖拽让整个甘特图重排、时间全变。</p>
+<p><strong>层级校验</strong>（在 <code>HierarchyValidator</code> 中集中实现）：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>校验</th><th>规则</th><th>触发时机</th><th>返回</th></tr></thead>
+<tbody>
+<tr><td>根级上限</td><td>升到 0 级即提升为顶级，若已是顶级则拒绝</td><td>Outdent</td><td>400</td></tr>
+<tr><td>无同级</td><td>节点无同级兄弟时不能降级</td><td>Indent</td><td>400</td></tr>
+<tr><td>成环</td><td>目标父节点不能是自身或自身子孙</td><td>拖拽 / 移动</td><td>400</td></tr>
+<tr><td>深度上限</td><td>变更后层级 &gt; 8 拒绝</td><td>所有结构变更</td><td>400</td></tr>
+<tr><td>父转汇总</td><td>节点获得子节点后 <code>is_summary=true</code>，工期改为汇总只读</td><td>Indent / 拖拽</td><td>自动</td></tr>
+<tr><td>父回普通</td><td>子节点清空后 <code>is_summary=false</code>，工期恢复可编辑并取默认值</td><td>删除 / Outdent</td><td>自动</td></tr>
+<tr><td>跨阶段跨系统</td><td>子任务阶段/系统与父不一致时提示（可配置为阻断）</td><td>拖拽</td><td>200 + warning</td></tr>
+</tbody></table></div>
+<p><strong>撤销</strong>。每步结构变更记一条 <code>structure_change_log</code>，含操作类型、受影响任务 ID 列表、变更前后 WBS 快照。撤销时按快照回滚并重排，栈深 20 步（需求约定）。时间字段变更走另一套 <code>schedule_change_log</code>，两套日志独立，互不覆盖。</p>
+<h3>5.3 依赖图与级联重算（F-4.3、F-4.4）</h3>
+<p>这是整个系统计算复杂度最高、正确性风险最高的部分。</p>
+<p><strong>图模型</strong>。节点为任务，有向边为依赖，边属性含类型（FS/SS/FF/SF）与滞后量（分钟，可负）。用 CSR（压缩稀疏行）结构存储：<code>TaskNode[]</code> + <code>int[] edgeStart</code> + <code>int[] edgeTo</code> + <code>EdgeMeta[]</code>，内存紧凑，遍历快。</p>
+<p><strong>重算算法</strong>。需求明确「仅重算下游闭包」，因此不是全图重排：</p>
+<pre class="ascii"><code>recalculate(changedTaskIds):
+    # 1. 反向 BFS 求下游闭包
+    closure = reverseReachable(changedTaskIds)      # O(V+E)，只走后继边
+    # 2. 对闭包子图做拓扑排序（Kahn 入度法）
+    order = topoSort(closure)
+    if order.size &lt; closure.size:
+        raise CycleDetected(remainingNodes)          # 有环，回滚并报错
+    # 3. 按拓扑序正推
+    for task in order:
+        earliest = computeEarliest(task)             # 四种依赖类型取最大约束
+        applyConstraints(task, earliest)             # 日历 + 约束 + 锁定 + 窗口
+        if task.startChanged or task.finishChanged:
+            collectChange(task, before, after)
+    # 4. 输出变更集，等待确认
+    return ChangeSet(changes, conflicts)</code></pre>
+<p><code>computeEarliest</code> 对四种依赖类型的处理：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>类型</th><th>约束式</th></tr></thead>
+<tbody>
+<tr><td>FS</td><td><code>start(B) &gt;= finish(A) + lag</code></td></tr>
+<tr><td>SS</td><td><code>start(B) &gt;= start(A) + lag</code></td></tr>
+<tr><td>FF</td><td><code>finish(B) &gt;= finish(A) + lag</code></td></tr>
+<tr><td>SF</td><td><code>finish(B) &gt;= start(A) + lag</code></td></tr>
+</tbody></table></div>
+<p>多前置默认取所有约束的最大值（AND 语义）；若配置为 OR，则取最小值。日历折算在 <code>applyConstraints</code> 中处理：算出候选时间后，若落在非工作时间，顺延到下一个工作时间片段的起点。</p>
+<p><strong>性能设计</strong>。5000 任务、15000 依赖的目标是 3s 内完成。预估：闭包 BFS 约 5ms，拓扑排序约 8ms，正推 5000 节点约 15ms，日历折算是主要开销（走缓存的时间片段索引）。整体远低于 3s，余量用于变更集序列化与传输。真正的风险点是<strong>闭包过大</strong>（改一个根节点导致全表重算），因此：</p>
+<ul>
+<li>前端提示「本次变更将影响 N 个任务」，N &gt; 500 时二次确认。</li>
+<li>后端对变更集分页推送，避免单次响应体超过 5MB。</li>
+</ul>
+<p><strong>环路检测</strong>。除拓扑排序时检测外，在<strong>添加依赖的瞬间</strong>做可达性判断（从后继能否回到前驱），O(V+E)，避免脏数据入库。这层前置校验比事后检测更重要，因为用户是在交互中逐条加依赖的。</p>
+<p><strong>时间锁定与约束</strong>。任务可设 <code>time_locked=true</code>，锁定后重算不修改其时间，改为在变更集中标记「冲突：上游要求 20:30 开始，但该任务已锁定为 21:00」。五类约束（ASAP / SNET / MSO / MFO / FNLT）在正推中作为边界钳制，锁定优先级高于自动推算。</p>
+<h3>5.4 多人协同（F-4.6）</h3>
+<p><strong>双层锁设计</strong>。</p>
+<p>第一层是单元格级乐观锁：<code>task.version</code> 整型，每次更新 +1，<code>UPDATE ... WHERE id=? AND version=?</code>，影响行数为 0 即冲突。返回 409 时携带服务端当前值，前端弹出「他人已修改：你的值 X，当前值 Y」，可选覆盖 / 放弃 / 查看差异。</p>
+<p>第二层是任务级编辑锁：用户开始编辑某任务的<strong>结构性字段</strong>（层级、依赖）时，前端申请 <code>lock:task:{id}</code>，TTL 30s 并每 10s 续期。其他用户看到该任务显示「张三正在编辑」，只读。</p>
+<p><strong>实时广播</strong>。基于 Redis Pub/Sub 做多实例间事件分发，每个实例只向自己持有的 WS 连接推送。事件类型：<code>task.updated</code>、<code>task.created</code>、<code>task.deleted</code>、<code>hierarchy.changed</code>、<code>schedule.recalculated</code>、<code>presence.changed</code>。目标延迟 ≤2s（需求 NFR），内网实际通常 &lt;200ms。</p>
+<p><strong>广播风暴防护</strong>。批量操作（如改 500 个任务的责任人）不能发 500 条事件。做法是合并为一条 <code>tasks.bulk_updated</code>，带任务 ID 列表与字段摘要，前端按列表局部刷新。同一计划的事件按 100ms 窗口聚合后再发。</p>
+<p><strong>离线与重连</strong>。WS 断开后前端进入降级模式（只读 + 提示），重连成功后用 <code>planVersion</code> 比对，落后则拉增量。不做离线编辑合并——割接场景下，离线改的计划合并回来风险远大于收益。</p>
+<h3>5.5 自定义列与公式（F-4.5）</h3>
+<p><strong>元数据模型</strong>。<code>custom_field</code> 表定义字段（名称、类型、作用域、默认值、校验规则、是否必填、列宽、顺序、权限），<code>task.custom_values</code> 为 JSONB 列存值。</p>
+<pre class="ascii"><code>{
+  "f_1001": "核心系统",
+  "f_1002": 30,
+  "f_1003": "2026-12-12T22:00:00+08:00",
+  "f_1004": ["DBA", "运维"]
+}</code></pre>
+<p>GIN 索引 <code>idx_task_custom ON task USING GIN (custom_values jsonb_path_ops)</code> 支撑按自定义列筛选。</p>
+<p><strong>公式列</strong>。支持 <code>SUM / MAX / MIN / IF / ROUND / DATEDIF / NOW / TEXT</code>。实现为轻量表达式解析器（不用完整脚本引擎，避免注入风险）：</p>
+<ul>
+<li>词法分析 → 语法树 → 求值，纯函数式，无副作用。</li>
+<li>依赖分析：解析树中引用的字段构成依赖集合，用于循环引用检测（拓扑排序，有环即拒绝保存）。</li>
+<li>求值时机：读取时惰性计算 + 结果缓存（按 <code>task.version</code> + 公式版本做 key），避免写入放大。</li>
+</ul>
+<p><strong>三级作用域</strong>（需求 F-4.5.3）：系统级字段对所有计划可见、计划级字段仅本计划、视图级字段仅本视图。解析时按优先级合并，同名字段以更细粒度为赢。</p>
+<h3>5.6 工期与单位换算（F-4.2.4）</h3>
+<p><strong>存储口径唯一</strong>：<code>duration_minutes INT</code>，永不为空（里程碑为 0）。</p>
+<p><strong>换算层</strong>。<code>DurationConverter</code> 输入（分钟值、目标单位、日历），输出展示数值：</p>
+<pre class="ascii"><code>toDisplay(minutes, unit, calendar):
+    switch unit:
+        MINUTE: return minutes
+        HOUR:   return minutes / 60
+        DAY:    return minutes / calendar.minutesPerDay      # 7x24 -&gt; 1440；标准 -&gt; 480
+        WEEK:   return minutes / (calendar.minutesPerDay * calendar.workDaysPerWeek)
+
+toMinutes(value, unit, calendar):        # 反向，四舍五入到整分钟
+    switch unit:
+        MINUTE: return round(value)
+        HOUR:   return round(value * 60)
+        DAY:    return round(value * calendar.minutesPerDay)
+        WEEK:   return round(value * calendar.minutesPerDay * calendar.workDaysPerWeek)</code></pre>
+<p>所有展示与录入都过这一层，业务代码里<strong>禁止出现 1440、480 这类魔法数字</strong>，只能在日历实体上读 <code>minutesPerDay</code>。</p>
+<p><strong>单位设置优先级</strong>：视图级 &gt; 计划级 &gt; 系统级，逐级向上取第一个非空值。切换单位只改配置不改数据，O(1) 操作，但需记审计（旧单位、新单位、操作人、生效时间）。</p>
+<p><strong>精度</strong>。计算全程用 <code>BigDecimal</code> 或 <code>long</code> 分钟数，仅在最终格式化时按 0–2 位小数四舍五入。绝不用 <code>float</code> 累计，否则 5000 个 0.1 天累加会产生可见误差。</p>
+<p><strong>三点联动</strong>（沿用 Project 语义，需求 F-4.2.4）：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>用户操作</th><th>系统行为</th></tr></thead>
+<tbody>
+<tr><td>改工期</td><td>保持开始时间，按新工期顺推完成时间</td></tr>
+<tr><td>改完成时间</td><td>保持开始时间，反推工期并标记「已手改」</td></tr>
+<tr><td>改开始时间</td><td>默认整体平移（工期不变）；可选压缩模式（完成时间固定，工期按差调整）</td></tr>
+</tbody></table></div>
+<h3>5.7 映射导出引擎（F-4.8.2）</h3>
+<p>需求要求「上传 Excel 模板 → 配置映射 → 保真输出」。这是最容易做成「只能应付一个模板」的模块，架构上必须做成通用引擎。</p>
+<p><strong>三段式设计</strong>：</p>
+<ul>
+<li><strong>模板解析</strong>：上传 <code>.xlsx</code>，用 POI 读取全部 Sheet 的单元格结构与样式（合并区、列宽、行高、字体、边框），生成结构指纹存入 <code>export_template</code>。</li>
+<li><strong>映射配置</strong>：以声明式 JSON 描述「哪个数据字段 → 哪个单元格 / 列 / 区块」。</li>
+</ul>
+<pre class="ascii"><code>{
+  "templateId": "tpl_app_cutover",
+  "sheets": [
+    {
+      "name": "割接计划",
+      "blocks": [
+        { "type": "header", "range": "A1:H1", "binding": "plan.name" },
+        { "type": "table", "startRow": 3, "columns": [
+            { "col": "A", "field": "task_id",    "format": "text" },
+            { "col": "B", "field": "wbs_code",   "format": "text" },
+            { "col": "C", "field": "task_name" },
+            { "col": "D", "field": "plan_start", "format": "yyyy-MM-dd HH:mm" },
+            { "col": "E", "field": "duration",   "unit": "MINUTE" },
+            { "col": "F", "field": "owner" }
+        ]},
+        { "type": "footer", "range": "A50:H50", "binding": "plan.approver" }
+      ]
+    }
+  ]
+}</code></pre>
+<ul>
+<li><strong>渲染输出</strong>：加载模板副本 → 按映射填数据 → 保留原样式（复制单元格样式而非重设）→ 输出。多 Sheet 与拆分分发通过 <code>splitBy: "system"</code> 实现，同一模板可生成 N 个文件。</li>
+</ul>
+<p><strong>保真要点</strong>：POI 的 <code>CellStyle</code> 是工作簿级共享对象，直接 set 会导致全表样式串味。正确做法是 <code>cloneStyleFrom</code> 源模板单元格样式，或预先缓存样式索引。公式单元格写入数据后需 <code>setForceFormulaRecalculation(true)</code>，否则打开时仍显示旧值。</p>
+<p><strong>大文件导出</strong>。10 万行目标 60s 内完成，必须用 SXSSF（流式写，内存只保留 N 行）。导出走异步任务：提交后返回 <code>taskId</code>，前端轮询进度，完成后给下载链接（预签名 URL，有效期 24h）。</p>
+<p><strong>反向导入</strong>。同一份映射配置可反解为「Excel 列 → 系统字段」，实现「导出改完再导回」。差异检测按 <code>task_id</code> 匹配，输出新增 / 修改 / 删除三类差异待确认。</p>
+<h3>5.8 变更预览、撤销与版本（F-4.4.3、F-4.4.4、F-4.9）</h3>
+<p><strong>变更集（ChangeSet）</strong> 是所有写操作的核心产物：</p>
+<pre class="ascii"><code>{
+  "changeSetId": "cs_20261212_001",
+  "planId": "p_1001",
+  "trigger": "TASK_UPDATED",
+  "operator": "chenli",
+  "changes": [
+    { "taskId": "000123", "field": "start", "before": "2026-12-12T22:00", "after": "2026-12-12T22:30", "cause": "DEPENDENCY_FS" },
+    { "taskId": "000124", "field": "start", "before": "2026-12-12T23:00", "after": "2026-12-12T23:30", "cause": "CASCADE" }
+  ],
+  "conflicts": [],
+  "summary": { "affected": 2, "delayed": 2, "advanced": 0 }
+}</code></pre>
+<p>前端拿到变更集后弹出差异面板（按任务分组、按字段高亮），用户确认才真正提交。<strong>预览不落库</strong>——预览阶段在内存中计算，只有确认才写事务。这一点决定了 <code>recalculate</code> 必须是纯函数，不能边算边写。</p>
+<p><strong>撤销栈</strong>。每个 ChangeSet 存 <code>before</code> 快照，撤销即反向应用。栈深 20 步，超出后最旧记录转为只读历史（仍可查，不可一键回退）。</p>
+<p><strong>取消失败处理</strong>。撤销前必须校验「期间是否有他人修改过同一批任务」——若 <code>version</code> 已变则拒绝撤销并提示，否则会覆盖他人工作。这是协同场景下撤销功能最易出事的地方。</p>
+<p><strong>版本与基线</strong>。版本是变更集的有序集合，基线是版本的冻结快照。基线表存全量任务快照（JSON 压缩存储），用于「当前 vs 基线」的偏差分析。版本对比用任务级 diff，不做文本 diff。</p>
+<hr/>
+<h2>六、数据架构</h2>
+<h3>6.1 核心实体关系</h3>
+<pre class="ascii"><code>plan --1:N-- batch --1:N-- stage
+  |
+  +--1:N-- task --N:1-- task (parent_id，自关联形成 WBS 树)
+              |
+              +--1:N-- dependency (predecessor -&gt; successor)
+              +--1:N-- task_attachment
+              +--1:1-- task.custom_values (JSONB)
+              +--1:N-- task_change_log
+
+plan --1:N-- baseline --1:N-- baseline_task_snapshot
+plan --1:N-- version  --1:N-- change_set --1:N-- change_item
+plan --1:N-- export_template --1:1-- mapping_config
+plan --1:N-- plan_member (计划级授权)</code></pre>
+<h3>6.2 主要表设计</h3>
+<p><strong>task（任务主表）</strong></p>
+<div class="table-wrap"><table>
+<thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>id</td><td>bigserial</td><td>物理主键</td></tr>
+<tr><td>task_id</td><td>char(6)</td><td>固定编号，全局唯一，业务主键</td></tr>
+<tr><td>plan_id</td><td>bigint</td><td>所属计划</td></tr>
+<tr><td>parent_id</td><td>bigint</td><td>父任务，NULL 为顶级</td></tr>
+<tr><td>wbs_code</td><td>varchar(64)</td><td>WBS 编号，随结构重排</td></tr>
+<tr><td>wbs_level</td><td>smallint</td><td>层级深度，1 起</td></tr>
+<tr><td>sort_no</td><td>int</td><td>同级排序</td></tr>
+<tr><td>is_summary</td><td>boolean</td><td>是否汇总任务</td></tr>
+<tr><td>task_name</td><td>varchar(200)</td><td>任务名称</td></tr>
+<tr><td>stage_id / system_id</td><td>bigint</td><td>阶段、系统</td></tr>
+<tr><td>plan_start / plan_finish</td><td>timestamptz</td><td>计划起止（UTC 存储，展示转本地时区）</td></tr>
+<tr><td>duration_minutes</td><td>int</td><td>工期（分钟，唯一存储口径）</td></tr>
+<tr><td>duration_unit</td><td>varchar(8)</td><td>展示单位偏好，可空则继承计划级</td></tr>
+<tr><td>calendar_id</td><td>bigint</td><td>所属日历</td></tr>
+<tr><td>is_milestone</td><td>boolean</td><td>是否里程碑</td></tr>
+<tr><td>time_locked</td><td>boolean</td><td>时间锁定</td></tr>
+<tr><td>constraint_type</td><td>varchar(8)</td><td>ASAP / SNET / MSO / MFO / FNLT</td></tr>
+<tr><td>constraint_date</td><td>timestamptz</td><td>约束日期</td></tr>
+<tr><td>status / progress</td><td>varchar(16) / smallint</td><td>状态、进度</td></tr>
+<tr><td>owner_id / executor_ids</td><td>bigint / bigint[]</td><td>责任人、执行人</td></tr>
+<tr><td>risk_level / change_no</td><td>varchar(16)</td><td>风险等级、变更单号</td></tr>
+<tr><td>is_rollback_point / rollback_group</td><td>boolean / varchar(32)</td><td>可回退点、回退组</td></tr>
+<tr><td>custom_values</td><td>jsonb</td><td>自定义列值</td></tr>
+<tr><td>version</td><td>int</td><td>乐观锁版本</td></tr>
+<tr><td>created_at / updated_at / deleted_at</td><td>timestamptz</td><td>时间戳，软删除</td></tr>
+</tbody></table></div>
+<p>索引设计：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>索引</th><th>字段</th><th>用途</th></tr></thead>
+<tbody>
+<tr><td>pk_task</td><td>id</td><td>主键</td></tr>
+<tr><td>uk_task_task_id</td><td>task_id WHERE deleted_at IS NULL</td><td>编号唯一</td></tr>
+<tr><td>idx_task_plan_wbs</td><td>(plan_id, wbs_code)</td><td>按 WBS 排序与子树查询</td></tr>
+<tr><td>idx_task_parent_sort</td><td>(parent_id, sort_no)</td><td>树遍历与重排</td></tr>
+<tr><td>idx_task_plan_time</td><td>(plan_id, plan_start)</td><td>时间范围查询、甘特加载</td></tr>
+<tr><td>idx_task_gin_custom</td><td>GIN(custom_values jsonb_path_ops)</td><td>自定义列筛选</td></tr>
+<tr><td>idx_task_plan_stage</td><td>(plan_id, stage_id, status)</td><td>阶段视图与报表</td></tr>
+</tbody></table></div>
+<p><strong>dependency（依赖表）</strong></p>
+<div class="table-wrap"><table>
+<thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>id</td><td>bigserial</td><td>主键</td></tr>
+<tr><td>plan_id</td><td>bigint</td><td>计划，便于按计划整体加载建图</td></tr>
+<tr><td>predecessor_id</td><td>bigint</td><td>前置任务物理 ID</td></tr>
+<tr><td>successor_id</td><td>bigint</td><td>后继任务物理 ID</td></tr>
+<tr><td>dep_type</td><td>char(2)</td><td>FS / SS / FF / SF</td></tr>
+<tr><td>lag_minutes</td><td>int</td><td>滞后量，可负</td></tr>
+<tr><td>logic</td><td>char(3)</td><td>AND / OR</td></tr>
+</tbody></table></div>
+<p>约束：<code>UNIQUE(predecessor_id, successor_id, dep_type)</code>；<code>CHECK (predecessor_id &lt;&gt; successor_id)</code>。依赖用<strong>物理 ID</strong> 而非 6 位编号做外键，避免字符串比较开销；展示时再关联出编号。</p>
+<p><strong>task_change_log（审计表，按月分区）</strong></p>
+<div class="table-wrap"><table>
+<thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>id</td><td>bigserial</td><td>主键（分区键 changed_at）</td></tr>
+<tr><td>plan_id / task_id</td><td>bigint / char(6)</td><td>定位</td></tr>
+<tr><td>field_name</td><td>varchar(64)</td><td>变更字段</td></tr>
+<tr><td>old_value / new_value</td><td>text</td><td>变更前后值</td></tr>
+<tr><td>change_set_id</td><td>varchar(40)</td><td>所属变更集，用于批量撤销与追溯</td></tr>
+<tr><td>operator_id</td><td>bigint</td><td>操作人</td></tr>
+<tr><td>operator_ip</td><td>inet</td><td>来源 IP</td></tr>
+<tr><td>changed_at</td><td>timestamptz</td><td>变更时间（分区键）</td></tr>
+</tbody></table></div>
+<p>按月 <code>RANGE</code> 分区，保留 36 个月，超期归档至冷存储。<strong>只允许 INSERT，禁止 UPDATE / DELETE</strong>，通过数据库权限与触发器双重保证（等保三级审计不可篡改要求）。</p>
+<h3>6.3 分区与容量估算</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>表</th><th>单计划数据量</th><th>年增长（按 20 个计划/年）</th><th>策略</th></tr></thead>
+<tbody>
+<tr><td>task</td><td>5000 行</td><td>10 万行</td><td>单表足够，按 plan_id 索引</td></tr>
+<tr><td>dependency</td><td>15000 行</td><td>30 万行</td><td>单表</td></tr>
+<tr><td>task_change_log</td><td>约 50 万行/计划</td><td>1000 万行</td><td>按月分区 + 36 月保留</td></tr>
+<tr><td>task_attachment</td><td>元数据</td><td>—</td><td>文件在 MinIO，表仅存引用</td></tr>
+</tbody></table></div>
+<p>三年后审计表约 3000 万行，按 500 字节/行估算约 15GB，单分区约 400MB，维护无压力。</p>
+<h3>6.4 数据一致性策略</h3>
+<ul>
+<li><strong>wbs_code 与树结构</strong>：唯一写入口是 <code>WbsOrchestrator</code>，任何绕过它的直接 UPDATE 都是缺陷。每日凌晨巡检比对 <code>wbs_code</code> 与由 <code>parent_id</code> 推导的值，不一致则告警并自动修复。</li>
+<li><strong>duration 与起止时间</strong>：三者在 <code>TaskTimeService</code> 中原子更新，<code>CHECK</code> 约束允许小幅不一致（因日历取整），巡检发现超阈值偏差即告警。</li>
+<li><strong>汇总任务工期</strong>：不作为持久化事实，改为读时聚合（或数据库生成列），避免子任务变更后父任务工期不同步。若为性能考虑落库，必须有触发器或领域事件维护，且以聚合值为准做校验。</li>
+<li><strong>依赖图缓存</strong>：<code>planVersion</code> 单调递增，缓存 key 带版本号，版本不符即重建，不做增量修补（修补逻辑的错误比全量重建代价更大）。</li>
+</ul>
+<hr/>
+<h2>七、部署架构</h2>
+<h3>7.1 环境规划</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>环境</th><th>用途</th><th>规格</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>DEV</td><td>开发自测</td><td>单机 4C8G</td><td>开发人员共用，数据可随时清空</td></tr>
+<tr><td>SIT</td><td>系统集成测试</td><td>2 节点 8C16G</td><td>与行内 SSO、变更系统联调</td></tr>
+<tr><td>UAT</td><td>用户验收</td><td>与生产同构（缩容 50%）</td><td>业务方按真实割接案例验收</td></tr>
+<tr><td>PRD</td><td>生产</td><td>见 7.2</td><td>投产窗口前完成压测与容灾演练</td></tr>
+</tbody></table></div>
+<h3>7.2 生产部署拓扑</h3>
+<pre class="ascii"><code>                        +---------------------------+
+                        │  行内负载均衡（F5 / Nginx）│
+                        +------------+--------------+
+                                     |
+                 +-------------------+-------------------+
+                 |                                       |
+        +--------v--------+                     +--------v--------+
+        |  应用节点 A      |                     |  应用节点 B      |
+        |  Nginx + App     |                     |  Nginx + App     |
+        |  4C8G × 2 实例    |                     |  4C8G × 2 实例    |
+        +--------+---------+                     +--------+---------+
+                 |                                       |
+                 +-------------------+-------------------+
+                                     |
+    +--------------+-----------------+------------------+--------------+
+    |              |                 |                  |              |
++---v------+  +----v-----+    +------v------+    +------v-----+  +-----v-----+
+| PgSQL 主 |  | PgSQL 从 |    | Redis 主从   |    | RabbitMQ   |  | MinIO     |
+| 8C32G    |  | 8C32G    |    | 哨兵 3 节点  |    | 集群 3 节点 |  | 4 节点    |
++----------+  +----------+    +-------------+    +------------+  +-----------+
+      |              ^
+      |  流复制       |
+      +--------------+</code></pre>
+<p>单节点故障不影响服务：应用层无状态，LB 摘除即可；数据库主从切换由 Patroni 或行内 DB 平台自动完成，切换时间目标 &lt;30s（对应 RTO）。</p>
+<h3>7.3 高可用设计</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>层次</th><th>措施</th><th>故障恢复目标</th></tr></thead>
+<tbody>
+<tr><td>接入层</td><td>双 LB 主备，VIP 漂移</td><td>&lt;10s</td></tr>
+<tr><td>应用层</td><td>每节点 2 实例，健康检查摘除</td><td>&lt;5s</td></tr>
+<tr><td>会话</td><td>会话存 Redis，不依赖本地内存</td><td>无感</td></tr>
+<tr><td>数据库</td><td>主从流复制 + 自动故障转移</td><td>RTO &lt;30s，RPO ≤15min（异步复制）；如需 RPO=0 改同步复制，代价是写延迟上升</td></tr>
+<tr><td>缓存</td><td>Redis 哨兵 3 节点</td><td>&lt;15s</td></tr>
+<tr><td>消息</td><td>RabbitMQ 镜像队列</td><td>&lt;30s</td></tr>
+<tr><td>文件</td><td>MinIO 纠删码 4 节点，容忍 1 节点故障</td><td>无感</td></tr>
+<tr><td>网络</td><td>双上行链路</td><td>由行内网络保障</td></tr>
+</tbody></table></div>
+<p><strong>投产窗口特殊保障</strong>。割接当晚（T-1 22:00 至 T+0 06:00）执行以下措施：</p>
+<ul>
+<li>停止所有非必要定时任务（报表预生成、归档清理、巡检修复），避免占用资源与产生意外写操作。</li>
+<li>数据库切为同步复制，牺牲写性能换 RPO=0。</li>
+<li>变更窗口内禁止发布新版本，配置变更需双人复核。</li>
+<li>安排 DBA 与运维现场值守，监控大屏常开。</li>
+<li>提前 24 小时做一次全量备份 + 一次恢复演练。</li>
+</ul>
+<h3>7.4 灾难恢复</h3>
+<p><strong>备份策略</strong>：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>对象</th><th>方式</th><th>频率</th><th>保留</th></tr></thead>
+<tbody>
+<tr><td>PostgreSQL</td><td>全量物理备份（pg_basebackup）</td><td>每日 02:00</td><td>30 天</td></tr>
+<tr><td>PostgreSQL</td><td>WAL 归档</td><td>持续</td><td>7 天（支持 PITR）</td></tr>
+<tr><td>MinIO</td><td>跨站点复制</td><td>实时</td><td>30 天</td></tr>
+<tr><td>配置与映射模板</td><td>随库备份 + Git 版本化</td><td>变更时</td><td>永久</td></tr>
+</tbody></table></div>
+<p><strong>恢复演练</strong>：每季度一次，从备份恢复至隔离环境，验证数据完整性与应用可用性，产出演练报告。这一条是等保与监管检查的常查项，不能只写在文档里。</p>
+<h3>7.5 网络与安全分区</h3>
+<p>系统部署在行内生产网的应用区，与数据库区、存储区通过防火墙策略隔离，仅开放必要端口：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>源</th><th>目标</th><th>端口</th><th>用途</th></tr></thead>
+<tbody>
+<tr><td>用户网段</td><td>应用区 LB</td><td>443</td><td>HTTPS / WSS</td></tr>
+<tr><td>应用区</td><td>数据库区</td><td>5432</td><td>PgSQL</td></tr>
+<tr><td>应用区</td><td>缓存区</td><td>6379</td><td>Redis</td></tr>
+<tr><td>应用区</td><td>存储区</td><td>9000</td><td>MinIO</td></tr>
+<tr><td>应用区</td><td>集成区</td><td>389 / 636</td><td>LDAP / AD 认证</td></tr>
+<tr><td>运维区</td><td>应用区</td><td>22 / 9100</td><td>SSH 跳板、监控采集</td></tr>
+</tbody></table></div>
+<p>所有跨区访问需经防火墙策略审批，禁止应用区主动访问互联网。</p>
+<hr/>
+<h2>八、接口设计</h2>
+<h3>8.1 接口风格</h3>
+<p>采用 REST + JSON，路径按资源组织，版本前缀 <code>/api/v1</code>。实时通信用 WebSocket，事件格式为 JSON。所有接口遵循：</p>
+<ul>
+<li>统一响应包 <code>{ code, message, data, traceId }</code>，<code>code=0</code> 为成功。</li>
+<li>分页统一 <code>page</code> / <code>size</code> / <code>sort</code>，返回 <code>total</code> / <code>items</code>。</li>
+<li>错误码分段：<code>1xxxx</code> 参数校验、<code>2xxxx</code> 权限、<code>3xxxx</code> 业务规则、<code>4xxxx</code> 冲突、<code>5xxxx</code> 系统。</li>
+<li>所有写接口支持 <code>Idempotency-Key</code> 头，防重复提交（网络重试场景必需）。</li>
+</ul>
+<h3>8.2 核心接口清单</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>方法</th><th>路径</th><th>说明</th><th>对应需求</th></tr></thead>
+<tbody>
+<tr><td>GET</td><td>/api/v1/plans</td><td>计划列表</td><td>F-4.1.1</td></tr>
+<tr><td>GET</td><td>/api/v1/plans/{id}/tasks</td><td>任务列表（分页 + 筛选 + 排序）</td><td>F-4.1.2、F-4.7</td></tr>
+<tr><td>POST</td><td>/api/v1/plans/{id}/tasks</td><td>新建任务（自动取号）</td><td>F-4.1.2</td></tr>
+<tr><td>PATCH</td><td>/api/v1/tasks/{taskId}</td><td>更新任务字段（乐观锁）</td><td>F-4.2、F-4.6</td></tr>
+<tr><td>POST</td><td>/api/v1/tasks/{taskId}/indent</td><td>降级</td><td>F-4.1.6</td></tr>
+<tr><td>POST</td><td>/api/v1/tasks/{taskId}/outdent</td><td>升级</td><td>F-4.1.6</td></tr>
+<tr><td>POST</td><td>/api/v1/tasks/{taskId}/move</td><td>拖拽移动（指定目标父与位置）</td><td>F-4.1.6</td></tr>
+<tr><td>POST</td><td>/api/v1/tasks/batch</td><td>批量更新（含预览模式）</td><td>F-4.4</td></tr>
+<tr><td>GET</td><td>/api/v1/tasks/{taskId}/dependencies</td><td>查依赖</td><td>F-4.3</td></tr>
+<tr><td>POST</td><td>/api/v1/tasks/{taskId}/dependencies</td><td>加依赖（含成环校验）</td><td>F-4.3.4</td></tr>
+<tr><td>POST</td><td>/api/v1/plans/{id}/reschedule/preview</td><td>级联重算预览</td><td>F-4.4.3</td></tr>
+<tr><td>POST</td><td>/api/v1/plans/{id}/reschedule/apply</td><td>确认应用变更集</td><td>F-4.4.3</td></tr>
+<tr><td>POST</td><td>/api/v1/plans/{id}/undo</td><td>撤销上一步</td><td>F-4.4.4</td></tr>
+<tr><td>GET</td><td>/api/v1/plans/{id}/gantt</td><td>甘特数据（按视窗裁剪）</td><td>F-4.7.2</td></tr>
+<tr><td>POST</td><td>/api/v1/custom-fields</td><td>自定义列定义</td><td>F-4.5</td></tr>
+<tr><td>POST</td><td>/api/v1/plans/{id}/import/validate</td><td>导入校验（不落库）</td><td>F-4.8.1</td></tr>
+<tr><td>POST</td><td>/api/v1/plans/{id}/import/commit</td><td>导入提交</td><td>F-4.8.1</td></tr>
+<tr><td>POST</td><td>/api/v1/plans/{id}/export</td><td>标准导出（异步）</td><td>F-4.8.1</td></tr>
+<tr><td>POST</td><td>/api/v1/plans/{id}/export/mapping</td><td>映射导出（异步）</td><td>F-4.8.2</td></tr>
+<tr><td>POST</td><td>/api/v1/plans/{id}/versions</td><td>创建版本</td><td>F-4.9.1</td></tr>
+<tr><td>POST</td><td>/api/v1/versions/{id}/submit</td><td>提交审核</td><td>F-4.9.2</td></tr>
+<tr><td>POST</td><td>/api/v1/versions/{id}/approve</td><td>批准并设为基线</td><td>F-4.9.3</td></tr>
+<tr><td>GET</td><td>/api/v1/plans/{id}/reports/progress</td><td>进度报表</td><td>F-4.10</td></tr>
+<tr><td>POST</td><td>/api/v1/plans/{id}/cutover/marks</td><td>投产打点</td><td>F-4.11</td></tr>
+</tbody></table></div>
+<h3>8.3 WebSocket 事件协议</h3>
+<pre class="ascii"><code>{
+  "type": "task.updated",
+  "planId": "p_1001",
+  "planVersion": 1287,
+  "ts": "2026-12-12T22:31:05+08:00",
+  "payload": {
+    "taskId": "000123",
+    "fields": { "plan_start": "2026-12-12T22:30:00+08:00" },
+    "operator": { "id": 42, "name": "张三" }
+  }
+}</code></pre>
+<p>客户端收到后先比对 <code>planVersion</code>，落后超过阈值（如 50）则改为主动拉全量，避免逐条补偿。</p>
+<h3>8.4 对外集成接口</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>集成对象</th><th>方式</th><th>用途</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>行内 SSO / LDAP</td><td>LDAP 协议或 OAuth2</td><td>身份认证</td><td>不存密码，只存映射关系</td></tr>
+<tr><td>变更管理系统</td><td>REST 回调</td><td>变更单号关联、状态同步</td><td>割接计划需挂变更单，审批通过才允许发布</td></tr>
+<tr><td>监控告警平台</td><td>指标推送 / SNMP Trap</td><td>系统健康与业务告警</td><td>投产窗口任务超时须告警到值班手机</td></tr>
+<tr><td>短信 / 邮件网关</td><td>SMTP / HTTP</td><td>通知触达</td><td>割接前提醒、任务超时预警</td></tr>
+<tr><td>指挥大屏</td><td>只读 API + WS</td><td>投产实时态势</td><td>只读账号，独立限流</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>九、非功能实现方案</h2>
+<h3>9.1 性能</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>指标</th><th>目标</th><th>实现手段</th></tr></thead>
+<tbody>
+<tr><td>首屏加载</td><td>≤2s</td><td>路由懒加载、甘特数据按视窗裁剪、前端资源 gzip + 强缓存</td></tr>
+<tr><td>甘特渲染（1000 任务）</td><td>≤3s</td><td>Canvas 虚拟滚动，只绘可视区</td></tr>
+<tr><td>级联重算（5000 任务）</td><td>≤3s</td><td>内存图 + 下游闭包 + 增量</td></tr>
+<tr><td>任务列表查询</td><td>≤500ms</td><td>覆盖索引 + 分页，禁止 <code>SELECT *</code> 大字段</td></tr>
+<tr><td>10 万行导出</td><td>≤60s</td><td>SXSSF 流式写 + 异步任务</td></tr>
+<tr><td>并发编辑</td><td>200 在线 / 50 同计划</td><td>无状态应用 + Redis 锁 + WS 广播</td></tr>
+</tbody></table></div>
+<p><strong>压测方案</strong>。用 JMeter 构造三类场景：一是 50 用户同时编辑同一计划不同任务（验证锁与广播）、二是单用户触发 5000 任务全量重算（验证算法上限）、三是 100 并发导出 10 万行（验证异步队列不被打爆）。压测在 UAT 环境用生产同构数据执行，产出报告作为上线门槛。</p>
+<h3>9.2 可用性</h3>
+<p>目标 99.9%（年停机 ≤8.76h），投产窗口 99.95%。达成路径：应用双节点 + 数据库主从 + 缓存哨兵 + 定期容灾演练。<strong>关键设计</strong>：系统自身是单点风险（需求 R6），因此必须提供「一键全量导出 Excel」的兜底能力——即使系统全挂，业务仍能用最新导出的 Excel 指挥割接。这个导出入口要放在登录页之外的独立路径，且不依赖数据库（读最近一次快照文件）。</p>
+<h3>9.3 可扩展性</h3>
+<ul>
+<li><strong>数据规模</strong>：单计划 5000 任务为设计值，实测可支撑 2 万任务（重算约 400ms，仍在 3s 内）。超过后需按 plan_id 分库。</li>
+<li><strong>租户/多分行</strong>：当前单实例单组织。若推广到多家分行，用 <code>org_id</code> 做逻辑隔离即可，不需改架构。</li>
+<li><strong>功能扩展</strong>：自定义列与公式引擎已覆盖大部分字段扩展需求，避免频繁改表。</li>
+</ul>
+<h3>9.4 兼容性</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>浏览器</th><th>最低版本</th><th>备注</th></tr></thead>
+<tbody>
+<tr><td>Chrome</td><td>90+</td><td>主推</td></tr>
+<tr><td>Edge</td><td>90+</td><td>主推</td></tr>
+<tr><td>Safari</td><td>14+</td><td>注意 <code>Intl.DateTimeFormat</code> 时区处理差异</td></tr>
+<tr><td>奇安信浏览器</td><td>基于 Chromium 内核版本</td><td>需实测 Canvas 性能与 WS 支持</td></tr>
+<tr><td>360 极速浏览器</td><td>极速模式（Chromium）</td><td>必须提示用户切换到极速模式，兼容模式（IE 内核）不支持</td></tr>
+</tbody></table></div>
+<p><strong>兼容性测试要点</strong>：Canvas 字体度量在不同内核下有细微差异，甘特图列宽需用 <code>measureText</code> 动态计算而非硬编码；时间格式化统一用自研工具函数，不依赖 <code>toLocaleString</code>（各浏览器输出不一致）。</p>
+<h3>9.5 可维护性</h3>
+<ul>
+<li><strong>配置外置</strong>：所有环境相关配置走配置中心或环境变量，镜像内不含环境差异。</li>
+<li><strong>日志规范</strong>：结构化 JSON 日志，必含 <code>traceId</code>、<code>planId</code>、<code>operatorId</code>；排程相关日志额外含 <code>changeSetId</code> 与耗时分解。</li>
+<li><strong>数据库变更</strong>：用 Flyway 管理，脚本入库版本控制，禁止手工改生产表结构。</li>
+<li><strong>接口文档</strong>：OpenAPI 3.0 自动生成，随代码提交，禁止手写文档与实现脱节。</li>
+</ul>
+<hr/>
+<h2>十、安全与合规</h2>
+<h3>10.1 身份与访问控制</h3>
+<ul>
+<li>对接行内统一认证（LDAP / AD / SSO），系统不存用户密码。</li>
+<li>会话用 JWT（有效期 2h，刷新令牌 8h），签名密钥由行内密钥管理系统托管，禁止硬编码。</li>
+<li>权限模型为 RBAC + 数据域：角色（系统管理员 / 计划管理员 / 计划编辑 / 执行人 / 只读 / 审计员）× 数据域（本人 / 本系统 / 本阶段 / 全计划）。</li>
+<li>字段级权限：如「风险等级」「变更单号」仅计划管理员可改。</li>
+<li>所有接口默认拒绝，白名单放行，新增接口必须显式登记权限点。</li>
+</ul>
+<h3>10.2 审计</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>审计对象</th><th>记录内容</th><th>保留期</th></tr></thead>
+<tbody>
+<tr><td>登录登出</td><td>账号、IP、时间、结果</td><td>3 年</td></tr>
+<tr><td>数据变更</td><td>字段级前后值、操作人、变更集</td><td>3 年</td></tr>
+<tr><td>权限变更</td><td>授权对象、权限项、操作人</td><td>3 年</td></tr>
+<tr><td>导出下载</td><td>导出内容范围、行数、操作人、IP</td><td>3 年</td></tr>
+<tr><td>配置变更</td><td>配置项、旧值、新值</td><td>3 年</td></tr>
+<tr><td>审批动作</td><td>审批人、意见、时间</td><td>3 年</td></tr>
+</tbody></table></div>
+<p>审计表按月分区、只增不改，独立权限（应用账号只有 INSERT，无 UPDATE/DELETE）。审计查询本身也要记录——谁查了审计日志同样敏感。</p>
+<h3>10.3 数据安全</h3>
+<ul>
+<li><strong>传输加密</strong>：全站 HTTPS（TLS 1.2+），WS 用 WSS。</li>
+<li><strong>存储加密</strong>：数据库透明加密（TDE）由行内平台提供；附件在 MinIO 侧启用服务端加密。</li>
+<li><strong>敏感字段</strong>：责任人手机号等按需脱敏展示（中间四位掩码），导出时按权限决定是否还原。</li>
+<li><strong>文件上传</strong>：限制类型白名单（xlsx / xls / png / jpg / pdf），限制大小（单文件 50MB），上传后做病毒扫描（对接行内杀毒引擎），扫描未通过的文件不可下载。</li>
+<li><strong>防注入</strong>：全部走参数化查询；自定义列名、公式表达式做白名单校验，禁止拼接进 SQL。</li>
+<li><strong>XSS / CSRF</strong>：前端输出转义，接口用 SameSite Cookie + CSRF Token（如用 Cookie 会话）。</li>
+</ul>
+<h3>10.4 合规要点</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>要求</th><th>落实方式</th></tr></thead>
+<tbody>
+<tr><td>等保三级-身份鉴别</td><td>双因素可选（短信验证码），密码策略由统一认证保障</td></tr>
+<tr><td>等保三级-访问控制</td><td>RBAC + 最小权限 + 默认拒绝</td></tr>
+<tr><td>等保三级-安全审计</td><td>独立审计表 + 不可篡改 + 3 年保留</td></tr>
+<tr><td>等保三级-数据完整性</td><td>关键字段校验、传输加密、备份校验</td></tr>
+<tr><td>数据分类分级</td><td>计划数据定为「内部」，不含客户信息，禁止外发</td></tr>
+<tr><td>变更管理</td><td>上线前需变更单，生产变更双人复核</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>十一、可观测性与运维</h2>
+<h3>11.1 监控指标</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>类别</th><th>指标</th><th>告警阈值</th></tr></thead>
+<tbody>
+<tr><td>应用</td><td>接口 P95 响应时间</td><td>&gt;1s 持续 5min</td></tr>
+<tr><td>应用</td><td>错误率（5xx）</td><td>&gt;1% 持续 3min</td></tr>
+<tr><td>应用</td><td>JVM 堆使用率</td><td>&gt;85% 持续 10min</td></tr>
+<tr><td>应用</td><td>WS 连接数</td><td>&gt;300 或异常掉线率 &gt;5%</td></tr>
+<tr><td>业务</td><td>级联重算耗时 P95</td><td>&gt;2s</td></tr>
+<tr><td>业务</td><td>重算失败率</td><td>&gt;0.1%</td></tr>
+<tr><td>业务</td><td>编号生成失败</td><td>&gt;0（立即告警）</td></tr>
+<tr><td>业务</td><td>导入失败率</td><td>&gt;5%</td></tr>
+<tr><td>数据库</td><td>主从延迟</td><td>&gt;10s</td></tr>
+<tr><td>数据库</td><td>慢查询（&gt;1s）数量</td><td>&gt;10 次/分钟</td></tr>
+<tr><td>数据库</td><td>连接池使用率</td><td>&gt;80%</td></tr>
+<tr><td>缓存</td><td>命中率</td><td>&lt;80%</td></tr>
+<tr><td>队列</td><td>积压消息数</td><td>&gt;1000</td></tr>
+<tr><td>存储</td><td>MinIO 可用容量</td><td>&lt;20%</td></tr>
+</tbody></table></div>
+<h3>11.2 日志与追踪</h3>
+<ul>
+<li>每个请求生成 <code>traceId</code>，贯穿网关、应用、数据库（通过 SQL 注释注入）。</li>
+<li>排程操作额外记录耗时分解：闭包计算、拓扑排序、正推、序列化四段分别打点——这是排查「为什么这次重算 5 秒」的关键。</li>
+<li>日志分级：ERROR 立即告警、WARN 汇总日报、INFO 保留 15 天、DEBUG 仅测试环境开启。</li>
+<li>关键业务操作（发布基线、批量导入、权限变更）单独打业务日志，便于审计追溯。</li>
+</ul>
+<h3>11.3 运维手册要点</h3>
+<ul>
+<li><strong>日常巡检</strong>：每日检查磁盘、备份完成情况、慢查询、告警记录。</li>
+<li><strong>投产前检查清单</strong>：备份完成、容灾切换演练通过、压测报告齐备、值班表确认、导出兜底可用。</li>
+<li><strong>故障处理预案</strong>：数据库主库故障（切从库）、应用节点故障（LB 摘除）、Redis 故障（降级为直连数据库 + 关闭协同）、MinIO 故障（附件不可用但计划可读）。</li>
+<li><strong>版本发布</strong>：蓝绿或滚动发布，发布前打数据库快照，发布后 30 分钟内保持回滚能力。</li>
+</ul>
+<hr/>
+<h2>十二、演进路线</h2>
+<h3>12.1 分期规划</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>阶段</th><th>范围</th><th>目标</th></tr></thead>
+<tbody>
+<tr><td>V1.0（首期）</td><td>计划管理、任务树、WBS、依赖与排程、协同编辑、标准导入导出、审计</td><td>替代 Excel，支撑单个割接项目</td></tr>
+<tr><td>V1.1</td><td>映射导出、自定义列与公式、版本基线与审批、报表</td><td>满足对外报送与审批留痕</td></tr>
+<tr><td>V1.2</td><td>投产打点、指挥大屏、超时预警、回退组管理</td><td>服务割接当晚实战</td></tr>
+<tr><td>V2.0</td><td>多项目组合视图、资源负载平衡、模板库、跨计划依赖</td><td>从单项目走向项目群管理</td></tr>
+</tbody></table></div>
+<h3>12.2 架构演进触发条件</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>触发条件</th><th>演进动作</th></tr></thead>
+<tbody>
+<tr><td>单计划任务 &gt;2 万</td><td>排程计算下沉为独立 worker，前端分片加载</td></tr>
+<tr><td>并发 &gt;500</td><td>应用层扩容 + 数据库读写分离 + 依赖图分布式缓存</td></tr>
+<tr><td>多分行推广</td><td>引入 <code>org_id</code> 逻辑隔离，必要时按组织分库</td></tr>
+<tr><td>审批流复杂化（多级会签、条件分支）</td><td>引入轻量工作流引擎替换自研状态机</td></tr>
+<tr><td>需要与 Project 双向同步</td><td>增加 MS Project 文件（.mpp）解析与导出模块</td></tr>
+</tbody></table></div>
+<h3>12.3 技术债与风险登记</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>编号</th><th>风险</th><th>影响</th><th>应对</th></tr></thead>
+<tbody>
+<tr><td>AR-1</td><td>自研 Canvas 甘特组件维护成本高</td><td>长期迭代负担</td><td>组件接口与渲染层解耦，必要时可替换渲染引擎</td></tr>
+<tr><td>AR-2</td><td>排程规则与业务预期偏差</td><td>上线后返工</td><td>用真实案例建立回归集，需求评审阶段双方签字确认规则（对应需求 R3）</td></tr>
+<tr><td>AR-3</td><td>系统自身单点</td><td>割接当晚不可用</td><td>一键全量导出兜底 + 双节点 + 容灾演练</td></tr>
+<tr><td>AR-4</td><td>自定义列公式性能</td><td>大量公式列导致列表卡顿</td><td>公式结果缓存 + 限制单表公式列数量（建议 ≤10）</td></tr>
+<tr><td>AR-5</td><td>审计表膨胀</td><td>查询变慢、存储压力</td><td>按月分区 + 冷热分离 + 3 年后归档</td></tr>
+<tr><td>AR-6</td><td>浏览器兼容（奇安信/360）</td><td>部分用户无法使用</td><td>上线前实测，出具兼容性清单，引导使用极速模式</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>十三、需求追溯矩阵</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>需求编号</th><th>需求名称</th><th>架构落点</th><th>设计说明</th></tr></thead>
+<tbody>
+<tr><td>F-4.1.1</td><td>计划创建与管理</td><td>4.1 计划服务、6.1</td><td>计划-批次-阶段三级结构</td></tr>
+<tr><td>F-4.1.2</td><td>任务固定编号</td><td>5.1</td><td>6 位纯数字、序列生成、防去零、不复用</td></tr>
+<tr><td>F-4.1.3</td><td>任务基本属性</td><td>6.2 task 表</td><td>字段清单与类型</td></tr>
+<tr><td>F-4.1.4</td><td>任务查询与筛选</td><td>6.2 索引设计</td><td>复合索引 + GIN</td></tr>
+<tr><td>F-4.1.5</td><td>WBS 自动编排</td><td>5.2</td><td>邻接表 + 物化路径，子树重排</td></tr>
+<tr><td>F-4.1.6</td><td>层级升降与拖拽</td><td>5.2、3.2</td><td>后端校验 + 前端命中测试，重排不触发排程</td></tr>
+<tr><td>F-4.2.1</td><td>计划时间设置</td><td>6.2、5.3</td><td>timestamptz UTC 存储</td></tr>
+<tr><td>F-4.2.2</td><td>日历与工作时间</td><td>5.3、5.6</td><td>日历实体承载 minutesPerDay</td></tr>
+<tr><td>F-4.2.3</td><td>任务时间编辑</td><td>5.3</td><td>三点联动，锁定与约束</td></tr>
+<tr><td>F-4.2.4</td><td>工期录入与单位配置</td><td>5.6</td><td>分钟存储，四档单位，三级优先级</td></tr>
+<tr><td>F-4.3.1</td><td>依赖类型</td><td>5.3</td><td>FS/SS/FF/SF + lag</td></tr>
+<tr><td>F-4.3.4</td><td>成环校验</td><td>5.3</td><td>添加时可达性判断</td></tr>
+<tr><td>F-4.4.1</td><td>自动排程</td><td>5.3</td><td>拓扑排序正推</td></tr>
+<tr><td>F-4.4.3</td><td>变更预览</td><td>5.8</td><td>ChangeSet 纯函数计算，确认后落库</td></tr>
+<tr><td>F-4.4.4</td><td>撤销</td><td>5.8、5.2</td><td>双日志（结构 / 时间），栈深 20，撤销前校验版本</td></tr>
+<tr><td>F-4.4.7</td><td>重算性能</td><td>5.3、9.1</td><td>下游闭包 + 内存图</td></tr>
+<tr><td>F-4.5.1</td><td>自定义列定义</td><td>5.5</td><td>custom_field 元数据 + JSONB</td></tr>
+<tr><td>F-4.5.3</td><td>三级作用域</td><td>5.5</td><td>系统 / 计划 / 视图逐级合并</td></tr>
+<tr><td>F-4.6.1</td><td>在线状态</td><td>5.4</td><td>WS presence</td></tr>
+<tr><td>F-4.6.2</td><td>并发编辑控制</td><td>5.4</td><td>乐观锁 + 编辑锁</td></tr>
+<tr><td>F-4.6.3</td><td>实时同步</td><td>5.4</td><td>Redis Pub/Sub + WS，≤2s</td></tr>
+<tr><td>F-4.7.2</td><td>甘特视图</td><td>3.2</td><td>Canvas 虚拟滚动</td></tr>
+<tr><td>F-4.8.1</td><td>标准导入导出</td><td>5.7</td><td>SXSSF 流式 + 校验先行</td></tr>
+<tr><td>F-4.8.2</td><td>映射导出</td><td>5.7</td><td>模板 + 声明式映射 + 保真渲染</td></tr>
+<tr><td>F-4.9.1</td><td>版本管理</td><td>5.8</td><td>版本 = 变更集序列</td></tr>
+<tr><td>F-4.9.3</td><td>基线冻结</td><td>5.8、6.1</td><td>全量快照，用于偏差分析</td></tr>
+<tr><td>F-4.10</td><td>报表统计</td><td>4.1 报表服务</td><td>读只读副本</td></tr>
+<tr><td>F-4.11</td><td>投产特化</td><td>5.8、7.3</td><td>打点、回退组、窗口保障</td></tr>
+<tr><td>F-4.12</td><td>系统管理</td><td>10.1</td><td>RBAC + 数据域</td></tr>
+<tr><td>NFR-01</td><td>数据规模</td><td>9.3</td><td>5000 任务 / 15000 依赖</td></tr>
+<tr><td>NFR-02</td><td>并发能力</td><td>9.1</td><td>200 在线 / 50 同计划</td></tr>
+<tr><td>NFR-03</td><td>响应时间</td><td>9.1</td><td>首屏 2s、重算 3s</td></tr>
+<tr><td>NFR-04</td><td>可用性</td><td>7.3、9.2</td><td>99.9% / 窗口 99.95%</td></tr>
+<tr><td>NFR-05</td><td>数据备份</td><td>7.4</td><td>RPO ≤15min，RTO ≤30min</td></tr>
+<tr><td>NFR-06</td><td>审计留存</td><td>10.2</td><td>3 年，不可篡改</td></tr>
+<tr><td>NFR-07</td><td>浏览器兼容</td><td>9.4</td><td>五类浏览器清单</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>十四、附录</h2>
+<h3>14.1 术语表</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>术语</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>割接 / 投产</td><td>银行生产系统上线切换过程，通常在夜间窗口进行</td></tr>
+<tr><td>分时计划</td><td>把割接作业拆解到分钟级时间点的执行计划</td></tr>
+<tr><td>WBS</td><td>工作分解结构，任务的层级编号体系</td></tr>
+<tr><td>FS / SS / FF / SF</td><td>完成-开始 / 开始-开始 / 完成-完成 / 开始-完成 四种依赖关系</td></tr>
+<tr><td>Lag</td><td>依赖之间的滞后时间，可正可负</td></tr>
+<tr><td>闭包（下游）</td><td>从变更节点出发沿后继边可达的所有节点集合</td></tr>
+<tr><td>基线</td><td>某一时点冻结的计划快照，用于对比与追责</td></tr>
+<tr><td>变更集</td><td>一次操作引发的全部字段变更的集合</td></tr>
+<tr><td>乐观锁</td><td>通过版本号比对实现并发控制，冲突时才失败</td></tr>
+<tr><td>CSR</td><td>压缩稀疏行，一种紧凑的图存储结构</td></tr>
+<tr><td>物化路径</td><td>把树形层级编码为字符串路径（如 1.2.3）以便查询</td></tr>
+</tbody></table></div>
+<h3>14.2 待确认事项（影响架构落地）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>编号</th><th>事项</th><th>架构影响</th><th>建议</th></tr></thead>
+<tbody>
+<tr><td>AQ-1</td><td>编号是否按批次重置（对应需求 Q15）</td><td>唯一约束范围与生成器实现</td><td>建议全局唯一，简化跨计划引用</td></tr>
+<tr><td>AQ-2</td><td>1 天折算工时口径（对应需求 Q16）</td><td>日历实体默认值</td><td>建议割接场景默认 24h/天</td></tr>
+<tr><td>AQ-3</td><td>跨零点任务如何归属日期</td><td>报表统计口径</td><td>建议按开始时间归属，报表另给「跨日」标识</td></tr>
+<tr><td>AQ-4</td><td>变更审批归属部门</td><td>审批流节点配置</td><td>需业务确认，架构已预留多级审批扩展点</td></tr>
+<tr><td>AQ-5</td><td>是否需要与行内变更系统实时联动</td><td>集成层工作量</td><td>建议首期做单号关联，二期做状态同步</td></tr>
+<tr><td>AQ-6</td><td>指挥大屏的部署位置与刷新频率</td><td>部署架构、接口限流</td><td>建议独立只读账号，5s 轮询或 WS 推送</td></tr>
+</tbody></table></div>
+<h3>14.3 参考文档</h3>
+<ul>
+<li>《投产分时计划系统 需求说明书》V1.2</li>
+<li>《商业银行信息科技风险管理指引》</li>
+<li>《信息安全技术 网络安全等级保护基本要求》GB/T 22239-2019</li>
+<li>PostgreSQL 15 官方文档（分区表、JSONB、GIN 索引）</li>
+<li>Apache POI SXSSF 使用指南</li>
+<li>Microsoft Project 排程规则说明（依赖类型与约束语义参考）</li>
+</ul>
+<hr/>
+<p><strong>文档结束</strong></p>
+</div>
+</body>
+</html>
