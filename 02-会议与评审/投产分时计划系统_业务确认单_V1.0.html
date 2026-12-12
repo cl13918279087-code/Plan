@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>投产分时计划系统 业务确认单</title>
+<style>
+:root { --ink:#1a1a1a; --muted:#5b6472; --line:#d7dce5; --brand:#1F3864; --brand2:#2E5496; --zebra:#f4f7fb; }
+* { box-sizing: border-box; }
+body { margin:0; padding:0; background:#eceff4;
+  font-family: "PingFang SC","Songti SC","Microsoft YaHei",-apple-system,sans-serif;
+  color:var(--ink); line-height:1.75; font-size:15px; }
+.page { max-width: 1080px; margin: 0 auto; background:#fff; padding: 56px 64px 80px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+h1 { font-size: 27px; color: var(--brand); margin: 0 0 26px; padding-bottom: 14px;
+  border-bottom: 3px solid var(--brand); font-weight: 700; letter-spacing:.5px; }
+h2 { font-size: 21px; color: var(--brand); margin: 44px 0 16px; padding-left: 12px;
+  border-left: 5px solid var(--brand2); font-weight: 700; }
+h3 { font-size: 17px; color: var(--brand2); margin: 30px 0 12px; font-weight: 700; }
+h4 { font-size: 15px; color: #333; margin: 22px 0 10px; font-weight: 700; }
+p { margin: 10px 0; text-align: justify; }
+hr { border: none; border-top: 1px solid var(--line); margin: 34px 0; }
+ul { margin: 10px 0 10px 4px; padding-left: 22px; }
+li { margin: 6px 0; }
+blockquote { margin: 14px 0; padding: 10px 16px; background:#f6f8fb;
+  border-left: 4px solid #b8c4d9; color: var(--muted); }
+code { background:#f1f3f7; border:1px solid #e2e6ee; border-radius:4px;
+  padding: 1px 5px; font-family: "SF Mono",Menlo,Consolas,monospace; font-size: 13px; color:#b3306b; }
+a { color: var(--brand2); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.table-wrap { overflow-x: auto; margin: 14px 0 22px; }
+pre.ascii { background:#f7f9fc; border:1px solid #dde3ec; border-left:4px solid var(--brand2);
+  border-radius:4px; padding:16px 18px; overflow-x:auto; margin:16px 0 22px;
+  font-family:"SF Mono",Menlo,Consolas,"Courier New",monospace; font-size:12.2px;
+  line-height:1.55; color:#22303f; white-space:pre; }
+pre.ascii code { background:none; border:none; padding:0; color:inherit; font-size:inherit; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+thead th { background: var(--brand); color: #fff; font-weight: 600; text-align: left;
+  padding: 9px 11px; border: 1px solid var(--brand); white-space: nowrap; }
+tbody td { padding: 8px 11px; border: 1px solid var(--line); vertical-align: top; }
+tbody tr:nth-child(even) { background: var(--zebra); }
+@media print {
+  body { background:#fff; }
+  .page { max-width:none; box-shadow:none; padding: 0; }
+  h2, h3 { page-break-after: avoid; }
+  table, tr { page-break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+<h1>投产分时计划系统 业务确认单</h1>
+<p><strong>文档编号</strong>：CONF-CUT-PLAN-001</p>
+<div class="table-wrap"><table>
+<thead><tr><th>项目</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>文档名称</td><td>投产分时计划系统 业务确认单（待决事项收口）</td></tr>
+<tr><td>文档版本</td><td>V1.0</td></tr>
+<tr><td>编制日期</td><td>2026-12-12</td></tr>
+<tr><td>编制人</td><td>陈黎</td></tr>
+<tr><td>送审对象</td><td>割接管理业务负责人、变更管理负责人、数据 Owner</td></tr>
+<tr><td>依据</td><td>需求说明书 REQ-CUT-PLAN-001 V1.2（Q1–Q16）；总体架构说明书 ARCH-CUT-PLAN-001 V1.2（AQ-1~AQ-8）；详细设计说明书 DES-CUT-PLAN-001 V1.1（DD-1~DD-7）</td></tr>
+<tr><td>回复期限</td><td>2026-12-16（S0 结束前）</td></tr>
+<tr><td>密级</td><td>内部</td></tr>
+</tbody></table></div>
+<h2>一、怎么确认</h2>
+<ul>
+<li>共 13 项待决，每项给出 A/B 两个选项，标「推荐」的是不改代码即可落地的方案。</li>
+<li>全部同意推荐，只需回一句：<strong>「13 项全部同意推荐」</strong>。</li>
+<li>有个别不同意见，回：<strong>「同意推荐，但第 3 项选 B、第 9 项选 B」</strong> 即可，其余默认按推荐。</li>
+<li>需要讨论的项，回 <strong>「第 X 项要开会」</strong>，我按项单独约。</li>
+<li>每项都写了「若选非推荐项的代价」，看代价再定，比看选项名称更准。</li>
+</ul>
+<p><strong>紧急度</strong>：第 1–2 项影响的是已开始编码的模型，越早越好；第 3–8 项在 S2（第 5 周）前定即可；第 9–13 项在 S4（第 13 周）前定即可。</p>
+<h2>二、已闭环事项（备案，无需再议）</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>编号</th><th>事项</th><th>结论</th><th>确认日期</th></tr></thead>
+<tbody>
+<tr><td>Q15 / DD-1</td><td>6 位编号是否按批次重置</td><td>全局流水，不按批次重置；库中仅一条序列</td><td>2026-12-12</td></tr>
+<tr><td>Q16 / DD-5</td><td>一个「天」折算多少分钟</td><td>1440 分钟/天（割接连续作业）</td><td>2026-12-12</td></tr>
+<tr><td>Q1</td><td>编号唯一范围</td><td>全系统唯一，6 位纯数字，不含含义段</td><td>需求评审</td></tr>
+<tr><td>Q2</td><td>是否支持「任一前置满足即开始」</td><td>支持 OR，默认 AND</td><td>需求评审</td></tr>
+<tr><td>Q12</td><td>部署方式</td><td>行内私有化内网</td><td>需求评审</td></tr>
+<tr><td>Q14</td><td>最大层级</td><td>系统支持 8 级，业务建议 5 级</td><td>需求评审</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>三、待确认事项（13 项）</h2>
+<h3>第一组：S1 前必须定（影响正在编码的模型）</h3>
+<h4>第 1 项 Q4 默认日历</h4>
+<p><strong>问题</strong>：新建计划时，默认按 7×24 连续时间推算，还是按工作时间（如 9:00–18:00、跳过节假日）推算？</p>
+<ul>
+<li>[x] <strong>A（推荐）默认 7×24</strong>，另提供「割接窗口日历」模板供选择。理由是割接作业本身跨夜连续，若默认按工作时间，一个 20:00 开始、次日 04:00 结束的割接会被算成横跨两天，工期凭空变长。</li>
+<li>[ ] <strong>B 默认工作时间日历</strong>（8 小时/天、跳过非工作日）。适合以「人天」为口径的常规项目计划，但与割接场景不符。</li>
+</ul>
+<p><strong>影响</strong>：<code>plan_calendar</code> 默认值、全部工期换算用例、甘特刻度默认档位。 <strong>若选 B 的代价</strong>：要重写 S1 的日历默认用例与 S2 的时间推算用例，约 2 人日；且业务每次建计划都要手动切换到 7×24，容易漏。</p>
+<h4>第 2 项 Q13 WBS 编号格式</h4>
+<p><strong>问题</strong>：WBS 用纯数字（<code>1.2.3</code>），还是带一段掩码（如 <code>20261201.1.1</code>，前缀为批次号）？是否按阶段重置？</p>
+<ul>
+<li>[x] <strong>A（推荐）纯数字 <code>1.2.3</code>，不重置</strong>，批次号作为独立字段展示与导出。掩码前缀会让 WBS 变长、导出列变宽，且批次信息在 <code>task_id</code> 与批次字段里已经有了，重复没有收益。</li>
+<li>[ ] <strong>B 带批次掩码前缀</strong>，如 <code>20261201.1.1</code>。</li>
+</ul>
+<p><strong>影响</strong>：<code>wbs_code</code> 生成规则、前缀索引、导出排版、与文档章节对照。 <strong>若选 B 的代价</strong>：WBS 字符串平均长度从 8 位涨到 18 位，索引变大；跨批次复制子树时前缀需重写；导出列宽需重排；约 3 人日。</p>
+<h4>第 3 项（承 1、2 项）任务编号与 WBS 在导出中的呈现</h4>
+<p><strong>问题</strong>：导出 Excel 时，编号与 WBS 各占一列，还是合并成一列（如 <code>000123 / 1.2.3</code>）？</p>
+<ul>
+<li>[x] <strong>A（推荐）各占一列</strong>，便于筛选、排序、与外部系统对账。</li>
+<li>[ ] <strong>B 合并一列</strong>，版面更紧凑。</li>
+</ul>
+<p><strong>影响</strong>：导出模板列数、导入时的列识别规则。 <strong>若选 B 的代价</strong>：导入解析需拆分字符串，任一侧格式变动即解析失败；约 1 人日。</p>
+<h3>第二组：S2 前定（排程与协同语义）</h3>
+<h4>第 4 项 Q3 跨零点工期如何计算</h4>
+<p><strong>问题</strong>：一个 20:00 开始、次日 04:00 结束的任务，工期算 8 小时（连续分钟），还是算 2 天（按日折算）？</p>
+<ul>
+<li>[x] <strong>A（推荐）按连续分钟计算</strong>，工期 480 分钟；报表另给「跨日」标识。</li>
+<li>[ ] <strong>B 按日折算</strong>，跨零点即计 2 天。</li>
+</ul>
+<p><strong>影响</strong>：工期换算、甘特条绘制、日报统计口径。 <strong>若选 B 的代价</strong>：深夜作业占多数的割接场景下，全部工期虚高近一倍；排程结果与现场实际不符；算法改动约 4 人日。</p>
+<h4>第 5 项 DD-2 汇总任务能否手工改工期</h4>
+<p><strong>问题</strong>：父任务工期由子任务自动汇总。业务能否直接改父任务工期？</p>
+<ul>
+<li>[x] <strong>A（推荐）不允许</strong>，父任务工期只读，要改只能改叶子任务。这样「父任务工期 = 子任务汇总」永远成立，不会出现两套口径。</li>
+<li>[ ] <strong>B 允许覆盖</strong>，人工设定的父任务工期优先于汇总值，冲突时提示。</li>
+</ul>
+<p><strong>影响</strong>：不变式 I-6、编辑界面校验、导出说明。 <strong>若选 B 的代价</strong>：父任务工期变成独立字段，汇总只作参考，导出时必须说明「此列可能不等于子项之和」；约 3 人日，且后续每次对不上账都要人工解释。</p>
+<h4>第 6 项 DD-3 同一对任务能否有多条不同类型的依赖</h4>
+<p><strong>问题</strong>：任务 A→B 已有一条「完成-开始」依赖，能否再加一条「开始-开始」？</p>
+<ul>
+<li>[x] <strong>A（推荐）允许，按最紧约束取值</strong>，同时在界面上提示「该对任务已有其他类型依赖」。现实中确实存在「A 完成后 B 才能开始，且 B 不能早于 A 开始」这类组合约束。</li>
+<li>[ ] <strong>B 禁止</strong>，同一对任务只允许一条依赖。</li>
+</ul>
+<p><strong>影响</strong>：依赖唯一约束、排程取值规则、前端提示。 <strong>若选 B 的代价</strong>：业务只能用「拆任务」绕开，导致任务数虚增；实现上少一条分支，但业务表达力下降。</p>
+<h4>第 7 项 DD-4 撤销支持到第几层</h4>
+<p><strong>问题</strong>：重算后点「撤销」，只撤销最近一次，还是可以连续撤销多步？</p>
+<ul>
+<li>[x] <strong>A（推荐）只支持最近一次</strong>，且要求该次变更之后没有别人改过相关任务（否则拒绝并提示）。多人协同下多级撤销的语义不可靠——你撤销两步，可能把别人刚做的一步也带走了。</li>
+<li>[ ] <strong>B 支持多级撤销</strong>（如 20 步）。</li>
+</ul>
+<p><strong>影响</strong>：变更集模型、撤销校验、并发处理。 <strong>若选 B 的代价</strong>：必须处理「撤销跨越他人变更」的冲突语义，最坏情况要做分支合并；约 6 人日，且上线后极易出现「数据被莫名回退」的争议。</p>
+<h4>第 8 项 DD-6 已发布基线后能否改结构</h4>
+<p><strong>问题</strong>：计划已发布基线（冻结凭证）后，还能不能增删任务、调整层级？</p>
+<ul>
+<li>[x] <strong>A（推荐）不能</strong>，必须先撤销基线才能改结构；改时间不受限（时间调整记入新变更集）。</li>
+<li>[ ] <strong>B 允许</strong>，基线仅作参考快照。</li>
+</ul>
+<p><strong>影响</strong>：校验规则 V7、基线语义、审计。 <strong>若选 B 的代价</strong>：基线失去「当时就是这个样子」的凭证价值，事后无法证明计划未被篡改；审计要求会被合规挑战。</p>
+<h4>第 9 项 Q9 变更审批走哪里</h4>
+<p><strong>问题</strong>：计划变更的审批，走行内现有变更管理系统，还是系统内置轻量审批？</p>
+<ul>
+<li>[x] <strong>A（推荐）内置轻量审批 + 结果回写主系统</strong>：计划内审批（谁改、改什么、谁批）在本系统闭环，审批结论与单号回写变更管理系统，避免两套流程打架。</li>
+<li>[ ] <strong>B 完全走现有变更管理系统</strong>，本系统只做跳转与状态回读。</li>
+</ul>
+<p><strong>影响</strong>：流程设计、外部接口、上线时间。 <strong>若选 B 的代价</strong>：变更系统的审批粒度是「变更单」，而计划调整往往是单内细调，会导致大量无意义审批或绕过审批；接口联调增加约 5 人日。</p>
+<h4>第 10 项 Q5 是否需要资源冲突检测</h4>
+<p><strong>问题</strong>：同一人同时被安排两个任务，系统是否要检测并告警？</p>
+<ul>
+<li>[x] <strong>A（推荐）一期不做</strong>，二期再加。一期先把时间维度算准，资源维度需要人员日历与工时数据，依赖外部系统且数据质量未知。</li>
+<li>[ ] <strong>B 一期就做</strong>。</li>
+</ul>
+<p><strong>影响</strong>：数据模型是否加资源维度、排程复杂度。 <strong>若选 B 的代价</strong>：需接入人员日历与工时，模型与排程均要改，约增加 15 人日，且上线节点风险大。</p>
+<h3>第三组：S4 前定（导入导出与数据治理）</h3>
+<h4>第 11 项 DD-7 导入「整体替换」策略开放给谁</h4>
+<p><strong>问题</strong>：导入时三种策略——跳过已存在、按编号更新、整体替换（删除未出现在文件中的任务）。第三种能否开放给业务？</p>
+<ul>
+<li>[x] <strong>A（推荐）仅管理员可用</strong>，业务只能选「跳过」或「更新」。整体替换会删除计划中未出现在 Excel 里的任务，一次误操作可能清掉整棵子树。</li>
+<li>[ ] <strong>B 业务也可用</strong>，加二次确认。</li>
+</ul>
+<p><strong>影响</strong>：权限模型、导入界面。 <strong>若选 B 的代价</strong>：需要额外的回收站与恢复能力（当前设计为软删除 + 36 个月保留，可恢复但流程复杂）；误删事故的责任界定会变模糊。</p>
+<h4>第 12 项 AQ-5 与变更系统的联动范围</h4>
+<p><strong>问题</strong>：一期只做「变更单号关联」，还是直接做状态同步（变更单状态变了，计划状态跟着变）？</p>
+<ul>
+<li>[x] <strong>A（推荐）一期只做单号关联 + 只读回显</strong>，二期做状态同步。状态双向同步需要处理时序、重复推送、回滚，是典型的集成陷阱。</li>
+<li>[ ] <strong>B 一期就做状态同步</strong>。</li>
+</ul>
+<p><strong>影响</strong>：集成层工作量、联调周期。 <strong>若选 B 的代价</strong>：约增加 8 人日，且需与变更系统团队共同排期，容易拖累上线。</p>
+<h4>第 13 项 AQ-7 汇报材料自动生成是否刚需</h4>
+<p><strong>问题</strong>：是否需要系统自动生成投产汇报 PPT / 信息图（复用既有 AI 知识库平台能力）？</p>
+<ul>
+<li>[x] <strong>A（推荐）一期不做</strong>，先确认业务真实频次。每月 1 次的手工活，不值得引入第二套运行时与它的运维成本。</li>
+<li>[ ] <strong>B 一期就做</strong>，作为亮点功能。</li>
+</ul>
+<p><strong>影响</strong>：是否引入旁路服务与 Python 运行时、运维面翻倍。 <strong>若选 B 的代价</strong>：需额外 12 人日 + 一套运行时的长期运维；故障时降级为「没有自动 PPT」，不影响主流程，但责任边界要写清。</p>
+<p><strong>另有一项 AQ-8（历史计划能否进入向量索引供智能问答）</strong>：涉及银行数据分级，需数据 Owner 书面确认且仅同步必要字段。此项不由业务单独决定，另行发起数据评审，本单不占用确认项。</p>
+<hr/>
+<h2>四、确认签字</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>角色</th><th>姓名</th><th>意见（同意推荐 / 修改项）</th><th>日期</th></tr></thead>
+<tbody>
+<tr><td>割接管理业务负责人</td><td></td><td></td><td></td></tr>
+<tr><td>变更管理负责人</td><td></td><td></td><td></td></tr>
+<tr><td>计划编制关键用户</td><td></td><td></td><td></td></tr>
+<tr><td>项目经理（IT）</td><td>陈黎</td><td></td><td></td></tr>
+</tbody></table></div>
+<h2>五、确认后的动作</h2>
+<ul>
+<li>按确认结果更新需求说明书（Q 项结论）、架构说明书（AQ 项结论）、详细设计说明书（DD 项结论），各自升版并记录修订。</li>
+<li>选非推荐项的，评估工作量后调整实施任务清单的对应任务与排期，重新基线化。</li>
+<li>本单存档至 <code>02-会议与评审/</code>，作为后续争议的判定依据。</li>
+</ul>
+<h2>修订记录</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>版本</th><th>日期</th><th>修订内容</th><th>编制</th></tr></thead>
+<tbody>
+<tr><td>V1.0</td><td>2026-12-12</td><td>首次编制。汇总 Q3/Q4/Q5/Q9/Q13、DD-2/3/4/6/7、AQ-5/AQ-7 共 13 项，附推荐方案与选择代价</td><td>陈黎</td></tr>
+</tbody></table></div>
+</div>
+</body>
+</html>
