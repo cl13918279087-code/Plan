@@ -2,3 +2,6 @@
 Thumbs.db
 ~$*
 *.tmp
+
+# Java 构建产物
+08-源代码/**/target/

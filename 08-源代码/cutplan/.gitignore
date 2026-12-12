@@ -1,0 +1,28 @@
+# 构建与本地环境
+target/
+!.mvn/wrapper/maven-wrapper.jar
+*.class
+*.log
+*.jar
+*.war
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+
+# macOS
+.DS_Store
+
+# 本地配置（含口令，绝不入库）
+application-local.yml
+application-local.yaml
+*-local.properties
+.env
+
+# 临时产物
+/tmp/
+*.hprof

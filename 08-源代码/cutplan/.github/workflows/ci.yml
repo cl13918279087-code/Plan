@@ -1,0 +1,99 @@
+name: ci
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      # 门禁 1：编译
+      - name: Gate 1 - compile
+        run: mvn -B -T 1C clean compile
+
+      # 门禁 2：单元测试
+      - name: Gate 2 - unit test
+        run: mvn -B -T 1C test
+
+      # 门禁 3：静态检查（Checkstyle）
+      - name: Gate 3 - checkstyle
+        run: mvn -B checkstyle:check
+
+      # 门禁 4：缺陷扫描（SpotBugs）
+      - name: Gate 4 - spotbugs
+        run: mvn -B com.github.spotbugs:spotbugs-maven-plugin:4.8.3.1:check
+
+      # 门禁 5：架构规则（ArchUnit 在 test 阶段执行，此处单独重跑 bootstrap 模块以保证可见）
+      - name: Gate 5 - architecture rules
+        run: mvn -B -pl cutplan-bootstrap -am test -Dtest=ArchitectureTest -DfailIfNoTests=false
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: '**/target/surefire-reports/*.xml'
+          retention-days: 7
+
+  ddl-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: cutplan_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 10s
+          --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply baseline DDL on empty database
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          for f in $(ls cutplan-infrastructure/src/main/resources/db/migration/*.sql | sort); do
+            echo "applying $f"
+            psql -h localhost -U postgres -d cutplan_ci -v ON_ERROR_STOP=1 -f "$f" > /dev/null
+          done
+          echo "表数量：$(psql -h localhost -U postgres -d cutplan_ci -tAc "select count(*) from information_schema.tables where table_schema='public'")"
+          echo "序列：$(psql -h localhost -U postgres -d cutplan_ci -tAc "select count(*) from information_schema.sequences where sequence_schema='public'")"
+
+      - name: Verify critical constraints
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          P="psql -h localhost -U postgres -d cutplan_ci -v ON_ERROR_STOP=1 -tAc"
+          fail() { echo "FAIL: $1"; exit 1; }
+          # 非 FS 依赖必须被拒绝
+          $P "insert into dependency(plan_id,predecessor_id,successor_id,dep_type,created_by) values (1,1,2,'SS',1)" >/dev/null 2>&1 \
+            && fail "ck_dep_type 未生效" || echo "OK: dep_type 仅 FS"
+          # 审计表必须只增不改
+          $P "insert into audit_log(module,action,operator_id,result,created_at) values ('t','a',1,'SUCCESS',now())" >/dev/null
+          $P "update audit_log set action='b'" >/dev/null 2>&1 \
+            && fail "审计表可被修改" || echo "OK: audit_log append-only"
+          # 基线撤回必须填理由
+          $P "insert into sch_baseline(plan_id,baseline_no,snapshot,task_count,status,published_by,revoked_by,revoked_at,revoke_reason) values (1,1,'{}',0,'REVOKED',1,1,now(),'  ')" >/dev/null 2>&1 \
+            && fail "ck_baseline_revoke 未生效" || echo "OK: 基线撤销须有理由"
