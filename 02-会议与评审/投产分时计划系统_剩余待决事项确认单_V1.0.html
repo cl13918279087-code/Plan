@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>投产分时计划系统 剩余待决事项确认单</title>
+<style>
+:root { --ink:#1a1a1a; --muted:#5b6472; --line:#d7dce5; --brand:#1F3864; --brand2:#2E5496; --zebra:#f4f7fb; }
+* { box-sizing: border-box; }
+body { margin:0; padding:0; background:#eceff4;
+  font-family: "PingFang SC","Songti SC","Microsoft YaHei",-apple-system,sans-serif;
+  color:var(--ink); line-height:1.75; font-size:15px; }
+.page { max-width: 1080px; margin: 0 auto; background:#fff; padding: 56px 64px 80px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+h1 { font-size: 27px; color: var(--brand); margin: 0 0 26px; padding-bottom: 14px;
+  border-bottom: 3px solid var(--brand); font-weight: 700; letter-spacing:.5px; }
+h2 { font-size: 21px; color: var(--brand); margin: 44px 0 16px; padding-left: 12px;
+  border-left: 5px solid var(--brand2); font-weight: 700; }
+h3 { font-size: 17px; color: var(--brand2); margin: 30px 0 12px; font-weight: 700; }
+h4 { font-size: 15px; color: #333; margin: 22px 0 10px; font-weight: 700; }
+p { margin: 10px 0; text-align: justify; }
+hr { border: none; border-top: 1px solid var(--line); margin: 34px 0; }
+ul { margin: 10px 0 10px 4px; padding-left: 22px; }
+li { margin: 6px 0; }
+blockquote { margin: 14px 0; padding: 10px 16px; background:#f6f8fb;
+  border-left: 4px solid #b8c4d9; color: var(--muted); }
+code { background:#f1f3f7; border:1px solid #e2e6ee; border-radius:4px;
+  padding: 1px 5px; font-family: "SF Mono",Menlo,Consolas,monospace; font-size: 13px; color:#b3306b; }
+a { color: var(--brand2); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.table-wrap { overflow-x: auto; margin: 14px 0 22px; }
+pre.ascii { background:#f7f9fc; border:1px solid #dde3ec; border-left:4px solid var(--brand2);
+  border-radius:4px; padding:16px 18px; overflow-x:auto; margin:16px 0 22px;
+  font-family:"SF Mono",Menlo,Consolas,"Courier New",monospace; font-size:12.2px;
+  line-height:1.55; color:#22303f; white-space:pre; }
+pre.ascii code { background:none; border:none; padding:0; color:inherit; font-size:inherit; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+thead th { background: var(--brand); color: #fff; font-weight: 600; text-align: left;
+  padding: 9px 11px; border: 1px solid var(--brand); white-space: nowrap; }
+tbody td { padding: 8px 11px; border: 1px solid var(--line); vertical-align: top; }
+tbody tr:nth-child(even) { background: var(--zebra); }
+@media print {
+  body { background:#fff; }
+  .page { max-width:none; box-shadow:none; padding: 0; }
+  h2, h3 { page-break-after: avoid; }
+  table, tr { page-break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+<h1>投产分时计划系统 剩余待决事项确认单</h1>
+<p><strong>文档编号</strong>：CONF-CUT-PLAN-002</p>
+<div class="table-wrap"><table>
+<thead><tr><th>项目</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>文档名称</td><td>剩余待决事项确认单（DD-2 / DD-6 / DD-7）</td></tr>
+<tr><td>文档版本</td><td>V1.0</td></tr>
+<tr><td>编制日期</td><td>2026-12-12</td></tr>
+<tr><td>编制人</td><td>陈黎</td></tr>
+<tr><td>送审对象</td><td>割接管理业务负责人</td></tr>
+<tr><td>依据</td><td>详细设计说明书 DES-CUT-PLAN-001 V1.2 §13.2</td></tr>
+<tr><td>回复期限</td><td>2026-12-26（S2 开工前）</td></tr>
+<tr><td>密级</td><td>内部</td></tr>
+</tbody></table></div>
+<h2>一、只剩这 3 项</h2>
+<p>前一轮 13 项已闭合 10 项（Q2/Q5 按你的反馈改，DD-3 因依赖只剩 FS 自动消解，其余按推荐）。现在真正悬着的只有 3 项，全部集中在「计划编好之后能不能改」这一类语义上。</p>
+<p>这三项不是技术选择，是<strong>管理规则</strong>——系统只能表达一种规则，选错了不影响能不能跑，但会影响事后能不能说清责任。所以必须由你定，我不替你定。</p>
+<p><strong>怎么回</strong>：每项三个选项里挑一个，回「第 1 项选 A，第 2 项选 A，第 3 项选 A」这样就行。全部同意推荐就回「3 项全部按推荐」。</p>
+<hr/>
+<h2>第 1 项 DD-2 汇总任务的工期能不能手工改</h2>
+<p><strong>场景</strong>：一个父任务下面挂了 5 个子任务，系统自动算出父任务工期 = 5 个子任务汇总（比如 180 分钟）。这时业务想把父任务写成 200 分钟，留 20 分钟余量。</p>
+<ul>
+<li>[x] <strong>A（推荐）不允许</strong>，父任务工期只读，要加余量就在子任务里加一个「缓冲」子任务。系统恒定「父 = 子之和」，任何时候打开都对得上。</li>
+<li>[ ] <strong>B 允许覆盖</strong>，人工值优先，与汇总值不一致时在单元格标黄提示。</li>
+<li>[ ] <strong>C 允许覆盖，但覆盖值只用于对外汇报，内部排程仍按汇总值算</strong>。</li>
+</ul>
+<p><strong>为什么推荐 A</strong>：一旦允许覆盖，这份计划就有两套工期口径。评审会上有人问「这个父任务的 180 是怎么来的」，答案可能是「子任务加起来的」也可能是「张工手填的」，而手填的那个已经没人记得当初为什么填 180。割接计划是要签字确认的东西，口径必须唯一。</p>
+<p><strong>若选 B 的代价</strong>：约 3 人日；导出 Excel 时该列必须加脚注「此列可能不等于子项之和」，否则每次对账都要人工解释；上级汇总到批次层面时，误差会逐层放大。 <strong>若选 C 的代价</strong>：等于两套数字并行维护，最容易出的问题是「汇报说 200、实际排 180」，一旦被追问就是数据不一致；约 6 人日。</p>
+<hr/>
+<h2>第 2 项 DD-6 已发布基线后还能不能改结构</h2>
+<p><strong>场景</strong>：计划编制完成、评审通过、发布基线（相当于拍照存档，作为「当时就是这么定的」凭证）。三天后业务说「要加一个验证任务」。</p>
+<ul>
+<li>[ ] <strong>A（推荐）不能直接改</strong>，必须先「撤销基线」再改；撤销基线本身要审批并留痕。改时间不受此限（调时间是常态，记入新变更集即可）。</li>
+<li>[ ] <strong>B 允许直接改</strong>，基线只作参考快照，随时可对比。</li>
+<li>[ ] <strong>C 允许直接改，但改动必须填写理由，且基线视图高亮所有偏离</strong>。</li>
+</ul>
+<p><strong>为什么推荐 A</strong>：基线的价值全在「不可动」三个字。允许直接改，基线就退化成一张历史截图，事后无法证明「评审通过的就是现在这个版本」。你们这套计划是要给监管和审计看的，这一条会被直接挑战。</p>
+<p><strong>若选 B 的代价</strong>：基线失去凭证价值；审计问「怎么证明发布后没被改过」，答不上来；实现上省事，但合规上是个洞。 <strong>若选 C 的代价</strong>：比 B 好，但「高亮偏离」需要业务真的去看那块高亮——实际使用中大概率没人看；约 4 人日，且责任界定仍然模糊（改了但没人管）。</p>
+<p><strong>补充说明</strong>：选 A 不会让业务难受。改结构的需求真实存在，走「撤销基线 → 改 → 重新发布」只多两次点击，但每次都有记录。改时间完全不受限，日常调整不受影响。</p>
+<hr/>
+<h2>第 3 项 DD-7 导入时「整体替换」策略开放给谁</h2>
+<p><strong>场景</strong>：导入 Excel 时三种策略——跳过已存在、按编号更新、整体替换。第三种的意思是「以这个文件为准，文件里没有的任务全部删除」。</p>
+<ul>
+<li>[x] <strong>A（推荐）仅管理员可用</strong>，业务只能选「跳过」或「更新」。</li>
+<li>[ ] <strong>B 业务也可用</strong>，但需二次确认并显示将删除的任务清单。</li>
+<li>[ ] <strong>C 不提供整体替换</strong>，任何角色都只能增量导入。</li>
+</ul>
+<p><strong>为什么推荐 A</strong>：整体替换是唯一一个「一次误操作能清掉整棵子树」的功能。业务场景里最常见的误操作是拿了一个只导出了部分系统的模板去替换全量计划——文件本身没毛病，但文件不全，结果是把另外三个系统的任务全删了。软删除能恢复（保留 36 个月），但恢复要走运维流程，且这中间别人可能已经在残缺的计划上改了半天。</p>
+<p><strong>若选 B 的代价</strong>：需要额外的回收站界面与自助恢复能力（当前设计只有软删除，恢复靠运维）；误删事故的责任界定会变模糊（是操作人的错还是系统提示不够）。 <strong>若选 C 的代价</strong>：业务确实有「整批重来」的真实需求（比如模板大改），完全不给会逼他们绕到数据库层；约 2 人日做限制，但会持续产生支持工单。</p>
+<p><strong>补充说明</strong>：A 和 C 的区别只是「管理员有没有这个口子」。留着这个口子，出事时至少有迹可循（谁在什么时候替换了什么）；完全堵死，人就会去找别的路。</p>
+<hr/>
+<h2>二、汇总</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>项</th><th>事项</th><th>推荐</th><th>你的选择</th><th>影响阶段</th></tr></thead>
+<tbody>
+<tr><td>DD-2</td><td>汇总工期可否手工覆盖</td><td>A 不允许</td><td></td><td>S1（W2–W4）</td></tr>
+<tr><td>DD-6</td><td>基线后可否改结构</td><td>A 不能，须先撤销基线</td><td></td><td>S4（W13）</td></tr>
+<tr><td>DD-7</td><td>导入整体替换开放范围</td><td>A 仅管理员</td><td></td><td>S4（W13）</td></tr>
+</tbody></table></div>
+<p>三项都按推荐，不影响现有排期，271 人日不变。 选非推荐项，按上表代价调整对应任务人日，S2/S4 各留了 1 周浮动可以吸收。</p>
+<h2>三、签字</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>角色</th><th>姓名</th><th>意见</th><th>日期</th></tr></thead>
+<tbody>
+<tr><td>割接管理业务负责人</td><td></td><td></td><td></td></tr>
+<tr><td>计划编制关键用户</td><td></td><td></td><td></td></tr>
+<tr><td>项目经理（IT）</td><td>陈黎</td><td></td><td></td></tr>
+</tbody></table></div>
+<h2>修订记录</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>版本</th><th>日期</th><th>修订内容</th><th>编制</th></tr></thead>
+<tbody>
+<tr><td>V1.0</td><td>2026-12-12</td><td>首次编制。DD-2/DD-6/DD-7 三项，每项三选项并附选择代价</td><td>陈黎</td></tr>
+</tbody></table></div>
+</div>
+</body>
+</html>
