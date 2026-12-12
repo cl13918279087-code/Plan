@@ -1,0 +1,1941 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>投产分时计划系统 详细设计说明书</title>
+<style>
+:root { --ink:#1a1a1a; --muted:#5b6472; --line:#d7dce5; --brand:#1F3864; --brand2:#2E5496; --zebra:#f4f7fb; }
+* { box-sizing: border-box; }
+body { margin:0; padding:0; background:#eceff4;
+  font-family: "PingFang SC","Songti SC","Microsoft YaHei",-apple-system,sans-serif;
+  color:var(--ink); line-height:1.75; font-size:15px; }
+.page { max-width: 1080px; margin: 0 auto; background:#fff; padding: 56px 64px 80px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+h1 { font-size: 27px; color: var(--brand); margin: 0 0 26px; padding-bottom: 14px;
+  border-bottom: 3px solid var(--brand); font-weight: 700; letter-spacing:.5px; }
+h2 { font-size: 21px; color: var(--brand); margin: 44px 0 16px; padding-left: 12px;
+  border-left: 5px solid var(--brand2); font-weight: 700; }
+h3 { font-size: 17px; color: var(--brand2); margin: 30px 0 12px; font-weight: 700; }
+h4 { font-size: 15px; color: #333; margin: 22px 0 10px; font-weight: 700; }
+p { margin: 10px 0; text-align: justify; }
+hr { border: none; border-top: 1px solid var(--line); margin: 34px 0; }
+ul { margin: 10px 0 10px 4px; padding-left: 22px; }
+li { margin: 6px 0; }
+blockquote { margin: 14px 0; padding: 10px 16px; background:#f6f8fb;
+  border-left: 4px solid #b8c4d9; color: var(--muted); }
+code { background:#f1f3f7; border:1px solid #e2e6ee; border-radius:4px;
+  padding: 1px 5px; font-family: "SF Mono",Menlo,Consolas,monospace; font-size: 13px; color:#b3306b; }
+a { color: var(--brand2); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.table-wrap { overflow-x: auto; margin: 14px 0 22px; }
+pre.ascii { background:#f7f9fc; border:1px solid #dde3ec; border-left:4px solid var(--brand2);
+  border-radius:4px; padding:16px 18px; overflow-x:auto; margin:16px 0 22px;
+  font-family:"SF Mono",Menlo,Consolas,"Courier New",monospace; font-size:12.2px;
+  line-height:1.55; color:#22303f; white-space:pre; }
+pre.ascii code { background:none; border:none; padding:0; color:inherit; font-size:inherit; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+thead th { background: var(--brand); color: #fff; font-weight: 600; text-align: left;
+  padding: 9px 11px; border: 1px solid var(--brand); white-space: nowrap; }
+tbody td { padding: 8px 11px; border: 1px solid var(--line); vertical-align: top; }
+tbody tr:nth-child(even) { background: var(--zebra); }
+@media print {
+  body { background:#fff; }
+  .page { max-width:none; box-shadow:none; padding: 0; }
+  h2, h3 { page-break-after: avoid; }
+  table, tr { page-break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+<h1>投产分时计划系统 详细设计说明书</h1>
+<p><strong>文档编号</strong>：DES-CUT-PLAN-001</p>
+<div class="table-wrap"><table>
+<thead><tr><th>项目</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>文档名称</td><td>投产分时计划系统 详细设计说明书</td></tr>
+<tr><td>文档版本</td><td>V1.0</td></tr>
+<tr><td>编制日期</td><td>2026-12-12</td></tr>
+<tr><td>编制人</td><td>陈黎</td></tr>
+<tr><td>评审状态</td><td>待评审</td></tr>
+<tr><td>上游依据</td><td>《投产分时计划系统 需求说明书》V1.2；《投产分时计划系统 总体架构设计说明书》V1.1</td></tr>
+<tr><td>适用范围</td><td>模块结构、领域模型、核心算法、数据库、接口、并发与事务、前端渲染、测试与实施</td></tr>
+<tr><td>密级</td><td>内部</td></tr>
+</tbody></table></div>
+<h2>修订记录</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>版本</th><th>日期</th><th>修订内容</th><th>编制</th><th>评审</th></tr></thead>
+<tbody>
+<tr><td>V1.0</td><td>2026-12-12</td><td>首次编制。承接架构说明书 V1.1，给出可直接编码与建库的详细设计：模块与依赖规则、领域模型与不变式、九类核心算法伪代码、PostgreSQL DDL、接口 DTO 与错误码、并发与事务实现、前端甘特渲染管线、测试与实施计划</td><td>陈黎</td><td>待定</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>一、概述</h2>
+<h3>1.1 编写目的</h3>
+<p>本文档把架构说明书中的「怎么做」细化为「写成什么样的代码、建什么样的表、走什么样的报文」。目标读者是开发、测试与 DBA，交付标准是：<strong>开发不必再做设计决策即可开工，DBA 可依第六章直接建库，测试可依第十一章直接写用例</strong>。</p>
+<p>判断标准：凡是出现「视情况」「酌情」「采用合适方式」的位置，都视为设计缺陷——要么给出确定方案，要么列为本轮待决事项并标注影响面。</p>
+<h3>1.2 设计范围</h3>
+<p><strong>在范围内</strong>：工程模块划分与依赖规则、领域模型（聚合/实体/值对象/不变式/事件/仓储）、九类核心算法、数据库 DDL 与查询、接口 DTO 与错误码、并发与事务实现、前端渲染管线、测试设计与实施计划。</p>
+<p><strong>不在范围内</strong>：UI 视觉稿（另出原型）、行内统一认证对接细节（依赖 SSO 团队接口文档）、部署脚本与网络方案（见架构说明书第七章）。</p>
+<h3>1.3 设计输入与继承约束</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>输入</th><th>版本</th><th>对详细设计的约束</th></tr></thead>
+<tbody>
+<tr><td>需求说明书</td><td>V1.2</td><td>功能编号 F-4.x.y、验收标准 AC-01~20、非功能 NFR-01~16</td></tr>
+<tr><td>总体架构说明书</td><td>V1.1</td><td>模块化单体、五层架构、ADR-01~11、约束 C1~C8</td></tr>
+<tr><td>行内开发规范</td><td>现行</td><td>包命名、日志、异常、SQL 审核规则</td></tr>
+<tr><td>等保三级要求</td><td>GB/T 22239-2019</td><td>审计不可篡改、最小权限、传输加密</td></tr>
+</tbody></table></div>
+<p>继承的硬约束，详细设计中不得弱化：</p>
+<ul>
+<li><code>duration_minutes</code> 是工期唯一存储口径，任何表不得出现「天」「小时」字段。</li>
+<li><code>task_id</code>（6 位）创建后不可修改，删除后不复用。</li>
+<li><code>wbs_code</code> 由系统唯一写入口维护，禁止业务代码直接 UPDATE。</li>
+<li>级联重算只作用于下游闭包，5000 任务规模 ≤3s。</li>
+<li>单人编辑冲突必须显式提示，不得静默覆盖。</li>
+<li>审计表只增不改，应用账号无 UPDATE/DELETE 权限。</li>
+</ul>
+<h3>1.4 追溯关系</h3>
+<pre class="ascii"><code>需求说明书 V1.2 (F-4.x / NFR / AC)
+        |  功能落到模块，指标落到约束
+        v
+总体架构说明书 V1.1 (模块 / ADR / 机制)
+        |  机制落到类与方法，约束落到 DDL 与规约
+        v
+详细设计说明书 V1.0 (本文件)
+        |  类与表落到代码与脚本
+        v
+代码 / 建库脚本 / 测试用例</code></pre>
+<p>追溯方式：第六章给出「表 → 需求条目」，第七章给出「接口 → 功能编号」，第十一章给出「测试用例 → 验收标准」，三段拼接即可从任一需求条目追到代码位置与用例。</p>
+<hr/>
+<h2>二、设计总则</h2>
+<p>本章每一条都可被 code review 或静态检查判定，不写「原则上」「尽量」。</p>
+<h3>2.1 分层与依赖规则</h3>
+<p>四层，依赖单向向下，禁止反向与跨层跳跃：</p>
+<pre class="ascii"><code>adapter (web/ws/job)      只做协议转换与参数校验，不含业务判断
+      |
+      v
+application (用例编排)     开启事务、编排领域服务、发事件、返回 DTO
+      |
+      v
+domain (领域模型)          纯 Java，零框架依赖，可脱离 Spring 单测
+      ^
+      |  实现 domain 定义的接口
+infrastructure (持久化/外部)  仓储实现、POI、MinIO、Redis、MQ</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>编号</th><th>规则</th><th>检查方式</th></tr></thead>
+<tbody>
+<tr><td>L1</td><td><code>domain</code> 不得依赖 Spring / MyBatis / Jackson</td><td>ArchUnit</td></tr>
+<tr><td>L2</td><td><code>domain</code> 不得依赖 <code>infrastructure</code>、<code>adapter</code></td><td>ArchUnit 分层规则</td></tr>
+<tr><td>L3</td><td><code>application</code> 只依赖 domain 定义的仓储接口，不 import <code>..infrastructure..</code></td><td>ArchUnit</td></tr>
+<tr><td>L4</td><td><code>adapter</code> 不得直接调用仓储，必须经 application 用例</td><td>ArchUnit</td></tr>
+<tr><td>L5</td><td>跨模块只允许调用对方 <code>api</code> 包接口，禁止读对方表</td><td>表前缀归属 + SQL 审核</td></tr>
+<tr><td>L6</td><td><code>@Transactional</code> 只能出现在 <code>application</code> 层</td><td>ArchUnit 注解位置检查</td></tr>
+</tbody></table></div>
+<h3>2.2 包命名与模块边界</h3>
+<p>基础包 <code>com.bank.cutplan</code>，模块内统一四段：<code>com.bank.cutplan.&lt;module&gt;.&lt;layer&gt;.&lt;feature&gt;</code>。</p>
+<pre class="ascii"><code>com.bank.cutplan.task.domain.model.Task
+com.bank.cutplan.task.domain.service.WbsOrchestrator
+com.bank.cutplan.task.application.TaskCommandService
+com.bank.cutplan.task.infrastructure.persistence.TaskRepositoryImpl
+com.bank.cutplan.task.adapter.web.TaskController</code></pre>
+<p>表前缀按模块归属，一个模块只写自己的表：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>模块</th><th>表前缀</th><th>归属表</th></tr></thead>
+<tbody>
+<tr><td>plan</td><td><code>plan_</code></td><td>plan, plan_member, plan_calendar</td></tr>
+<tr><td>task</td><td><code>task</code>、<code>wbs_</code>、<code>task_id_</code></td><td>task, dependency, task_attachment, task_id_void, wbs_change_log</td></tr>
+<tr><td>schedule</td><td><code>sch_</code></td><td>sch_change_set, sch_change_item, sch_baseline</td></tr>
+<tr><td>meta</td><td><code>meta_</code></td><td>custom_field, custom_field_scope, task_custom_value</td></tr>
+<tr><td>io</td><td><code>io_</code></td><td>export_template, mapping_config, import_job</td></tr>
+<tr><td>audit</td><td><code>audit_</code></td><td>audit_log（分区）</td></tr>
+</tbody></table></div>
+<h3>2.3 命名规范</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>对象</th><th>规范</th><th>示例</th></tr></thead>
+<tbody>
+<tr><td>类</td><td>大驼峰名词</td><td><code>WbsOrchestrator</code></td></tr>
+<tr><td>接口</td><td>大驼峰能力名</td><td><code>TaskRepository</code></td></tr>
+<tr><td>方法</td><td>小驼峰动词开头</td><td><code>recalculate(Set&lt;TaskId&gt;)</code></td></tr>
+<tr><td>布尔</td><td><code>is</code>/<code>has</code>/<code>can</code> 前缀</td><td><code>isSummary()</code></td></tr>
+<tr><td>常量</td><td>全大写下划线</td><td><code>MAX_WBS_DEPTH</code></td></tr>
+<tr><td>表 / 字段</td><td>小写下划线，表名单数</td><td><code>task</code>、<code>duration_minutes</code></td></tr>
+<tr><td>枚举</td><td>大写下划线</td><td><code>DependencyType.FS</code></td></tr>
+<tr><td>领域事件</td><td>过去式 + Event</td><td><code>TaskTimeChangedEvent</code></td></tr>
+<tr><td>DTO</td><td>后缀区分</td><td><code>TaskCreateCmd</code> / <code>TaskVO</code> / <code>TaskQuery</code></td></tr>
+<tr><td>错误码</td><td><code>E</code> + 5 位</td><td><code>E30201</code></td></tr>
+</tbody></table></div>
+<p>禁用缩写（<code>id</code>/<code>dto</code>/<code>vo</code>/<code>url</code>/<code>ip</code> 除外）；工具类一律 <code>XxxSupport</code>，只放静态纯函数。</p>
+<h3>2.4 事务边界规约</h3>
+<ul>
+<li>事务只在 application 层开启，一个用例一个事务。</li>
+<li>domain 层不开事务、不访问数据库，入参出参均为内存对象。</li>
+<li>仓储方法不开事务，随调用方传播（<code>REQUIRED</code>）。</li>
+<li>跨聚合一致性用领域事件同事务同步处理；跨进程一致性用本地消息表（见 8.5）。</li>
+<li>事务内禁止 HTTP 调用、文件 IO、大批量计算。</li>
+<li>只读查询不加事务注解；需要一致快照的多表读用 <code>readOnly=true</code>。</li>
+</ul>
+<p>事务与重算的边界，这是「预览不落库」的实现基础：</p>
+<pre class="ascii"><code>[事务外] 校验 → 内存重算 → 生成 ChangeSet（不落库）
+[事务内] 校验 version → 写 task → 写 change_set → 写审计 → 提交
+[提交后] WS 广播 → 异步副作用（通知、导出缓存失效）</code></pre>
+<h3>2.5 异常规约</h3>
+<pre class="ascii"><code>public class BusinessException extends RuntimeException {
+    private final ErrorCode code;   // 枚举：code / message / httpStatus
+    private final Object[] args;    // 消息占位符参数
+}</code></pre>
+<ul>
+<li>domain 抛 <code>BusinessException</code>（运行时），由 adapter 统一转响应体。</li>
+<li>参数校验失败抛 <code>ValidationException</code>（HTTP 400）。</li>
+<li>并发冲突抛 <code>ConflictException</code>（409，携带服务端当前值）。</li>
+<li>禁止空 catch；禁止 <code>printStackTrace()</code>；外部依赖异常包装为 <code>ExternalServiceException</code> 并保留 cause。</li>
+<li>错误信息面向业务人员可读，堆栈只进日志。</li>
+</ul>
+<h3>2.6 日志规约</h3>
+<p>字段固定：<code>ts</code>、<code>level</code>、<code>logger</code>、<code>traceId</code>、<code>planId</code>、<code>operatorId</code>、<code>msg</code>、<code>costMs</code>。</p>
+<ul>
+<li><code>traceId</code> 由网关生成，经 MDC 贯穿；异步线程与 MQ 消费须手动传递（<code>TaskDecorator</code>）。</li>
+<li>排程必须打四段耗时：<code>closureMs</code>、<code>topoMs</code>、<code>forwardMs</code>、<code>serializeMs</code>。这是排查「这次为什么 5 秒」的唯一手段。</li>
+<li>禁止输出完整计划内容、人员手机号、令牌，只输出 ID 与数量。</li>
+<li>循环内禁止 INFO；批量操作只打开始、结束、汇总三条。</li>
+</ul>
+<h3>2.7 时间与时区规约</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>场景</th><th>类型</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>数据库存储</td><td><code>timestamptz</code></td><td>统一 UTC</td></tr>
+<tr><td>Java 内存</td><td><code>Instant</code></td><td>禁用 <code>Date</code>、<code>Calendar</code></td></tr>
+<tr><td>纯日期</td><td><code>LocalDate</code></td><td>不带时区</td></tr>
+<tr><td>前端传输</td><td>ISO-8601 带偏移</td><td><code>2026-12-12T22:00:00+08:00</code></td></tr>
+<tr><td>展示</td><td><code>Asia/Shanghai</code></td><td>前端按用户时区渲染，后端不格式化</td></tr>
+</tbody></table></div>
+<p>日历顺延计算一律用 <code>ZonedDateTime</code> 在计划时区下进行。用 <code>Instant</code> 直接加时间片，跨零点与夏令时会算错。</p>
+<h3>2.8 数值与空值规约</h3>
+<ul>
+<li>工期、滞后量一律 <code>int</code> 分钟；<code>long</code> 仅用于累计值。</li>
+<li>展示换算用 <code>BigDecimal</code>，<code>scale=2</code>，<code>HALF_UP</code>，只在最外层格式化用。</li>
+<li>禁止 <code>double</code>/<code>float</code> 参与时间与工期计算。</li>
+<li>可选值返回 <code>Optional</code>；集合返回空集不返回 <code>null</code>。</li>
+<li>「0 表示未知」类约定不得进入本系统，未知即 <code>null</code>。</li>
+</ul>
+<h3>2.9 编码规约清单（评审逐条打勾）</h3>
+<ul>
+<li>公开方法必须有 Javadoc：前置条件、副作用、抛出的错误码。</li>
+<li>单方法不超过 60 行，超过必须拆分并命名。</li>
+<li>圈复杂度不超过 10；排程核心算法例外，但必须配完整单测。</li>
+<li>禁止魔法数字：<code>1440</code>、<code>480</code>、<code>60</code> 必须来自 <code>Calendar</code> 或常量类。</li>
+<li>SQL 禁止 <code>SELECT *</code>；禁止循环内查库，用批量查询。</li>
+<li>对外接口入参必须校验（<code>@Valid</code> + 领域二次校验）。</li>
+<li>新增表必须同时提交 Flyway 脚本与索引说明。</li>
+</ul>
+<hr/>
+<h2>三、工程结构</h2>
+<h3>3.1 模块清单</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>模块</th><th>职责</th><th>依赖</th><th>可独立部署</th></tr></thead>
+<tbody>
+<tr><td><code>cutplan-domain</code></td><td>领域模型、领域服务、算法、仓储接口、领域事件</td><td>仅 JDK</td><td>否（jar）</td></tr>
+<tr><td><code>cutplan-application</code></td><td>用例编排、事务边界、DTO 转换、权限校验</td><td>domain</td><td>否（jar）</td></tr>
+<tr><td><code>cutplan-infrastructure</code></td><td>仓储实现、POI、MinIO、Redis、MQ、外部适配</td><td>domain（实现其接口）</td><td>否（jar）</td></tr>
+<tr><td><code>cutplan-adapter-web</code></td><td>REST 控制器、校验、异常转换、WS 端点</td><td>application</td><td>否（jar）</td></tr>
+<tr><td><code>cutplan-adapter-job</code></td><td>定时任务、补偿、异步导出 worker</td><td>application</td><td>是（独立进程）</td></tr>
+<tr><td><code>cutplan-bootstrap</code></td><td>启动、配置装配、Flyway</td><td>全部</td><td>是（主服务）</td></tr>
+<tr><td><code>cutplan-web</code></td><td>前端工程（Vue 3 + Vite）</td><td>独立构建</td><td>是（静态资源）</td></tr>
+</tbody></table></div>
+<h3>3.2 目录树</h3>
+<pre class="ascii"><code>cutplan/
+├── pom.xml                          聚合 POM，统一版本管理
+├── cutplan-domain/src/main/java/com/bank/cutplan/
+│   ├── plan/domain/                 Plan, PlanMember, PlanCalendar
+│   ├── task/domain/
+│   │   ├── model/                   Task, Dependency, TaskId, WbsCode, Duration, TimeRange
+│   │   ├── service/                 WbsOrchestrator, HierarchyValidator,
+│   │   │                            TaskIdGenerator, DurationConverter, DurationAggregator
+│   │   ├── repository/              TaskRepository, DependencyRepository, TaskIdSequenceRepository
+│   │   └── event/                   TaskTimeChangedEvent, TaskMovedEvent, ...
+│   ├── schedule/domain/
+│   │   ├── model/                   ChangeSet, ChangeItem, DependencyGraph, ScheduleResult
+│   │   ├── service/                 Scheduler, CycleDetector, ConstraintResolver
+│   │   └── repository/              ChangeSetRepository, BaselineRepository
+│   ├── meta/domain/                 CustomField, FormulaEngine, FormulaAst, FieldScope
+│   ├── io/domain/                   ExportTemplate, MappingConfig, CellBinder, HeaderMatcher
+│   └── shared/                      ErrorCode, BusinessException, PageResult, ClockSupport
+├── cutplan-application/src/main/java/com/bank/cutplan/
+│   ├── task/                        TaskCommandService, TaskQueryService, TaskDeletionService
+│   ├── structure/                   MoveService, HierarchyService
+│   ├── schedule/                    RescheduleService, UndoService, BaselineService
+│   ├── meta/                        CustomFieldService
+│   └── io/                          ImportService, ExportService
+├── cutplan-infrastructure/src/main/java/com/bank/cutplan/
+│   ├── persistence/                 MyBatis Mapper + RepositoryImpl + converter
+│   ├── excel/                       PoiTemplateRenderer, SxssfExporter, FormulaPreserver
+│   ├── cache/                       DependencyGraphCache, CaffeineConfig
+│   ├── lock/                        RedissonLockSupport, EditLockService
+│   └── mq/                          LocalMessageTable, DomainEventPublisher
+├── cutplan-adapter-web/             Controller, GlobalExceptionHandler, WsHandler, Interceptor
+├── cutplan-adapter-job/             ExportJob, PatrolJob, CompensateJob, IndexRebuildJob
+├── cutplan-bootstrap/               CutplanApplication, application.yml, db/migration
+└── cutplan-web/src/                 前端工程</code></pre>
+<h3>3.3 依赖规则的可执行校验</h3>
+<p>放在 <code>cutplan-bootstrap</code> 测试目录，构建失败即阻断合并：</p>
+<pre class="ascii"><code>@AnalyzeClasses(packages = "com.bank.cutplan")
+class ArchitectureTest {
+
+    @ArchTest
+    static final ArchRule domainIsFrameworkFree =
+        noClasses().that().resideInAPackage("..domain..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                "org.springframework..", "com.fasterxml..", "org.apache.ibatis..");
+
+    @ArchTest
+    static final ArchRule layersAreRespected =
+        layeredArchitecture().consideringAllDependencies()
+            .layer("Adapter").definedBy("..adapter..")
+            .layer("Application").definedBy("..application..")
+            .layer("Domain").definedBy("..domain..")
+            .layer("Infrastructure").definedBy("..infrastructure..")
+            .whereLayer("Adapter").mayNotBeAccessedByAnyLayer()
+            .whereLayer("Application").mayOnlyBeAccessedByLayers("Adapter")
+            .whereLayer("Infrastructure").mayNotBeAccessedByAnyLayer();
+}</code></pre>
+<h3>3.4 构建与版本</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>项</th><th>约定</th></tr></thead>
+<tbody>
+<tr><td>JDK</td><td>17（<code>maven.compiler.release=17</code>）</td></tr>
+<tr><td>Spring Boot</td><td>3.2.x，BOM 统一版本</td></tr>
+<tr><td>构建</td><td>Maven 3.9+，<code>-T 1C</code> 并行</td></tr>
+<tr><td>数据库迁移</td><td>Flyway，脚本位于 <code>cutplan-bootstrap/src/main/resources/db/migration</code>，命名 <code>V{yyyyMMdd}{NN}__{desc}.sql</code></td></tr>
+<tr><td>质量门禁</td><td>Checkstyle + SpotBugs + ArchUnit，三项全过才可合并</td></tr>
+<tr><td>镜像</td><td>分层构建，非 root 用户运行</td></tr>
+<tr><td>前端</td><td>Node 20 LTS + Vite 5，产物由 Nginx 托管，不打进后端 jar</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>四、领域模型详细设计</h2>
+<h3>4.1 聚合划分</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>聚合根</th><th>聚合内对象</th><th>边界理由</th></tr></thead>
+<tbody>
+<tr><td><code>Plan</code></td><td><code>PlanMember</code>、<code>PlanCalendar</code></td><td>成员与日历随计划整体一致</td></tr>
+<tr><td><code>Task</code></td><td><code>TaskId</code>、<code>WbsCode</code>、<code>Duration</code>、<code>TimeRange</code>、<code>Constraint</code></td><td>任务各属性必须同时有效，单事务内改</td></tr>
+<tr><td><code>Dependency</code></td><td><code>DependencyType</code>、<code>Lag</code></td><td>跨两个 Task，不能归属任一 Task</td></tr>
+<tr><td><code>ChangeSet</code></td><td><code>ChangeItem</code></td><td>一次变更的整体可撤销单元</td></tr>
+<tr><td><code>CustomField</code></td><td><code>FieldScope</code>、<code>ValidationRule</code></td><td>元数据独立演进</td></tr>
+</tbody></table></div>
+<p>关键取舍：<strong>依赖为什么不作为 Task 的子实体</strong>。若依赖属于 Task，加一条 A→B 的边需同时加载并锁住两个聚合，锁范围翻倍且易死锁；独立聚合后只需校验两端业务键，并用唯一约束防重。</p>
+<p>代价：依赖与任务之间没有数据库外键级联，删除任务必须由应用层显式清理（不变式 I-9）。</p>
+<h3>4.2 值对象</h3>
+<pre class="ascii"><code>/** 6 位纯数字任务编号，创建后不可变 */
+public final class TaskId implements Comparable&lt;TaskId&gt; {
+    private static final Pattern FORMAT = Pattern.compile("^\\d{6}$");
+    private final String value;
+
+    public static TaskId of(String raw)        { /* 格式不符抛 E30101 */ }
+    public static TaskId ofSequence(long seq)  { /* %06d，&gt;999999 抛 E30102 */ }
+    public String value() { return value; }
+}
+
+/** WBS 位置编号，如 "1.2.3"，随结构重排可变 */
+public final class WbsCode implements Comparable&lt;WbsCode&gt; {
+    private final String value;   // 段间点分，段内为同级序号
+    private final int level;
+    public WbsCode child(int index) { ... }
+    public boolean isAncestorOf(WbsCode other) { ... }
+    public String prefix() { return value + "."; }   // 子树查询用
+}
+
+/** 工期：分钟为唯一口径 */
+public final class Duration {
+    private final int minutes;              // &gt;= 0，里程碑为 0
+    public Duration plus(Duration o) { ... }
+    public Duration minus(Duration o) { ... }
+    public boolean isZero() { ... }
+}
+
+/** 半开区间 [start, finish) */
+public final class TimeRange {
+    private final Instant start;
+    private final Instant finish;
+    public boolean overlaps(TimeRange o) { ... }
+    public Duration duration() { ... }
+}
+
+public enum DependencyType { FS, SS, FF, SF }
+public enum DurationUnit   { MINUTE, HOUR, DAY, WEEK }
+public enum ConstraintType { ASAP, SNET, MSO, MFO, FNLT }
+public enum TaskStatus     { NOT_STARTED, IN_PROGRESS, DONE, BLOCKED, CANCELLED }
+public enum ChangeCause    { MANUAL, CASCADE, CONSTRAINT, IMPORT, UNDO }</code></pre>
+<p>值对象一律不可变、构造即校验、失败抛带错误码的业务异常。禁止用 <code>String</code>/<code>int</code> 直接传这些概念——这是防止「6 位编号被当数字处理」的第一道防线。</p>
+<h3>4.3 Task 实体关键签名</h3>
+<pre class="ascii"><code>public class Task {
+    private Long id;                 // 物理主键
+    private TaskId taskId;           // 业务主键，不可变
+    private Long planId;
+    private Long parentId;           // null 表示顶级
+    private WbsCode wbsCode;
+    private int sortNo;
+    private boolean summary;         // 有子任务即 true
+    private String name;
+    private Long stageId;
+    private Long systemId;
+    private TimeRange planTime;
+    private Duration duration;
+    private DurationUnit durationUnit;   // 展示偏好，可空
+    private Long calendarId;
+    private boolean milestone;
+    private boolean timeLocked;
+    private ConstraintType constraintType;
+    private Instant constraintDate;
+    private TaskStatus status;
+    private int progress;
+    private Long ownerId;
+    private List&lt;Long&gt; executorIds;
+    private int version;             // 乐观锁
+    private Instant deletedAt;
+
+    public void moveTo(Long newParentId, int newSortNo) { ... }
+    public void changeTime(TimeRange range, ChangeCause cause) { ... }
+    public void changeDuration(Duration d, DurationUnit unit) { ... }
+    public void lockTime(boolean locked) { ... }
+    public void markSummary(boolean summary) { ... }
+    public boolean isLeaf() { return !summary; }
+    public void ensureEditable() { ... }   // 汇总任务/已归档计划抛错
+}</code></pre>
+<ul>
+<li><strong>无 setter</strong>。所有变更走语义化方法，方法内校验不变式并记录领域事件。</li>
+<li><code>changeTime</code> 携带 <code>ChangeCause</code>，审计与变更集据此区分「人改的」与「系统推的」。</li>
+<li><code>ensureEditable()</code> 统一拦截「汇总任务工期直改」「已发布基线计划编辑」。</li>
+</ul>
+<h3>4.4 聚合不变式</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>编号</th><th>不变式</th><th>校验位置</th><th>违反错误码</th></tr></thead>
+<tbody>
+<tr><td>I-1</td><td><code>task_id</code> 6 位数字且唯一（范围取决于 <code>numbering.scope</code>）</td><td>生成器 + 唯一索引</td><td>E30101/E30103</td></tr>
+<tr><td>I-2</td><td><code>task_id</code> 创建后不可变</td><td>无 setter + 仓储拒绝该字段更新</td><td>E30104</td></tr>
+<tr><td>I-3</td><td>子任务与父任务同属一个计划</td><td><code>moveTo</code></td><td>E30201</td></tr>
+<tr><td>I-4</td><td>层级深度 ≤ 8</td><td><code>HierarchyValidator</code></td><td>E30202</td></tr>
+<tr><td>I-5</td><td>父节点不得为自身或自身子孙</td><td><code>HierarchyValidator</code></td><td>E30203</td></tr>
+<tr><td>I-6</td><td>汇总任务工期由子任务聚合，不可直接赋值</td><td><code>ensureEditable</code></td><td>E30204</td></tr>
+<tr><td>I-7</td><td>里程碑工期恒为 0</td><td><code>changeDuration</code></td><td>E30205</td></tr>
+<tr><td>I-8</td><td>有子任务 ⇒ <code>summary=true</code></td><td>结构变更后重算</td><td>自动修正</td></tr>
+<tr><td>I-9</td><td>删除任务须先删其全部依赖并递归删子树</td><td><code>TaskDeletionService</code></td><td>E30206</td></tr>
+<tr><td>I-10</td><td><code>wbs_code</code> 必须与 <code>parent_id</code>+<code>sort_no</code> 推导一致</td><td>重排后校验 + 日巡检</td><td>E30207（告警）</td></tr>
+<tr><td>I-11</td><td><code>time_locked</code> 任务重算不得改时间</td><td><code>Scheduler</code> 跳过</td><td>记冲突不抛错</td></tr>
+<tr><td>I-12</td><td><code>DONE</code> 任务改时间需二次确认</td><td>应用层</td><td>E30208</td></tr>
+</tbody></table></div>
+<h3>4.5 领域事件清单</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>事件</th><th>触发点</th><th>负载</th><th>订阅者</th><th>触发重算</th></tr></thead>
+<tbody>
+<tr><td><code>PlanCreatedEvent</code></td><td>计划创建</td><td>planId, operator</td><td>通知服务</td><td>否</td></tr>
+<tr><td><code>TaskCreatedEvent</code></td><td>任务新建</td><td>taskId, parentId</td><td>WbsOrchestrator</td><td>否</td></tr>
+<tr><td><code>TaskDeletedEvent</code></td><td>任务删除</td><td>taskId, subtreeIds</td><td>WbsOrchestrator, DependencyCleaner</td><td>否</td></tr>
+<tr><td><code>TaskMovedEvent</code></td><td>升降级/拖拽</td><td>taskId, oldParent, newParent, newSort</td><td>WbsOrchestrator</td><td><strong>否</strong></td></tr>
+<tr><td><code>TaskRenumberedEvent</code></td><td>重排完成</td><td>planId, changedTaskIds</td><td>WS 广播</td><td>否</td></tr>
+<tr><td><code>TaskTimeChangedEvent</code></td><td>时间被人工改</td><td>taskId, before, after, cause</td><td>Scheduler</td><td><strong>是</strong></td></tr>
+<tr><td><code>TaskDurationChangedEvent</code></td><td>工期被人工改</td><td>taskId, before, after</td><td>Scheduler</td><td><strong>是</strong></td></tr>
+<tr><td><code>DependencyChangedEvent</code></td><td>依赖增删改</td><td>planId, depId</td><td>Scheduler, GraphCache</td><td><strong>是</strong></td></tr>
+<tr><td><code>CalendarChangedEvent</code></td><td>日历变更</td><td>planId, calendarId</td><td>Scheduler（全计划）</td><td><strong>是</strong></td></tr>
+<tr><td><code>ChangeSetAppliedEvent</code></td><td>变更集落库</td><td>changeSetId, planId</td><td>WS、审计</td><td>否</td></tr>
+<tr><td><code>BaselinePublishedEvent</code></td><td>基线发布</td><td>baselineId, planId</td><td>通知、报表</td><td>否</td></tr>
+</tbody></table></div>
+<p>这张表是控制器语义的单一来源。<code>TaskMovedEvent</code> 与 <code>TaskTimeChangedEvent</code> 的分工必须写进代码注释：<strong>拖位置只改 WBS，改时间才触发重算</strong>。同类系统最常见缺陷就是把两者混进一个「任务已更新」事件，导致拖一次树结构全计划重排。</p>
+<h3>4.6 领域服务</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>服务</th><th>职责</th><th>依赖</th></tr></thead>
+<tbody>
+<tr><td><code>WbsOrchestrator</code></td><td>WBS 编号重排、层级维护，<code>wbs_code</code> 唯一写入口</td><td>TaskRepository</td></tr>
+<tr><td><code>HierarchyValidator</code></td><td>七类层级校验</td><td>TaskRepository（只读）</td></tr>
+<tr><td><code>TaskIdGenerator</code></td><td>取号、格式化、作废校验</td><td>TaskIdSequenceRepository, TaskIdVoidRepository</td></tr>
+<tr><td><code>DurationConverter</code></td><td>分钟 ↔ 展示单位换算</td><td>PlanCalendar</td></tr>
+<tr><td><code>DurationAggregator</code></td><td>汇总任务工期自下而上聚合</td><td>TaskRepository</td></tr>
+<tr><td><code>Scheduler</code></td><td>建图、闭包、拓扑、正推、变更集生成</td><td>DependencyRepository, PlanCalendar</td></tr>
+<tr><td><code>CycleDetector</code></td><td>加依赖前的可达性检测</td><td>DependencyGraph</td></tr>
+<tr><td><code>FormulaEngine</code></td><td>公式解析与求值</td><td>CustomFieldRepository</td></tr>
+</tbody></table></div>
+<h3>4.7 仓储接口</h3>
+<pre class="ascii"><code>public interface TaskRepository {
+    Optional&lt;Task&gt; findById(Long id);
+    Optional&lt;Task&gt; findByTaskId(Long planId, TaskId taskId);
+    List&lt;Task&gt; findByParent(Long planId, Long parentId);      // 按 sort_no 排序
+    List&lt;Task&gt; findSubtree(Long planId, String wbsPrefix);     // wbs_code LIKE 'prefix%'
+    List&lt;Task&gt; findByIds(Collection&lt;Long&gt; ids);
+    void save(Task task);                                      // 乐观锁校验 version
+    void saveAll(List&lt;Task&gt; tasks);                            // 分片 500
+    void updateWbsBatch(List&lt;WbsUpdate&gt; updates);               // 专用批量，绕过 version
+    long countByPlan(Long planId);
+}
+
+public interface DependencyRepository {
+    List&lt;Dependency&gt; findByPlan(Long planId);                   // 建图全量
+    List&lt;Dependency&gt; findBySuccessor(Long planId, Long taskPk);
+    List&lt;Dependency&gt; findByPredecessor(Long planId, Long taskPk);
+    void save(Dependency dep);
+    void deleteById(Long id);
+    void deleteByTaskIds(Collection&lt;Long&gt; taskPks);
+}</code></pre>
+<p><code>updateWbsBatch</code> 是刻意留的例外：WBS 重排会改动几十到上千行的 <code>wbs_code</code>/<code>sort_no</code>，若逐行走乐观锁，任何并发编辑都会导致整批失败。该方法的语义是「重排是结构维护动作，与字段编辑不冲突」，因此只更新这两个字段，不递增 <code>version</code>，也不触发 <code>TaskTimeChangedEvent</code>。</p>
+<hr/>
+<h2>五、核心算法详细设计</h2>
+<p>本章九个算法是整个系统的正确性所在。每个算法给出：输入输出、伪代码、关键分支、复杂度、必须覆盖的单测点。实现时不允许偏离伪代码结构；需要优化可以，但必须先补测例再改结构。</p>
+<h3>5.1 任务编号生成（TaskIdGenerator）</h3>
+<h4>5.1.1 输入输出</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>项</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>输入</td><td><code>planId</code>、<code>operatorId</code>、<code>boolean manualAssign</code>、<code>String manualTaskId</code>（可空）、<code>batchNo</code>（当 <code>numbering.scope=PER_BATCH</code> 时需要）</td></tr>
+<tr><td>输出</td><td><code>TaskId</code>（6 位字符串）</td></tr>
+<tr><td>副作用</td><td>序列前进；手工指定时写 <code>task_id_void</code> 记录空洞</td></tr>
+<tr><td>复杂度</td><td>O(1)</td></tr>
+</tbody></table></div>
+<h4>5.1.2 伪代码</h4>
+<pre class="ascii"><code>function nextTaskId(planId, operatorId, manualAssign, manualTaskId, batchNo):
+    if manualAssign:
+        if !matches("^\\d{6}$", manualTaskId):
+            throw E30101  "编号必须为 6 位纯数字"
+        if existsInTask(scopeKey(batchNo), manualTaskId):
+            throw E30103  "编号 {0} 已被占用"
+        if existsInVoid(scopeKey(batchNo), manualTaskId):
+            throw E30105  "编号 {0} 已作废，不可复用"
+        # 记录空洞：把当前序列值到手工值之间跳过的号段全部作废
+        gapTo = toLong(manualTaskId)
+        while currentSeq(scopeKey) &lt; gapTo:
+            voidRepo.insert(scopeKey, currentSeq(scopeKey)++, operatorId, "MANUAL_SKIP")
+        return TaskId.of(manualTaskId)
+
+    seq = sequenceRepo.nextValue(scopeKey(batchNo))     # DB 序列，非缓存
+    if seq &gt; 999999:
+        throw E30102 "编号池耗尽（上限 999999）"
+    return TaskId.ofSequence(seq)</code></pre>
+<h4>5.1.3 关键设计点</h4>
+<ul>
+<li><strong>取号必须走数据库序列，不得用 Redis INCR</strong>。原因：Redis 主从切换会回退序列，导致重号；DB 序列即使回滚事务也不回退，只会产生空洞——而空洞是可接受的，重号不可接受。</li>
+<li><strong>事务回滚不回退序列</strong>。这是刻意选择：宁可跳号，不可并发重号。业务方需知晓此行为（已写入文档说明）。</li>
+<li><strong><code>numbering.scope</code> 两种模式</strong>：<code>GLOBAL</code> 用一个全局序列；<code>PER_BATCH</code> 按批次建独立序列（<code>task_id_seq_b{batchNo}</code>），对应待确认项 AQ-1。切换模式属于高危操作，需停机 + 存量校验 + 管理端二次确认。</li>
+<li><strong>作废表的作用</strong>：手工指定编号会跳过若干号，若不记录，后续用户手工填到这些号时会「凭空复用」，破坏审计链。作废表即「这些号曾经属于别人」的证据。</li>
+<li><strong>耗尽告警</strong>：序列用到 90%（900000）时每日巡检任务发告警，预留业务处置时间。</li>
+</ul>
+<h4>5.1.4 必测用例</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>用例</th><th>期望</th></tr></thead>
+<tbody>
+<tr><td>连续取 3 次</td><td>得到 000001、000002、000003</td></tr>
+<tr><td>取号后事务回滚</td><td>该号不再分配，下次为 000002</td></tr>
+<tr><td>手工填 000010（当前 5）</td><td>成功，6..9 进作废表</td></tr>
+<tr><td>手工填已存在编号</td><td>E30103</td></tr>
+<tr><td>手工填作废表内编号</td><td>E30105</td></tr>
+<tr><td>手工填 <code>A00001</code> / <code>1234567</code> / <code> 123456</code></td><td>E30101</td></tr>
+<tr><td>并发 50 线程各取 1 号</td><td>50 个号互不相同，无异常</td></tr>
+<tr><td>序列置 999999 后取号</td><td>E30102</td></tr>
+</tbody></table></div>
+<h3>5.2 WBS 编排（WbsOrchestrator）</h3>
+<h4>5.2.1 职责边界</h4>
+<p><code>WbsOrchestrator</code> 是 <code>wbs_code</code> 与 <code>sort_no</code> 的<strong>唯一写入口</strong>。任何业务代码不得直接 UPDATE 这两个字段。它只做结构维护，不碰时间字段，不发时间事件。</p>
+<p>数据模型采用<strong>邻接表 + 物化路径</strong>：<code>parent_id</code> 表达父子关系（写入简单、移动代价低），<code>wbs_code</code> 表达路径与排序（读取快、子树查询用一个 LIKE）。两者必须始终一致，一致性由 I-10 巡检兜底。</p>
+<h4>5.2.2 重排算法</h4>
+<pre class="ascii"><code>function reindex(planId, changedParentIds: Set&lt;Long&gt;):
+    # 1) 收集受影响父节点：变更节点的旧父、新父、以及它们的所有祖先
+    affected = expandToRoots(planId, changedParentIds)
+
+    # 2) 自顶向下逐层重写
+    for parent in sortByLevelAsc(affected):
+        children = taskRepo.findByParent(planId, parent.id)      # 已按 sort_no 升序
+        i = 1
+        for child in children:
+            newSort = i++
+            if child.sortNo != newSort or child.wbsCode != parent.wbsCode.child(newSort):
+                updates.add(WbsUpdate(child.id, parent.wbsCode.child(newSort), newSort))
+        # 父节点的 summary 标记随子节点数量同步
+        taskRepo.markSummary(parent.id, children.size() &gt; 0)
+
+    # 3) 层级变化时，被移动节点的整棵子树 wbs_code 前缀必须重写
+    for moved in movedSubtrees:
+        rewriteSubtreePrefix(moved.oldPrefix, moved.newPrefix)
+
+    # 4) 单事务批量落库，不递增 version
+    taskRepo.updateWbsBatch(updates)
+    publish TaskRenumberedEvent(planId, updates.taskIds)</code></pre>
+<p><code>rewriteSubtreePrefix</code> 用一条 SQL 完成，不做 N 次查询：</p>
+<pre class="ascii"><code>UPDATE task
+SET wbs_code = :newPrefix || substring(wbs_code FROM length(:oldPrefix) + 1)
+WHERE plan_id = :planId
+  AND wbs_code LIKE :oldPrefix || '%'
+  AND id &lt;&gt; :movedTaskPk;</code></pre>
+<h4>5.2.3 七类层级校验（HierarchyValidator）</h4>
+<p>移动/升降级前必须全部通过，任一失败即拒绝（不留半成品）：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>编号</th><th>校验</th><th>判定</th><th>错误码</th></tr></thead>
+<tbody>
+<tr><td>V1</td><td>同计划</td><td><code>target.planId == moving.planId</code></td><td>E30201</td></tr>
+<tr><td>V2</td><td>深度上限</td><td><code>targetLevel + movingSubtreeHeight &lt;= 8</code></td><td>E30202</td></tr>
+<tr><td>V3</td><td>不成环</td><td><code>target</code> 不在 <code>moving</code> 的子树内</td><td>E30203</td></tr>
+<tr><td>V4</td><td>汇总任务限制</td><td>里程碑不得有子任务</td><td>E30209</td></tr>
+<tr><td>V5</td><td>锁定限制</td><td><code>moving.timeLocked</code> 且有子任务时，禁止跨父移动（避免时间语义丢失）</td><td>E30210</td></tr>
+<tr><td>V6</td><td>目标位置合法</td><td><code>0 &lt;= newSortNo &lt;= siblingCount</code></td><td>E30211</td></tr>
+<tr><td>V7</td><td>状态限制</td><td>已发布基线的计划不可结构性变更</td><td>E30212</td></tr>
+</tbody></table></div>
+<p>V3 的实现不要递归查库，用一次物化路径判断：</p>
+<pre class="ascii"><code>function isDescendant(planId, candidate: Task, ancestor: Task):
+    return candidate.wbsCode.value().startsWith(ancestor.wbsCode.prefix())</code></pre>
+<p>若 <code>wbs_code</code> 因历史数据可疑（I-10 告警未处理），降级为递归 CTE 查询（见 6.6.2），并在日志中记 <code>WBS_INCONSISTENT</code>，同时触发该计划的重建。</p>
+<h4>5.2.4 升降级与拖拽的统一入口</h4>
+<p>前端三种交互（同级拖拽排序、拖到别的父下、左移/右移按钮）最终都收敛到一个命令：</p>
+<pre class="ascii"><code>public record MoveTaskCmd(
+    Long planId, Long taskPk,
+    Long newParentPk,      // null 表示移到顶级
+    int newSortNo,
+    int expectedVersion    // 前端持有的版本，用于冲突检测
+) {}</code></pre>
+<p>应用层流程固定为五步，顺序不可调换：</p>
+<pre class="ascii"><code>1. 加载 moving 及其子树、target parent、兄弟列表
+2. HierarchyValidator.validate(V1..V7)
+3. 计算新的 parent_id / sort_no，调用 WbsOrchestrator.reindex
+4. 事务内 updateWbsBatch + 写审计（含新旧 wbs_code 快照）
+5. 提交后发 TaskRenumberedEvent → WS 通知同计划在线用户刷新</code></pre>
+<p>明确不做的事：<strong>不触发排程重算</strong>。WBS 是位置，时间是事实，位置变化不改变任何时间约束。这条约束由 <code>TaskMovedEvent</code> 不发布 <code>TaskTimeChangedEvent</code> 来保证，并在 <code>Scheduler</code> 的入口加断言——若收到结构类事件直接忽略并记一条 WARN，用于捕获误用。</p>
+<h4>5.2.5 复杂度</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>操作</th><th>复杂度</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>同级排序</td><td>O(k)，k 为兄弟数</td><td>只重写该层 sort_no</td></tr>
+<tr><td>跨父移动</td><td>O(k + m)，m 为子树节点数</td><td>子树前缀一条 SQL</td></tr>
+<tr><td>全计划重建</td><td>O(n log n)</td><td>仅在数据异常或导入后执行</td></tr>
+<tr><td>深度计算</td><td>O(depth)，depth ≤ 8</td><td>一次查祖先链即可</td></tr>
+</tbody></table></div>
+<p>1000 节点计划的一次跨父移动实测应在 30ms 内（含事务提交）。</p>
+<h4>5.2.6 必测用例</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>用例</th><th>期望</th></tr></thead>
+<tbody>
+<tr><td>顶级有 A、B、C，把 C 拖到首位</td><td>WBS 变为 1=C、2=A、3=B，task_id 全部不变</td></tr>
+<tr><td>把子节点 A.1 提升为顶级</td><td>A 的 wbs 重排，A.1 变独立节点并获得新顶级 WBS，子树前缀整体重写</td></tr>
+<tr><td>把节点拖进自己的孙子</td><td>E30203，无任何写入</td></tr>
+<tr><td>第 8 层节点再挂子节点</td><td>E30202</td></tr>
+<tr><td>拖拽后检查时间字段</td><td>所有任务 plan_start/plan_finish 完全不变</td></tr>
+<tr><td>拖拽后检查 version</td><td>version 不变（结构变更不算字段编辑）</td></tr>
+<tr><td>两个用户同时拖同一父下不同节点</td><td>后者收到 409 或重排后结果仍自洽（不出现重复 WBS）</td></tr>
+<tr><td>1000 节点全量重建</td><td>耗时 &lt; 2s，wbs_code 无重复无空洞</td></tr>
+</tbody></table></div>
+<h3>5.3 汇总工期聚合（DurationAggregator）</h3>
+<p>汇总任务的工期不是存储事实，是读时派生。原因：若把汇总工期落库，任何子任务改动都要级联更新所有祖先，且并发下极易不一致。</p>
+<pre class="ascii"><code>function aggregate(planId):
+    # 自底向上按 level 降序处理
+    tasks = taskRepo.findByPlanOrderByLevelDesc(planId)
+    sumMap = {}                       # parentPk -&gt; long minutes
+    for t in tasks:
+        if sumMap.contains(t.parentId):
+            t.summaryDuration = sumMap[t.parentId]
+            sumMap.remove(t.parentId)
+        if t.parentId != null:
+            sumMap[t.parentId] += (t.summary ? t.summaryDuration : t.duration.minutes)
+    batchUpdateSummaryDuration(sumMap)   # 仅用于列表展示缓存，非事实</code></pre>
+<p>约束：汇总工期列在 UI 上<strong>只读</strong>，直接编辑返回 E30204。若业务坚持要能改汇总工期（现实中确有「叶子之和 ≠ 领导要求的总时长」的情况），唯一合规做法是调整叶子任务工期，而不是覆盖汇总值——这一点必须在需求确认会上讲明。</p>
+<h3>5.4 依赖图与级联重算（Scheduler）</h3>
+<h4>5.4.1 数据准备</h4>
+<pre class="ascii"><code>输入：planId、变更种子集合 seeds（被人工改时间/工期/依赖的任务）
+步骤：
+  1. 全量加载该计划的 task（仅 id、duration、calendar、locked、constraint）
+     与 dependency（全部边）
+  2. 构建 CSR 邻接结构（正向 + 反向）
+  3. 时间字段按需惰性加载（只有闭包内节点需要完整时间）</code></pre>
+<p>5000 任务 / 15000 依赖全量加载约 3MB 内存，构建 CSR 约 2ms，可接受。不引入增量图修补——增量修补的正确性验证成本远高于全量重建（架构已定 ADR：按 <code>planVersion</code> 全量重建）。</p>
+<h4>5.4.2 CSR 构建</h4>
+<pre class="ascii"><code>function buildCsr(nodes, edges):
+    outIndex = int[nodes+1], outTarget = int[edges], outType/lag 并行数组
+    for e in edges:
+        outIndex[e.predecessorIdx+1] += 1
+    prefixSum(outIndex)
+    cursor = copy(outIndex)
+    for e in edges:
+        pos = cursor[e.predecessorIdx]++
+        outTarget[pos] = e.successorIdx
+        outType[pos]   = e.type
+        outLag[pos]    = e.lagMinutes
+    # 反向结构同理（用于求上游闭包）
+    return Graph(outIndex, outTarget, outType, outLag, revIndex, revTarget)</code></pre>
+<p>使用基本类型数组而非 <code>Map&lt;Long, List&lt;Edge&gt;&gt;</code>：15000 条边下内存占用从约 1.8MB（对象头开销）降到 240KB，且遍历无装箱。</p>
+<h4>5.4.3 闭包计算（关键优化）</h4>
+<p>朴素做法是对每个种子做一次 BFS，种子多时重复遍历。采用<strong>批量多源 BFS</strong>：</p>
+<pre class="ascii"><code>function downstreamClosure(graph, seeds):
+    visited = bitset(n)          # 位图，5000 节点仅 625 字节
+    queue = ArrayDeque()
+    for s in seeds:
+        if !visited.get(s):
+            visited.set(s); queue.add(s)
+    while queue.notEmpty():
+        u = queue.poll()
+        for i in outIndex[u] .. outIndex[u+1]-1:
+            v = outTarget[i]
+            if !visited.get(v):
+                visited.set(v); queue.add(v)
+    return visited</code></pre>
+<p>复杂度 O(V+E)，5000/15000 规模约 0.5ms。</p>
+<h4>5.4.4 拓扑排序（Kahn）</h4>
+<p>只对闭包内节点排序，且必须包含闭包外的前驱（否则前驱时间未定）。实际做法：对全图做一次拓扑序（缓存），闭包节点按该序过滤。全图 Kahn 为 O(V+E)，约 1ms，比「每次为闭包重建子图」更简单且不易错。</p>
+<pre class="ascii"><code>function topoOrder(graph):
+    indeg = int[n]
+    for u in 0..n-1: for each v in out(u): indeg[v]++
+    queue = all u with indeg == 0
+    order = []
+    while queue.notEmpty():
+        u = queue.poll(); order.add(u)
+        for each v in out(u):
+            if --indeg[v] == 0: queue.add(v)
+    if order.size != n: throw E30301 "依赖图存在环"
+    return order</code></pre>
+<p>拓扑序按计划版本号缓存，任何依赖变更使缓存失效。</p>
+<h4>5.4.5 正推计算</h4>
+<p>按拓扑序遍历，对每个节点计算「由前驱推导出的最早开始时间」（EST），再与其自身约束、锁定状态合并：</p>
+<pre class="ascii"><code>function forwardPass(order, graph, tasks, closure):
+    for u in order:
+        t = tasks[u]
+        if !closure.get(u): continue          # 闭包外不动
+        if t.timeLocked:
+            result[u] = t.planStart            # 锁定：保持原值，作为下游计算的基准
+            continue
+
+        estCandidates = []                    # AND 关系取 max
+        orCandidates  = []                    # OR 关系取 min
+        for each edge (p -&gt; u, type, lag) in inEdges(u):
+            pStart = starts[p]; pFinish = finishes[p]
+            est = switch type:
+                FS -&gt; pFinish + lag
+                SS -&gt; pStart  + lag
+                FF -&gt; pFinish + lag - t.duration
+                SF -&gt; pStart  + lag - t.duration
+            if edge.isMandatory: estCandidates.add(est)
+            else:                orCandidates.add(est)
+
+        base = max(estCandidates, default = t.constraintBaselineStart)
+        if orCandidates.notEmpty():
+            base = max(base, min(orCandidates))   # 软依赖：任一条满足即可
+
+        start  = applyCalendar(base, t.calendarId)          # 顺延到工作时间
+        start  = applyConstraint(start, t)                  # SNET/MSO/MFO/FNLT
+        start  = max(start, projectStart)                   # 不得早于计划开始
+        finish = addWorkingMinutes(start, t.duration, t.calendarId)
+
+        starts[u] = start; finishes[u] = finish
+        if start != t.planStart or finish != t.planFinish:
+            changes.add(ChangeItem(u, oldStart, oldFinish, newStart, newFinish, CASCADE))</code></pre>
+<p>四个约束式必须逐条对：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>类型</th><th>含义</th><th>公式</th></tr></thead>
+<tbody>
+<tr><td>FS</td><td>完成后开始</td><td><code>succ.start &gt;= pred.finish + lag</code></td></tr>
+<tr><td>SS</td><td>同时开始</td><td><code>succ.start &gt;= pred.start + lag</code></td></tr>
+<tr><td>FF</td><td>同时完成</td><td><code>succ.finish &gt;= pred.finish + lag</code></td></tr>
+<tr><td>SF</td><td>开始后完成</td><td><code>succ.finish &gt;= pred.start + lag</code></td></tr>
+</tbody></table></div>
+<p><code>lag</code> 可为负（提前），负 lag 不得导致 <code>succ.finish &lt; succ.start</code>，出现时按「工期压缩」处理并记 WARN。</p>
+<h4>5.4.6 约束与日历</h4>
+<ul>
+<li><strong>日历顺延</strong>：<code>applyCalendar</code> 把时间推到最近的工作时段；若任务跨越非工作时段，<code>addWorkingMinutes</code> 要跳过非工作时段逐段累加，不能简单 <code>start + duration</code>。</li>
+<li><strong>约束类型</strong>：<code>SNET</code>（不早于）抬高开始；<code>MSO</code>（必须开始于）强制覆盖开始并作为硬约束；<code>MFO</code> 同理；<code>FNLT</code>（不晚于完成）只做违反检测并告警，不自动前移——自动前移会引发大面积抖动，必须由人决定。</li>
+<li><strong>锁定优先</strong>：<code>timeLocked</code> 节点的值是事实，重算只把它当作下游的输入。</li>
+<li><strong>冲突收集</strong>：若某节点被锁定且其前驱要求的时间晚于锁定值，记入 <code>conflicts</code> 列表（<code>type=CONSTRAINT_BROKEN</code>），在前端以红色角标提示，不阻断保存。</li>
+</ul>
+<h4>5.4.7 变更集生成与提交</h4>
+<pre class="ascii"><code>变更集结构（内存 -&gt; 落库）：
+ChangeSet {
+  planId, operatorId, cause, createdAt, summary,
+  items: [ {taskPk, field, beforeValue, afterValue} ]
+}</code></pre>
+<p>提交时的并发保护（防止「我算完 3 秒内别人改了」）：</p>
+<pre class="ascii"><code>-- 期望影响行数 == items 中不同 task 数
+UPDATE task
+SET plan_start = :s, plan_finish = :f, version = version + 1
+WHERE id = :id AND version = :expectedVersion;</code></pre>
+<p>任一行的 <code>expectedVersion</code> 不匹配，整批回滚并抛 <code>ConflictException</code>，响应体带上冲突任务的当前值。宁可让用户重算一次，不允许用「最后写入者获胜」覆盖别人刚做的调整。</p>
+<h4>5.4.8 性能预算与实测</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>阶段</th><th>5000 任务预算</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>加载</td><td>250ms</td><td>两条全表查询 + 反序列化</td></tr>
+<tr><td>建图</td><td>5ms</td><td>CSR</td></tr>
+<tr><td>闭包</td><td>2ms</td><td>位图 BFS</td></tr>
+<tr><td>拓扑</td><td>3ms</td><td>全图缓存命中时接近 0</td></tr>
+<tr><td>正推</td><td>15ms</td><td>含日历计算</td></tr>
+<tr><td>变更集序列化</td><td>5ms</td><td>仅变更项</td></tr>
+<tr><td>合计</td><td>&lt; 300ms</td><td>指标 3s，留 10 倍余量</td></tr>
+</tbody></table></div>
+<p>真实瓶颈通常在加载与落库，不在算法。因此优化优先级是：减少落库行数 &gt; 用 <code>UNNEST</code> 批量 &gt; 算法常数。</p>
+<h4>5.4.9 必测用例</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>用例</th><th>期望</th></tr></thead>
+<tbody>
+<tr><td>FS 链 A→B→C，改 A 工期 +60</td><td>B、C 均后移 60，变更项 2 条</td></tr>
+<tr><td>SS 依赖，改前驱开始</td><td>后继开始同步移动，工期不变</td></tr>
+<tr><td>FF 依赖，改前驱完成</td><td>后继完成对齐，开始前移，工期不变</td></tr>
+<tr><td>两条 FS 指向同一后继</td><td>取 max（晚的那个）</td></tr>
+<tr><td>一硬一软两条依赖</td><td>软依赖不改变 max 结果但要记录</td></tr>
+<tr><td>锁定节点在闭包内</td><td>其时间不变，下游按其时间重算</td></tr>
+<tr><td>加一条 A→A 的自环</td><td>E30301</td></tr>
+<tr><td>加一条形成环的依赖</td><td>加依赖时即拒绝（前置检测），非重算时才发现</td></tr>
+<tr><td>5000 任务全链路重算</td><td>&lt; 1s（内存计算部分 &lt; 50ms）</td></tr>
+<tr><td>重算期间他人改同一任务</td><td>提交时 409，响应含当前值</td></tr>
+</tbody></table></div>
+<h3>5.5 依赖增删与环检测（CycleDetector）</h3>
+<h4>5.5.1 为什么在「加依赖」时检测</h4>
+<p>若等到重算时才发现环，用户已经完成一系列编辑，回滚代价大且难以解释。因此在 <code>addDependency</code> 请求内做一次可达性判断，失败立即返回，前端高亮冲突路径。</p>
+<pre class="ascii"><code>function assertNoCycle(graph, predecessor, successor):
+    if predecessor == successor: throw E30301 "任务不能依赖自身"
+    # 若从 successor 出发能到达 predecessor，则新增边会成环
+    if reachable(graph, from = successor, to = predecessor):
+        path = shortestPath(graph, successor, predecessor)   # 用于提示
+        throw E30302 "该依赖会形成循环：{path}"</code></pre>
+<p><code>reachable</code> 用正向 BFS + 提前退出，平均几十微秒；最坏 O(V+E)。为给出可读提示，冲突时才跑一次 <code>shortestPath</code>（BFS 记录父指针回溯）。</p>
+<h4>5.5.2 依赖唯一性与冗余</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>规则</th><th>处理</th></tr></thead>
+<tbody>
+<tr><td>同一对任务同类型重复添加</td><td>唯一约束 <code>(predecessor_id, successor_id, dep_type)</code> 拦截，返回 E30303</td></tr>
+<tr><td>同一对任务不同类型（既 FS 又 SS）</td><td><strong>允许</strong>，但前端提示「同一对任务存在多条依赖」；报表统计时按最紧约束计</td></tr>
+<tr><td>传递性冗余（A→B→C 又有 A→C）</td><td>允许保留，不做自动清理（清理会改变业务语义），仅在规划视图给出提示</td></tr>
+</tbody></table></div>
+<h4>5.5.3 删除任务时的依赖清理</h4>
+<pre class="ascii"><code>function deleteTask(planId, taskPk):
+    subtree = taskRepo.findSubtree(planId, wbsPrefixOf(taskPk))
+    # 1) 反向依赖：别的任务依赖本子树 —— 必须让用户确认（会改变他人计划）
+    inbound = dependencyRepo.findByPredecessorIn(subtree.ids)
+    if inbound.notEmpty and !cmd.confirmBreakDependencies:
+        throw E30206 "有 {n} 条外部依赖指向待删除任务，需确认后重试"
+    # 2) 同事务：删依赖 -&gt; 删子树 -&gt; 删附件引用 -&gt; 重排父层
+    dependencyRepo.deleteByTaskIds(subtree.ids)   # 含内部边与外部边
+    taskRepo.softDelete(subtree.ids)
+    wbsOrchestrator.reindex(planId, {parentOf(taskPk)})
+    publish TaskDeletedEvent</code></pre>
+<p><code>soft_delete</code> 保留行（<code>deleted_at</code> 非空），因为审计与变更集要能反查已删任务的名字。物理清理由归档任务在 36 个月后执行。</p>
+<h3>5.6 变更集预览、应用与撤销（UndoService）</h3>
+<h4>5.6.1 三阶段模型</h4>
+<pre class="ascii"><code>预览（不落库）   calculate(seeds) -&gt; ChangeSet(内存, 带 previewToken)
+应用（落库）     apply(previewToken) -&gt; 校验 version -&gt; 写 task + sch_change_set
+撤销（落库）     undo(changeSetId) -&gt; 校验 version -&gt; 反向写 task + 记新变更集</code></pre>
+<p><code>previewToken</code> 的实现：把 <code>ChangeSet</code> 序列化后放 Redis，<code>key = preview:{planId}:{uuid}</code>，TTL 5 分钟，value 内含 <code>baseVersions</code>（每个任务的 version 快照）。应用时取回并逐条比对 version，任何不一致即 409，提示「计划已被他人修改，请重新预览」。</p>
+<p>不把预览结果放前端再回传的原因：5000 任务的变更集可能有上千项，回传体积大且可被篡改；放服务端还能天然实现「5 分钟未确认自动失效」。</p>
+<h4>5.6.2 撤销的实现</h4>
+<pre class="ascii"><code>function undo(changeSetId):
+    cs = changeSetRepo.load(changeSetId)
+    if cs.undoneBy != null: throw E30401 "该变更已撤销"
+    if existsLaterChangeOn(cs.items.taskIds): throw E30402 "后续已有新变更，无法撤销"
+
+    for item in cs.items:
+        current = taskRepo.findById(item.taskPk)
+        if current.version != item.afterVersion:
+            throw E30403 "任务 {taskId} 已被修改，无法撤销"
+        current.restore(item.beforeValue, UNDO)
+        taskRepo.save(current)
+
+    newCs = ChangeSet.of(cause = UNDO, reversedFrom = changeSetId, items = cs.reversedItems())
+    changeSetRepo.save(newCs)
+    markUndone(changeSetId, newCs.id)</code></pre>
+<p>关键点：</p>
+<ul>
+<li><strong>撤销产生新变更集</strong>，不删除原变更集。审计链只增不改。</li>
+<li><strong>撤销前必须确认没有后续变更</strong>。判断依据：同一批任务上是否存在 <code>created_at &gt; cs.created_at</code> 的变更项。存在即拒绝——不是「尽量合并」，而是明确拒绝，让用户看清冲突。</li>
+<li><strong>撤销本身也要过乐观锁</strong>，因为它同样是一次写操作。</li>
+<li>只支持撤销最近一次（栈深 1），不做多级撤销。多级撤销在多人协同下语义不可靠，收益低于风险。架构已定「双日志栈深 20」仅用于本地编辑历史展示，不用于跨用户回滚。</li>
+</ul>
+<h3>5.7 工期换算（DurationConverter）</h3>
+<h4>5.7.1 换算规则</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>单位</th><th>换算</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>MINUTE</td><td><code>minutes = m</code></td><td>基准</td></tr>
+<tr><td>HOUR</td><td><code>minutes = h * 60</code></td><td>固定 60，不受日历影响</td></tr>
+<tr><td>DAY</td><td><code>minutes = d * dayMinutes</code></td><td><code>dayMinutes</code> 来自计划日历（默认 1440，割接场景）</td></tr>
+<tr><td>WEEK</td><td><code>minutes = w * 5 * dayMinutes</code></td><td>工作周固定 5 天，不允许 6/7 天（如业务需要另立字段）</td></tr>
+</tbody></table></div>
+<pre class="ascii"><code>public final class DurationConverter {
+    private final int dayMinutes;      // 来自 PlanCalendar，禁止硬编码 1440
+
+    public BigDecimal toDisplay(Duration d, DurationUnit unit) {
+        return switch (unit) {
+            case MINUTE -&gt; BigDecimal.valueOf(d.minutes());
+            case HOUR   -&gt; BigDecimal.valueOf(d.minutes()).divide(BigDecimal.valueOf(60), 2, HALF_UP);
+            case DAY    -&gt; BigDecimal.valueOf(d.minutes()).divide(BigDecimal.valueOf(dayMinutes), 2, HALF_UP);
+            case WEEK   -&gt; BigDecimal.valueOf(d.minutes())
+                              .divide(BigDecimal.valueOf(dayMinutes * 5L), 2, HALF_UP);
+        };
+    }
+
+    public Duration toMinutes(BigDecimal value, DurationUnit unit) {
+        // 0 &lt;= value，最多 2 位小数，超出抛 E30501
+        BigDecimal minutes = switch (unit) { ... 反向乘 ... };
+        return Duration.ofMinutes(minutes.setScale(0, HALF_UP).intValueExact());
+    }
+}</code></pre>
+<h4>5.7.2 三处必须一致的地方</h4>
+<ul>
+<li><strong>录入</strong>：用户填 <code>2.5 天</code> → 存 3600 分钟（按 1440/天）。</li>
+<li><strong>展示</strong>：存 3600 → 若当前单位是「天」显示 2.5；若切到「小时」显示 60。</li>
+<li><strong>导出</strong>：导出模板声明单位，导出时按模板单位换算，不按用户界面单位——否则同一份计划两次导出结果不同。</li>
+</ul>
+<p>任何一个环节用了不同 <code>dayMinutes</code>，都会出现「填 2.5 天，导出成 2.08 天」的经典缺陷。因此 <code>dayMinutes</code> 必须只有一个来源：<code>PlanCalendar.dayMinutes</code>，且日历变更时提示「工期展示将随之变化，已存储的分钟值不变」。</p>
+<h4>5.7.3 必测用例</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>用例</th><th>期望</th></tr></thead>
+<tbody>
+<tr><td>录入 90 分钟，单位小时</td><td>存 90，显示 1.5</td></tr>
+<tr><td>录入 1.5 天（1440/天）</td><td>存 2160</td></tr>
+<tr><td>切换到小时再切回天</td><td>显示值不变（2.25 天 → 54 小时 → 2.25 天）</td></tr>
+<tr><td>日历改为 480/天 后打开旧计划</td><td>分钟值不变，显示值变大（2.25 天 → 6.75 天），并有提示</td></tr>
+<tr><td>录入 -1 或 3 位小数</td><td>E30501</td></tr>
+<tr><td>里程碑录入 30 分钟</td><td>E30205</td></tr>
+</tbody></table></div>
+<h3>5.8 自定义列公式引擎（FormulaEngine）</h3>
+<h4>5.8.1 支持的语法</h4>
+<p>只支持表达式，不支持语句与赋值。文法（ANTLR 或手写递归下降，建议手写，约 300 行）：</p>
+<pre class="ascii"><code>expr    := term (('+'|'-') term)*
+term    := factor (('*'|'/') factor)*
+factor  := ['-'] primary
+primary := number
+         | fieldRef
+         | func '(' args ')'
+         | '(' expr ')'
+fieldRef:= '{' fieldKey '}'
+func    := SUM | AVG | MIN | MAX | IF | DAYS | ROUND</code></pre>
+<p>允许的字段：数字型、日期型、工期型。字符串字段只允许出现在 <code>IF</code> 条件中做等值比较。</p>
+<h4>5.8.2 AST 与求值</h4>
+<pre class="ascii"><code>sealed interface FormulaAst permits Num, Field, Binary, Unary, Call {}
+record Num(BigDecimal v) implements FormulaAst {}
+record Field(String key) implements FormulaAst {}
+record Binary(char op, FormulaAst l, FormulaAst r) implements FormulaAst {}
+record Unary(char op, FormulaAst e) implements FormulaAst {}
+record Call(String fn, List&lt;FormulaAst&gt; args) implements FormulaAst {}</code></pre>
+<p>求值器持有一个 <code>EvalContext</code>（当前任务行 + 日历 + 同层聚合值）。所有算术用 <code>BigDecimal</code>，除法 <code>scale=4</code>，最终按列定义精度四舍五入。</p>
+<h4>5.8.3 循环引用检测</h4>
+<p>公式列之间可互相引用（如 <code>{总工期} = {准备} + {执行}</code>），必须防环。做法：建「列依赖图」——解析每个公式收集 <code>Field</code> 引用，只保留引用到其他公式列的边，跑一次拓扑排序。存在环则在保存配置时拒绝，并给出环上的列名序列。运行时不做环检测（配置期已保证）。</p>
+<h4>5.8.4 缓存</h4>
+<p>公式结果按 <code>(taskPk, task.version, formulaVersion)</code> 做二级键缓存：</p>
+<ul>
+<li>本地 Caffeine，容量 20000，TTL 60s。</li>
+<li>任务 version 变化、公式配置变化（<code>formulaVersion</code> 递增）即自然失效，不主动清除。</li>
+</ul>
+<p>不缓存的原因场景：一次性全量导出。导出走批量求值，逐行算但不查缓存，避免百万次缓存穿透。</p>
+<h4>5.8.5 性能边界</h4>
+<p>单列 5000 行求值目标 &lt; 50ms。超过 10 个公式列时列表页会明显变慢，因此：</p>
+<ul>
+<li>配置时超过 10 列给出性能警告（不阻断）。</li>
+<li>列表接口默认只返回前 3 个公式列，其余按需请求。</li>
+<li>导出不受此限（异步任务，无交互压力）。</li>
+</ul>
+<h3>5.9 导入导出的三段式映射</h3>
+<h4>5.9.1 三段模型</h4>
+<pre class="ascii"><code>Excel 单元格  --[1]--&gt;  字段值（类型化）  --[2]--&gt;  领域对象（校验后）  --[3]--&gt;  持久化
+             CellBinder            FieldMapper            Repository</code></pre>
+<p>三段分离的价值：任意两段可单独测试；换模板只影响第 1 段；换存储只影响第 3 段。</p>
+<h4>5.9.2 导出（写入）</h4>
+<pre class="ascii"><code>1. 加载模板（.xlsx，含样式、合并单元格、公式、数据验证）
+2. 定位起始行：按模板声明的 anchor（如 A5）与行高克隆样式
+3. 逐行填充：SXSSF 窗口 500 行，避免 OOM
+4. 公式列：写公式字符串而非值，并在文件级设置
+   workbook.setForceFormulaRecalculation(true)
+5. 冻结窗格、列宽自适应（按内容估算，中文字符按 2 宽）
+6. 输出到临时文件 -&gt; 上传 MinIO -&gt; 返回 fileToken</code></pre>
+<p>三个必须处理的细节：</p>
+<ul>
+<li><strong><code>cloneStyleFrom</code></strong>：模板行样式必须逐单元格克隆到新行，否则导出文件样式全丢。</li>
+<li><strong><code>setForceFormulaRecalculation(true)</code></strong>：否则 Excel 打开时公式列显示 0 或旧值。</li>
+<li><strong>数字格式与文本格式</strong>：<code>task_id</code> 必须写为文本（<code>setCellValue(String)</code> + 文本格式），否则 <code>000123</code> 变 <code>123</code>——这是需求 V1.2 明确点出的风险点。</li>
+</ul>
+<h4>5.9.3 导入（读取）</h4>
+<pre class="ascii"><code>1. 表头识别：读取前 3 行，按 mappingConfig 的 headerAliases 做归一（去空格、去括号、小写）
+2. 必填列缺失 -&gt; 整体拒绝（E30601），不进入逐行解析
+3. 逐行解析：类型转换失败收集为行错误，不中断（最多收集 200 条）
+4. 业务校验：编号重复、父子不存在、工期越界、依赖成环
+5. 生成差异预览（新增/更新/忽略），用户确认后应用
+6. 应用阶段与 5.6 应用共用同一套乐观锁与变更集</code></pre>
+<p>导入的「覆盖策略」三选一，必须显式选择，默认不覆盖：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>策略</th><th>行为</th></tr></thead>
+<tbody>
+<tr><td>SKIP</td><td>已存在编号跳过，只insert新行</td></tr>
+<tr><td>UPDATE</td><td>已存在编号更新非空字段（空单元格不覆盖，避免抹掉数据）</td></tr>
+<tr><td>REPLACE</td><td>以文件为准，计划内文件未出现的任务标记删除（高危，需二次确认 + 自动备份）</td></tr>
+</tbody></table></div>
+<h3>5.10 算法实现的共同要求</h3>
+<ul>
+<li>所有算法必须可在无数据库条件下单测：仓储接口用内存实现（<code>InMemoryTaskRepository</code>），不引入 H2 之类数据库替身。</li>
+<li>时间相关逻辑必须注入 <code>Clock</code>，测试用固定时钟，禁止 <code>Instant.now()</code> 直接调用。</li>
+<li>每个算法类的公开方法前必须有「前置条件 / 后置条件 / 不变式」注释块。</li>
+<li>每个算法配一份「黄金用例」：给定输入 JSON，输出 JSON 快照，任何重构都必须保持快照不变。这批快照同时作为业务方确认规则的凭证（对应风险 R3）。</li>
+</ul>
+<hr/>
+<h2>六、数据库详细设计</h2>
+<p>PostgreSQL 15+。所有表默认 <code>WITH (fillfactor=90)</code> 仅用于高频更新表；字符集 UTF-8；时区 <code>timestamptz</code>。</p>
+<h3>6.1 命名与通用字段</h3>
+<p>每张业务表统一带四个管理字段：</p>
+<pre class="ascii"><code>created_at   timestamptz NOT NULL DEFAULT now(),
+created_by   bigint      NOT NULL,
+updated_at   timestamptz NOT NULL DEFAULT now(),
+updated_by   bigint      NOT NULL</code></pre>
+<p>软删除表额外带 <code>deleted_at timestamptz NULL</code>，并建部分索引 <code>WHERE deleted_at IS NULL</code>。</p>
+<h3>6.2 计划与日历</h3>
+<pre class="ascii"><code>CREATE TABLE plan (
+    id              bigserial PRIMARY KEY,
+    plan_code       varchar(32)  NOT NULL,
+    plan_name       varchar(200) NOT NULL,
+    batch_no        varchar(32)  NOT NULL,          -- 投产批次，编号按批次重置时使用
+    cutover_start   timestamptz  NOT NULL,
+    cutover_finish  timestamptz  NOT NULL,
+    calendar_id     bigint       NOT NULL,
+    status          varchar(20)  NOT NULL DEFAULT 'DRAFT',  -- DRAFT/REVIEW/APPROVED/ARCHIVED
+    numbering_scope varchar(16)  NOT NULL DEFAULT 'GLOBAL', -- GLOBAL/PER_BATCH
+    plan_version    bigint       NOT NULL DEFAULT 0,        -- 依赖图缓存键
+    remark          varchar(1000),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    created_by bigint NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    updated_by bigint NOT NULL,
+    deleted_at timestamptz,
+    CONSTRAINT uk_plan_code UNIQUE (plan_code)
+);
+CREATE INDEX idx_plan_status ON plan(status) WHERE deleted_at IS NULL;
+
+CREATE TABLE plan_calendar (
+    id           bigserial PRIMARY KEY,
+    plan_id      bigint      NOT NULL REFERENCES plan(id),
+    cal_name     varchar(100) NOT NULL,
+    day_minutes  integer     NOT NULL DEFAULT 1440,   -- 一个「天」折算多少分钟
+    work_week    smallint[]  NOT NULL DEFAULT '{1,2,3,4,5,6,7}',
+    work_periods jsonb       NOT NULL DEFAULT '[]',   -- [{"start":"20:00","end":"23:59"}]
+    holidays     date[]      NOT NULL DEFAULT '{}',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    created_by bigint NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    updated_by bigint NOT NULL,
+    CONSTRAINT ck_cal_day_minutes CHECK (day_minutes BETWEEN 60 AND 1440)
+);
+
+CREATE TABLE plan_member (
+    id        bigserial PRIMARY KEY,
+    plan_id   bigint NOT NULL REFERENCES plan(id),
+    user_id   bigint NOT NULL,
+    role      varchar(20) NOT NULL,   -- OWNER/EDITOR/VIEWER/AUDITOR
+    data_scope varchar(32),           -- 可选：限定可见的系统/阶段
+    created_at timestamptz NOT NULL DEFAULT now(),
+    created_by bigint NOT NULL,
+    CONSTRAINT uk_plan_member UNIQUE (plan_id, user_id)
+);</code></pre>
+<p><code>work_periods</code> 用 <code>jsonb</code> 而非拆表：一段日历通常 1–3 个时段，读取总是整体取用，拆表只增加 JOIN。</p>
+<h3>6.3 任务主表</h3>
+<pre class="ascii"><code>CREATE TABLE task (
+    id                bigserial PRIMARY KEY,
+    task_id           char(6)      NOT NULL,            -- 6 位纯数字，业务主键
+    plan_id           bigint       NOT NULL REFERENCES plan(id),
+    parent_id         bigint       REFERENCES task(id),
+    wbs_code          varchar(100) NOT NULL,            -- 物化路径 1.2.3
+    sort_no           integer      NOT NULL,
+    level             smallint     NOT NULL,
+    is_summary        boolean      NOT NULL DEFAULT false,
+    name              varchar(500) NOT NULL,
+    stage_id          bigint,
+    system_id         bigint,
+    plan_start        timestamptz,
+    plan_finish       timestamptz,
+    duration_minutes  integer      NOT NULL DEFAULT 0,
+    duration_unit     varchar(10),                      -- 展示偏好，可空
+    calendar_id       bigint,
+    is_milestone      boolean      NOT NULL DEFAULT false,
+    time_locked       boolean      NOT NULL DEFAULT false,
+    constraint_type   varchar(10)  NOT NULL DEFAULT 'ASAP',
+    constraint_date   timestamptz,
+    status            varchar(20)  NOT NULL DEFAULT 'NOT_STARTED',
+    progress          smallint     NOT NULL DEFAULT 0,
+    owner_id          bigint,
+    executor_ids      bigint[]     NOT NULL DEFAULT '{}',
+    remark            varchar(2000),
+    version           integer      NOT NULL DEFAULT 0,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    created_by bigint NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    updated_by bigint NOT NULL,
+    deleted_at timestamptz,
+
+    CONSTRAINT ck_task_id_fmt   CHECK (task_id ~ '^[0-9]{6}$'),
+    CONSTRAINT ck_duration      CHECK (duration_minutes &gt;= 0),
+    CONSTRAINT ck_progress      CHECK (progress BETWEEN 0 AND 100),
+    CONSTRAINT ck_milestone_dur CHECK (NOT is_milestone OR duration_minutes = 0),
+    CONSTRAINT ck_time_order    CHECK (plan_finish IS NULL OR plan_start IS NULL
+                                       OR plan_finish &gt;= plan_start)
+);
+
+-- 唯一性：按计划 + 编号（GLOBAL 模式下退化为全表唯一，由生成器保证不重号）
+CREATE UNIQUE INDEX uk_task_plan_taskid ON task(plan_id, task_id) WHERE deleted_at IS NULL;
+-- 树结构读取
+CREATE INDEX idx_task_parent   ON task(plan_id, parent_id, sort_no) WHERE deleted_at IS NULL;
+-- 子树查询（前缀匹配）
+CREATE INDEX idx_task_wbs      ON task(plan_id, wbs_code varchar_pattern_ops) WHERE deleted_at IS NULL;
+-- 甘特按时间取数
+CREATE INDEX idx_task_time     ON task(plan_id, plan_start, plan_finish) WHERE deleted_at IS NULL;
+-- 我的任务 / 按人筛选
+CREATE INDEX idx_task_owner    ON task(owner_id) WHERE deleted_at IS NULL;
+CREATE INDEX idx_task_executor ON task USING gin(executor_ids);</code></pre>
+<p>索引取舍说明：</p>
+<ul>
+<li><code>wbs_code</code> 必须用 <code>varchar_pattern_ops</code>，否则中文排序规则下 <code>LIKE '1.2.%'</code> 不走索引。</li>
+<li>全部业务索引带 <code>WHERE deleted_at IS NULL</code>，软删除数据不占索引体积。</li>
+<li><code>executor_ids</code> 用 GIN 支持「包含某人」查询；若未来按人多值组合查询频繁，可换 <code>intarray</code> 扩展的 GIN，代价是多一个扩展依赖。</li>
+<li>不为 <code>status</code>、<code>stage_id</code> 单独建索引：选择度低，且总与 <code>plan_id</code> 联合使用，组合索引已覆盖。</li>
+</ul>
+<h3>6.4 依赖表</h3>
+<pre class="ascii"><code>CREATE TABLE dependency (
+    id              bigserial PRIMARY KEY,
+    plan_id         bigint  NOT NULL REFERENCES plan(id),
+    predecessor_id  bigint  NOT NULL REFERENCES task(id),
+    successor_id    bigint  NOT NULL REFERENCES task(id),
+    dep_type        char(2) NOT NULL,            -- FS/SS/FF/SF
+    lag_minutes     integer NOT NULL DEFAULT 0,  -- 可负
+    is_mandatory    boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    created_by bigint NOT NULL,
+
+    CONSTRAINT ck_dep_type  CHECK (dep_type IN ('FS','SS','FF','SF')),
+    CONSTRAINT ck_dep_self  CHECK (predecessor_id &lt;&gt; successor_id),
+    CONSTRAINT uk_dep       UNIQUE (predecessor_id, successor_id, dep_type)
+);
+CREATE INDEX idx_dep_plan ON dependency(plan_id);
+CREATE INDEX idx_dep_pred ON dependency(predecessor_id);
+CREATE INDEX idx_dep_succ ON dependency(successor_id);</code></pre>
+<p>这里用的是<strong>物理 ID 外键</strong>而不是 <code>task_id</code>（6 位）外键。原因：物理 ID 稳定、体积小（8 字节 vs 6 字节定长 + 排序规则开销）、JOIN 更快；业务编号的唯一价值在对外展示与人工引用，内部关联用物理 ID 即可。代价是导入导出必须做一次编号↔ID 映射（已在 5.9 三段模型的第 2 段完成）。</p>
+<p><code>uk_dep</code> 未包含 <code>plan_id</code>：因为 <code>predecessor_id</code> 已隐含计划归属，加进去只会让索引更宽。</p>
+<h3>6.5 编号与结构日志</h3>
+<pre class="ascii"><code>-- 作废编号：手工指定编号时跳过的号段
+CREATE TABLE task_id_void (
+    id         bigserial PRIMARY KEY,
+    scope_key  varchar(64) NOT NULL,     -- 'GLOBAL' 或 'BATCH:{batchNo}'
+    task_id    char(6)     NOT NULL,
+    reason     varchar(50) NOT NULL,     -- MANUAL_SKIP / DELETED / MIGRATED
+    operator_id bigint     NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT uk_void UNIQUE (scope_key, task_id)
+);
+
+-- WBS 结构变更日志：仅记录结构动作，不记录时间
+CREATE TABLE wbs_change_log (
+    id          bigserial PRIMARY KEY,
+    plan_id     bigint NOT NULL,
+    task_pk     bigint NOT NULL,
+    action      varchar(20) NOT NULL,   -- CREATE/MOVE/PROMOTE/DEMOTE/REORDER/DELETE
+    old_parent  bigint,
+    new_parent  bigint,
+    old_wbs     varchar(100),
+    new_wbs     varchar(100),
+    operator_id bigint NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_wbslog_plan_time ON wbs_change_log(plan_id, created_at DESC);</code></pre>
+<p><code>wbs_change_log</code> 与 <code>sch_change_set</code> 分开：前者是结构审计（谁把哪个节点挪到哪），后者是时间变更（谁把时间改成多少）。混在一起会让「查一次重排影响了哪些任务」变得昂贵。</p>
+<h3>6.6 变更集与基线</h3>
+<pre class="ascii"><code>CREATE TABLE sch_change_set (
+    id            bigserial PRIMARY KEY,
+    plan_id       bigint NOT NULL,
+    cause         varchar(20) NOT NULL,        -- MANUAL/CASCADE/CONSTRAINT/IMPORT/UNDO
+    summary       varchar(500) NOT NULL,
+    item_count    integer NOT NULL,
+    reversed_from bigint,                      -- 撤销时指向原变更集
+    undone_by     bigint,                      -- 被哪个变更集撤销
+    operator_id   bigint NOT NULL,
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT uk_change_undone UNIQUE (undone_by)
+);
+
+CREATE TABLE sch_change_item (
+    id            bigserial PRIMARY KEY,
+    change_set_id bigint NOT NULL REFERENCES sch_change_set(id),
+    task_pk       bigint NOT NULL,
+    field         varchar(40) NOT NULL,        -- plan_start/plan_finish/duration_minutes
+    before_value  text,
+    after_value   text,
+    after_version integer NOT NULL             -- 撤销时比对
+);
+CREATE INDEX idx_change_item_cs   ON sch_change_item(change_set_id);
+CREATE INDEX idx_change_item_task ON sch_change_item(task_pk);
+
+CREATE TABLE sch_baseline (
+    id           bigserial PRIMARY KEY,
+    plan_id      bigint NOT NULL,
+    baseline_no  integer NOT NULL,
+    snapshot     jsonb NOT NULL,               -- 全量快照（压缩后存 bytea 亦可）
+    task_count   integer NOT NULL,
+    published_by bigint NOT NULL,
+    published_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT uk_baseline_no UNIQUE (plan_id, baseline_no)
+);</code></pre>
+<p>基线为什么存全量 <code>jsonb</code> 快照而不是「版本差异链」：基线是法律意义上的冻结凭证，必须能被独立读取和校验；差异链一旦某一环损坏，整条链失效。5000 任务的快照约 2MB（<code>jsonb</code> 无压缩），100 个基线约 200MB，完全可接受。若需压缩，用 <code>pg_dump</code> 级压缩存 <code>bytea</code>。</p>
+<h3>6.7 自定义列</h3>
+<pre class="ascii"><code>CREATE TABLE meta_custom_field (
+    id            bigserial PRIMARY KEY,
+    field_key     varchar(50) NOT NULL,        -- 公式里引用的键，如 total_duration
+    field_name    varchar(100) NOT NULL,
+    field_type    varchar(20) NOT NULL,        -- NUMBER/TEXT/DATE/DURATION/FORMULA/SELECT
+    field_scope   varchar(20) NOT NULL,        -- PLAN/TASK/TEMPLATE
+    plan_id       bigint,                      -- scope=PLAN 时非空
+    is_required   boolean NOT NULL DEFAULT false,
+    default_value varchar(500),
+    validation    jsonb,                       -- {"min":0,"max":9999,"options":[...]}
+    formula_expr  text,                        -- FORMULA 类型时的表达式
+    decimals      smallint NOT NULL DEFAULT 0,
+    sort_no       integer NOT NULL DEFAULT 0,
+    formula_version integer NOT NULL DEFAULT 1, -- 表达式变更时 +1，用于缓存失效
+    created_at timestamptz NOT NULL DEFAULT now(),
+    created_by bigint NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    updated_by bigint NOT NULL,
+    deleted_at timestamptz,
+    CONSTRAINT uk_field_key UNIQUE (plan_id, field_key)
+);
+
+CREATE TABLE task_custom_value (
+    task_pk   bigint NOT NULL REFERENCES task(id),
+    plan_id   bigint NOT NULL,
+    values    jsonb  NOT NULL DEFAULT '{}',    -- {"field_key": value}
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (task_pk)
+);
+CREATE INDEX idx_custom_values_gin ON task_custom_value USING gin(values jsonb_path_ops);</code></pre>
+<p><code>jsonb_path_ops</code> 比默认 <code>jsonb_ops</code> 索引更小更快，但只支持 <code>@&gt;</code> 包含查询——恰好是本系统的唯一用法（「筛选某列等于某值」）。</p>
+<h3>6.8 审计与集成</h3>
+<pre class="ascii"><code>CREATE TABLE audit_log (
+    id          bigserial,
+    plan_id     bigint,
+    module      varchar(30) NOT NULL,
+    action      varchar(50) NOT NULL,
+    target_type varchar(30),
+    target_id   varchar(64),
+    before_data jsonb,
+    after_data  jsonb,
+    operator_id bigint NOT NULL,
+    operator_ip inet,
+    trace_id    varchar(64),
+    result      varchar(10) NOT NULL,     -- SUCCESS/FAIL
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (id, created_at)
+) PARTITION BY RANGE (created_at);
+
+-- 按月分区，示例
+CREATE TABLE audit_log_202612 PARTITION OF audit_log
+    FOR VALUES FROM ('2026-12-01') TO ('2027-01-01');
+CREATE INDEX idx_audit_plan_time ON audit_log(plan_id, created_at DESC);
+
+-- 只增不改：应用账号无 UPDATE/DELETE，另加触发器防御
+CREATE OR REPLACE FUNCTION deny_mutation() RETURNS trigger AS $$
+BEGIN
+    RAISE EXCEPTION 'audit_log is append-only';
+END; $$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_audit_no_update BEFORE UPDATE OR DELETE ON audit_log
+    FOR EACH ROW EXECUTE FUNCTION deny_mutation();</code></pre>
+<p>注意：分区表的 <code>PRIMARY KEY</code> 必须包含分区键，这是 PostgreSQL 的硬要求，因此主键为 <code>(id, created_at)</code>。</p>
+<pre class="ascii"><code>CREATE TABLE io_export_template (
+    id           bigserial PRIMARY KEY,
+    template_name varchar(100) NOT NULL,
+    plan_id      bigint,
+    file_token   varchar(100) NOT NULL,        -- MinIO 对象键
+    anchor_cell  varchar(10) NOT NULL DEFAULT 'A5',
+    header_row   integer NOT NULL DEFAULT 4,
+    fingerprint  varchar(64) NOT NULL,         -- 模板文件 SHA-256，变更需重新映射
+    created_at timestamptz NOT NULL DEFAULT now(),
+    created_by bigint NOT NULL
+);
+
+CREATE TABLE io_mapping_config (
+    id            bigserial PRIMARY KEY,
+    template_id   bigint NOT NULL REFERENCES io_export_template(id),
+    mapping_json  jsonb  NOT NULL,             -- [{cell:"C5", field:"task_id", type:"TEXT"}]
+    created_at timestamptz NOT NULL DEFAULT now(),
+    created_by bigint NOT NULL
+);
+
+CREATE TABLE io_import_job (
+    id           bigserial PRIMARY KEY,
+    plan_id      bigint NOT NULL,
+    file_token   varchar(100) NOT NULL,
+    status       varchar(20) NOT NULL,          -- PENDING/PARSING/PREVIEW/APPLIED/FAILED
+    strategy     varchar(10) NOT NULL,          -- SKIP/UPDATE/REPLACE
+    total_rows   integer,
+    error_rows   integer,
+    errors       jsonb,                         -- [{row:12, column:"D", message:"..."}]
+    preview_token varchar(64),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    created_by bigint NOT NULL
+);</code></pre>
+<h3>6.9 序列与并发语义</h3>
+<pre class="ascii"><code>CREATE SEQUENCE task_id_seq_global START 1 INCREMENT 1 MAXVALUE 999999 CACHE 1;
+-- PER_BATCH 模式：按批次动态创建
+-- CREATE SEQUENCE task_id_seq_b20261201 START 1 MAXVALUE 999999 CACHE 1;</code></pre>
+<p><code>CACHE 1</code> 是刻意选择。PostgreSQL 的序列缓存（<code>CACHE n</code>）会预分配 n 个值给单个会话，会话崩溃则这 n 个值永久丢失——取号场景下会产生不可解释的大段跳号，业务方难以接受。<code>CACHE 1</code> 稍慢（每次一次 <code>nextval</code> 往返，约 0.1ms），换来跳号可解释。</p>
+<h3>6.10 三条关键查询</h3>
+<h4>6.10.1 子树查询（优选方案）</h4>
+<pre class="ascii"><code>-- 常规：物化路径前缀（走 idx_task_wbs）
+SELECT * FROM task
+WHERE plan_id = :planId AND wbs_code LIKE :prefix || '%' AND deleted_at IS NULL
+ORDER BY wbs_code;</code></pre>
+<h4>6.10.2 子树查询（兜底：路径不一致时）</h4>
+<pre class="ascii"><code>WITH RECURSIVE subtree AS (
+    SELECT * FROM task WHERE id = :rootId AND deleted_at IS NULL
+    UNION ALL
+    SELECT t.* FROM task t JOIN subtree s ON t.parent_id = s.id
+    WHERE t.deleted_at IS NULL
+)
+SELECT * FROM subtree;</code></pre>
+<p>只在巡检发现 <code>wbs_code</code> 与 <code>parent_id</code> 不一致（I-10 告警）时使用，正常路径永不走递归。</p>
+<h4>6.10.3 甘特视窗取数（分页 + 时间裁剪）</h4>
+<pre class="ascii"><code>SELECT id, task_id, parent_id, wbs_code, is_summary, name,
+       plan_start, plan_finish, duration_minutes, is_milestone,
+       time_locked, status, progress, owner_id, version
+FROM task
+WHERE plan_id = :planId
+  AND deleted_at IS NULL
+  AND plan_finish &gt;= :viewStart
+  AND plan_start  &lt;= :viewEnd
+ORDER BY plan_start, wbs_code
+LIMIT :limit OFFSET :offset;</code></pre>
+<p>甘特不用「一次性全量加载」：5000 任务全字段约 3MB JSON，首屏 2s 指标会破。做法是「视窗时间范围 + 分页」，横向滚动时按新视窗重新取数，已加载的保持在前端 Map 中不重复请求。</p>
+<h3>6.11 容量与保留</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>表</th><th>三年估算</th><th>备注</th></tr></thead>
+<tbody>
+<tr><td>task</td><td>3000 万行 / ~12GB</td><td>单计划 5000、约 200 个计划年度量</td></tr>
+<tr><td>dependency</td><td>9000 万行 / ~8GB</td><td>每任务约 3 条依赖</td></tr>
+<tr><td>sch_change_item</td><td>3 亿行 / ~45GB</td><td>最大表，需按月分区（见下）</td></tr>
+<tr><td>audit_log</td><td>1.5 亿行 / ~40GB</td><td>已分区，保留 36 个月</td></tr>
+<tr><td>task_custom_value</td><td>3000 万行 / ~20GB</td><td>JSONB 体积大</td></tr>
+</tbody></table></div>
+<p><code>sch_change_item</code> 在数据量超过 5000 万行后必须改为按月分区，脚本预留 <code>V20270101__partition_change_item.sql</code>（本期不启用，容量触发时执行）。</p>
+<hr/>
+<h2>七、接口详细设计</h2>
+<h3>7.1 通用约定</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>项</th><th>约定</th></tr></thead>
+<tbody>
+<tr><td>基址</td><td><code>/api/v1</code></td></tr>
+<tr><td>认证</td><td>网关注入 <code>X-User-Id</code>、<code>X-User-Dept</code>，应用内不解析令牌</td></tr>
+<tr><td>编码</td><td>UTF-8，<code>Content-Type: application/json</code></td></tr>
+<tr><td>时间</td><td>ISO-8601 带偏移，如 <code>2026-12-12T22:00:00+08:00</code></td></tr>
+<tr><td>分页</td><td><code>page</code>（从 1）、<code>size</code>（默认 50，上限 200）</td></tr>
+<tr><td>响应包装</td><td><code>{ "code": "0", "message": "ok", "data": {...}, "traceId": "..." }</code></td></tr>
+<tr><td>幂等</td><td>所有写接口接受 <code>Idempotency-Key</code> 头，重复 30 分钟内返回首次结果</td></tr>
+<tr><td>乐观锁</td><td>更新类接口必须带 <code>version</code>，不匹配返回 409</td></tr>
+<tr><td>限流</td><td>按用户 100 QPS；导出类接口 5 次/分钟</td></tr>
+</tbody></table></div>
+<h3>7.2 核心接口清单</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>编号</th><th>方法</th><th>路径</th><th>功能编号</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>A-01</td><td>GET</td><td><code>/plans/{planId}/tasks/tree</code></td><td>F-4.1.1</td><td>任务树（懒加载子节点）</td></tr>
+<tr><td>A-02</td><td>POST</td><td><code>/plans/{planId}/tasks</code></td><td>F-4.1.2</td><td>新建任务</td></tr>
+<tr><td>A-03</td><td>PATCH</td><td><code>/tasks/{taskPk}</code></td><td>F-4.1.3</td><td>更新任务字段（部分更新）</td></tr>
+<tr><td>A-04</td><td>DELETE</td><td><code>/tasks/{taskPk}</code></td><td>F-4.1.4</td><td>删除任务（含子树）</td></tr>
+<tr><td>A-05</td><td>POST</td><td><code>/tasks/{taskPk}/move</code></td><td>F-4.1.5/4.1.6</td><td>移动/升降级（统一入口）</td></tr>
+<tr><td>A-06</td><td>POST</td><td><code>/plans/{planId}/tasks/reorder</code></td><td>F-4.1.5</td><td>批量排序</td></tr>
+<tr><td>A-07</td><td>POST</td><td><code>/tasks/{taskPk}/duration</code></td><td>F-4.2.4</td><td>改工期（带单位）</td></tr>
+<tr><td>A-08</td><td>POST</td><td><code>/tasks/{taskPk}/dependencies</code></td><td>F-4.3.1</td><td>加依赖</td></tr>
+<tr><td>A-09</td><td>DELETE</td><td><code>/dependencies/{depId}</code></td><td>F-4.3.2</td><td>删依赖</td></tr>
+<tr><td>A-10</td><td>POST</td><td><code>/plans/{planId}/reschedule/preview</code></td><td>F-4.4.1</td><td>重算预览</td></tr>
+<tr><td>A-11</td><td>POST</td><td><code>/plans/{planId}/reschedule/apply</code></td><td>F-4.4.2</td><td>应用变更集</td></tr>
+<tr><td>A-12</td><td>POST</td><td><code>/change-sets/{id}/undo</code></td><td>F-4.4.6</td><td>撤销</td></tr>
+<tr><td>A-13</td><td>POST</td><td><code>/plans/{planId}/baselines</code></td><td>F-4.9.1</td><td>发布基线</td></tr>
+<tr><td>A-14</td><td>GET</td><td><code>/plans/{planId}/gantt</code></td><td>F-4.7.1</td><td>甘特视窗数据</td></tr>
+<tr><td>A-15</td><td>POST</td><td><code>/plans/{planId}/exports</code></td><td>F-4.8.1</td><td>发起导出（异步）</td></tr>
+<tr><td>A-16</td><td>GET</td><td><code>/exports/{jobId}</code></td><td>F-4.8.1</td><td>查询导出进度</td></tr>
+<tr><td>A-17</td><td>POST</td><td><code>/plans/{planId}/imports</code></td><td>F-4.8.2</td><td>上传并解析</td></tr>
+<tr><td>A-18</td><td>POST</td><td><code>/imports/{jobId}/apply</code></td><td>F-4.8.3</td><td>应用导入</td></tr>
+<tr><td>A-19</td><td>POST</td><td><code>/tasks/{taskPk}/lock</code></td><td>F-4.6.3</td><td>获取编辑锁</td></tr>
+<tr><td>A-20</td><td>DELETE</td><td><code>/tasks/{taskPk}/lock</code></td><td>F-4.6.3</td><td>释放编辑锁</td></tr>
+</tbody></table></div>
+<h3>7.3 关键接口报文明细</h3>
+<h4>A-02 新建任务</h4>
+<pre class="ascii"><code>POST /api/v1/plans/1024/tasks
+Idempotency-Key: 8f2c1b9e-4a3d-4f7c-9b2e-5d1a6c3e7f01
+
+{
+  "parentPk": 88231,
+  "name": "核心系统数据库切换",
+  "systemId": 12,
+  "stageId": 3,
+  "duration": { "value": 45, "unit": "MINUTE" },
+  "ownerId": 20031,
+  "executorIds": [20031, 20045],
+  "isMilestone": false,
+  "manualTaskId": null
+}</code></pre>
+<p>响应 201：</p>
+<pre class="ascii"><code>{
+  "code": "0",
+  "data": {
+    "taskPk": 88245,
+    "taskId": "000327",
+    "wbsCode": "3.2.1",
+    "version": 0
+  },
+  "traceId": "a1b2c3d4"
+}</code></pre>
+<p>校验顺序（不可调换，先廉价后昂贵）：DTO 注解校验 → 计划状态可编辑 → 父任务存在且同计划 → 层级深度 → 工期合法 → 取号 → 落库 → 重排父层。</p>
+<h4>A-05 移动任务</h4>
+<pre class="ascii"><code>{
+  "newParentPk": 88231,
+  "newSortNo": 2,
+  "expectedVersion": 7
+}</code></pre>
+<p>响应：</p>
+<pre class="ascii"><code>{
+  "code": "0",
+  "data": {
+    "taskPk": 88245,
+    "wbsCode": "3.2.2",
+    "affectedTaskCount": 14
+  }
+}</code></pre>
+<p><code>affectedTaskCount</code> 用于前端提示「本次移动影响了 14 个节点的编号」，并在甘特上做一次性高亮动画。</p>
+<p>冲突响应 409：</p>
+<pre class="ascii"><code>{
+  "code": "E30220",
+  "message": "该任务已被他人修改，请刷新后重试",
+  "data": { "currentVersion": 9, "currentWbsCode": "3.2.3" },
+  "traceId": "a1b2c3d4"
+}</code></pre>
+<h4>A-10 / A-11 重算预览与应用</h4>
+<p>预览请求：</p>
+<pre class="ascii"><code>{ "seeds": [88245], "cause": "MANUAL" }</code></pre>
+<p>预览响应（截断示例）：</p>
+<pre class="ascii"><code>{
+  "code": "0",
+  "data": {
+    "previewToken": "pv_7f3a91c2",
+    "expiresInSeconds": 300,
+    "summary": { "changed": 37, "conflicts": 1, "totalDurationDeltaMinutes": 120 },
+    "items": [
+      { "taskPk": 88245, "taskId": "000327", "field": "plan_finish",
+        "before": "2026-12-12T23:15:00+08:00", "after": "2026-12-12T23:45:00+08:00" }
+    ],
+    "conflicts": [
+      { "taskPk": 88290, "taskId": "000371", "type": "CONSTRAINT_BROKEN",
+        "message": "任务已锁定完成时间，但前驱要求晚于该时间 30 分钟" }
+    ]
+  }
+}</code></pre>
+<p>应用请求：</p>
+<pre class="ascii"><code>{ "previewToken": "pv_7f3a91c2", "acceptConflicts": true, "remark": "调整DB切换耗时" }</code></pre>
+<p>应用阶段的三个必做动作：取回预览 → 逐任务比对 version → 单事务写入并生成 <code>sch_change_set</code>。<code>acceptConflicts=false</code> 时若存在冲突直接拒绝。</p>
+<h4>A-14 甘特视窗</h4>
+<pre class="ascii"><code>GET /api/v1/plans/1024/gantt?viewStart=2026-12-12T18:00:00%2B08:00&amp;viewEnd=2026-12-13T06:00:00%2B08:00&amp;page=1&amp;size=500</code></pre>
+<p>响应中每个任务附带 <code>rowIndex</code>（渲染顺序）与 <code>hasChildren</code>，供虚拟滚动做占位计算；汇总任务额外带 <code>collapsed</code> 状态。</p>
+<h4>A-19 编辑锁</h4>
+<pre class="ascii"><code>{ "ttlSeconds": 30 }</code></pre>
+<p>成功返回 <code>{ "lockToken": "lk_9a1f", "expiresAt": "..." }</code>；已被他人持有时返回 409 并附持有人显示名与剩余秒数。</p>
+<h3>7.4 WebSocket 事件</h3>
+<p>端点 <code>/ws/plan/{planId}</code>，握手时校验用户是否该计划成员。消息统一信封：</p>
+<pre class="ascii"><code>{ "type": "TASK_UPDATED", "planId": 1024, "seq": 183,
+  "payload": { "taskPk": 88245, "fields": ["plan_finish"], "version": 9, "operatorName": "张三" },
+  "ts": "2026-12-12T22:31:05+08:00" }</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>事件</th><th>触发</th><th>前端动作</th></tr></thead>
+<tbody>
+<tr><td><code>TASK_UPDATED</code></td><td>字段变更落库</td><td>若本端未编辑该行则直接更新；正在编辑则提示冲突</td></tr>
+<tr><td><code>TASK_STRUCTURE_CHANGED</code></td><td>重排完成</td><td>重排序号与 WBS，不重取全量</td></tr>
+<tr><td><code>TASKS_BULK_UPDATED</code></td><td>批量重算落库</td><td>按 100ms 窗口聚合刷新</td></tr>
+<tr><td><code>LOCK_ACQUIRED</code> / <code>LOCK_RELEASED</code></td><td>编辑锁变化</td><td>更新行角标</td></tr>
+<tr><td><code>CHANGE_SET_APPLIED</code></td><td>变更集应用</td><td>提示「张三刚刚调整了时间」，可一键查看差异</td></tr>
+<tr><td><code>BASELINE_PUBLISHED</code></td><td>基线发布</td><td>切换为只读视图并提示</td></tr>
+</tbody></table></div>
+<p><code>seq</code> 单调递增，前端据此丢弃乱序消息。断线重连后带 <code>lastSeq</code> 请求补发（服务端保留最近 500 条环形缓冲），补不到则整页刷新——不做离线合并。</p>
+<h3>7.5 对外集成接口</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>方向</th><th>接口</th><th>协议</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>被调用</td><td>变更单查询</td><td>REST</td><td>按变更单号取基本信息，用于计划关联</td></tr>
+<tr><td>被调用</td><td>组织人员查询</td><td>REST</td><td>解析 user_id 到姓名/部门，带 5 分钟缓存</td></tr>
+<tr><td>调用出</td><td>变更单状态回写</td><td>REST</td><td>计划发布后回写已排期标记，失败进重试队列</td></tr>
+<tr><td>调用出</td><td>统一消息推送</td><td>REST</td><td>割接提醒、超时预警</td></tr>
+<tr><td>调用出</td><td>监控埋点</td><td>OpenTelemetry</td><td>OTLP 到行内 Collector</td></tr>
+</tbody></table></div>
+<p>对外调用统一走 <code>ExternalGateway</code>，配置超时（连接 2s / 读 5s）、重试（幂等接口 2 次，退避 1s/3s）、熔断（10 次失败率 &gt;50% 熔断 60s）。</p>
+<hr/>
+<h2>八、并发与事务详细设计</h2>
+<h3>8.1 双层控制的职责划分</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>机制</th><th>粒度</th><th>目的</th><th>实现</th></tr></thead>
+<tbody>
+<tr><td>乐观锁</td><td>行（任务）</td><td>防静默覆盖，保证正确性</td><td><code>task.version</code></td></tr>
+<tr><td>编辑锁</td><td>行（任务）</td><td>防两人同时改同一格，改善体验</td><td>Redis + TTL</td></tr>
+</tbody></table></div>
+<p>两者不是二选一：乐观锁是<strong>底线</strong>（即使编辑锁失效也不会丢数据），编辑锁是<strong>体验优化</strong>（提前告知，避免白干）。因此编辑锁可以降级（Redis 挂了就不提供锁），乐观锁不可降级。</p>
+<h3>8.2 乐观锁实现</h3>
+<pre class="ascii"><code>UPDATE task
+SET plan_finish = :f, version = version + 1, updated_at = now(), updated_by = :uid
+WHERE id = :id AND version = :expectedVersion AND deleted_at IS NULL;</code></pre>
+<p><code>affectedRows == 0</code> 即冲突，抛 <code>ConflictException</code> 并回查当前值返回给前端。禁止用 <code>SELECT ... FOR UPDATE</code> 替代：悲观锁在 50 人协同下会把整条链路串行化，且长事务易导致连接池耗尽。</p>
+<p>批量更新用 <code>UNNEST</code> 一次提交，减少往返：</p>
+<pre class="ascii"><code>UPDATE task t
+SET plan_start  = v.s,
+    plan_finish = v.f,
+    version     = t.version + 1
+FROM unnest(:ids::bigint[], :starts::timestamptz[], :finishes::timestamptz[],
+            :versions::int[]) AS v(id, s, f, ver)
+WHERE t.id = v.id AND t.version = v.ver;</code></pre>
+<p>若 <code>affectedRows != ids.length</code>，说明有版本漂移，回滚整批并返回冲突任务清单。用 <code>UNNEST</code> 而非 <code>CASE WHEN</code>，是因为 5000 行时 SQL 文本长度与解析开销差一个数量级。</p>
+<h3>8.3 编辑锁实现</h3>
+<p>Redis key：<code>lock:task:{taskPk}</code>，value 为 <code>{userId}:{token}</code>，TTL 30s，获取成功后每 10s 续期。</p>
+<p>获取用 Lua 保证原子：</p>
+<pre class="ascii"><code>-- KEYS[1]=lock key, ARGV[1]=value, ARGV[2]=ttlMillis
+if redis.call('SET', KEYS[1], ARGV[1], 'NX', 'PX', ARGV[2]) then
+    return 1
+else
+    return 0
+end</code></pre>
+<p>释放必须校验持有者（防止 A 释放了 B 的锁）：</p>
+<pre class="ascii"><code>if redis.call('GET', KEYS[1]) == ARGV[1] then
+    return redis.call('DEL', KEYS[1])
+else
+    return 0
+end</code></pre>
+<p>续期同理（GET 比对后 PEXPIRE）。三种情况的处理：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>情况</th><th>处理</th></tr></thead>
+<tbody>
+<tr><td>续期失败（锁已过期被别人拿走）</td><td>停止续期，前端弹出「你的编辑已失效」并回滚未提交内容</td></tr>
+<tr><td>Redis 不可用</td><td>降级为无锁模式，仅靠乐观锁兜底，日志 WARN</td></tr>
+<tr><td>浏览器崩溃未释放</td><td>TTL 自然过期（最多 30s），无需人工干预</td></tr>
+</tbody></table></div>
+<p>TTL 30s 的取值权衡：太短会在正常思考时被抢锁，太长会让崩溃后的锁空置。30s + 10s 续期是多次实践后的折中。</p>
+<h3>8.4 事务模板</h3>
+<p>应用层统一写法，避免各自为政：</p>
+<pre class="ascii"><code>@Service
+public class RescheduleService {
+
+    @Transactional(rollbackFor = Exception.class, timeout = 10)
+    public ApplyResult apply(String previewToken, boolean acceptConflicts, Long operatorId) {
+        ChangeSet cs = previewStore.take(previewToken);            // 取出即删除，防重放
+        if (cs == null) throw new BusinessException(E30410);       // 预览已过期
+
+        cs.ensureNoConflictUnless(acceptConflicts);
+
+        List&lt;Task&gt; current = taskRepo.findByIds(cs.affectedTaskPks());
+        cs.assertVersionsMatch(current);                            // 冲突即抛，早失败
+
+        taskRepo.saveAll(cs.applyTo(current));                      // UNNEST 批量
+        ChangeSet saved = changeSetRepo.save(cs);
+        auditLog.write(AuditAction.RESCHEDULE, cs.summary(), operatorId);
+        messageTable.enqueue(new ChangeSetAppliedEvent(saved.id()));  // 同事务写本地消息表
+        return ApplyResult.of(saved);
+    }
+}</code></pre>
+<p>约束：<code>timeout = 10</code> 秒是上限，实测应在 300ms 内；超过 3 秒即视为异常并打告警日志（不影响提交）。</p>
+<h3>8.5 本地消息表</h3>
+<p>跨进程副作用（WS 广播、通知、回写变更单）不允许在业务事务内直接调用，用本地消息表保证最终一致：</p>
+<pre class="ascii"><code>CREATE TABLE msg_outbox (
+    id          bigserial PRIMARY KEY,
+    topic       varchar(64) NOT NULL,
+    payload     jsonb       NOT NULL,
+    status      varchar(16) NOT NULL DEFAULT 'PENDING',  -- PENDING/SENT/FAILED
+    retry_count integer     NOT NULL DEFAULT 0,
+    next_retry_at timestamptz NOT NULL DEFAULT now(),
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_outbox_pending ON msg_outbox(next_retry_at) WHERE status = 'PENDING';</code></pre>
+<p>由 <code>cutplan-adapter-job</code> 每 2 秒扫描（<code>SELECT ... FOR UPDATE SKIP LOCKED LIMIT 100</code>），失败按 1s/5s/30s/5min 退避，超过 10 次转 <code>FAILED</code> 并告警。<code>SKIP LOCKED</code> 保证多实例部署时不重复消费。</p>
+<h3>8.6 批量操作分片</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>操作</th><th>分片</th><th>事务</th></tr></thead>
+<tbody>
+<tr><td>批量更新任务字段</td><td>500 行/批</td><td>单事务（整体成功或失败）</td></tr>
+<tr><td>大批重算落库</td><td>1000 行/批</td><td>单事务，<code>UNNEST</code> 一次提交</td></tr>
+<tr><td>导入应用</td><td>500 行/批</td><td>单事务，失败全回滚</td></tr>
+<tr><td>导出 10 万行</td><td>2000 行/批写 SXSSF</td><td>无事务（只读 + 文件流）</td></tr>
+</tbody></table></div>
+<p>「批量」绝不等于「允许部分成功」。导入、重算、批量改字段三类操作必须全成或全败——这是需求中反复强调的「原子性」在实现层的落点。</p>
+<h3>8.7 死锁预防</h3>
+<p>统一加锁顺序：<strong>先按 <code>task.id</code> 升序，再按变更集顺序</strong>。所有批量更新在进入事务前对目标 ID 排序。跨聚合操作（任务 + 依赖）固定先任务后依赖。这条规则写进 code review checklist，历史上 80% 的死锁来自顺序不一致。</p>
+<h3>8.8 并发场景验证矩阵</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>场景</th><th>期望行为</th></tr></thead>
+<tbody>
+<tr><td>两人同时改同一任务的工期</td><td>后者收到 409，含当前值</td></tr>
+<tr><td>一人改工期，另一人同时拖拽位置</td><td>都成功（位置与时间互不干扰）</td></tr>
+<tr><td>重算应用期间有人改闭包内任务</td><td>应用失败，提示重新预览</td></tr>
+<tr><td>重算应用期间有人改闭包外任务</td><td>应用成功，不影响</td></tr>
+<tr><td>两实例同时消费 outbox</td><td>无重复消费（<code>SKIP LOCKED</code>）</td></tr>
+<tr><td>获取编辑锁后浏览器崩溃</td><td>30s 后锁自动释放，他人可编辑</td></tr>
+<tr><td>撤销一个已被后续变更覆盖的变更集</td><td>拒绝，E30402</td></tr>
+<tr><td>导入时同一编号出现两次</td><td>解析期即报错，不进入应用阶段</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>九、前端详细设计</h2>
+<p>技术栈：Vue 3.4 + TypeScript 5 + Vite 5 + Pinia + Vue Router；甘特图<strong>自研 Canvas 渲染</strong>（架构 ADR-03），不引第三方甘特库。</p>
+<h3>9.1 目录结构</h3>
+<pre class="ascii"><code>cutplan-web/src/
+├── api/                     接口封装（按模块一个文件，统一 axios 实例）
+│   ├── client.ts           拦截器：traceId、错误码映射、409 冲突处理
+│   ├── task.ts  plan.ts  schedule.ts  io.ts
+├── stores/                  Pinia
+│   ├── planStore.ts        当前计划、权限、日历
+│   ├── taskStore.ts        任务 Map + 树结构 + 索引
+│   ├── ganttStore.ts       视窗、缩放、选中、折叠
+│   └── wsStore.ts          连接状态、seq、订阅
+├── components/
+│   ├── gantt/              GanttCanvas.vue, TimeAxis.vue, BarRenderer.vue,
+│   │                       DependencyLayer.vue, HitTester.ts
+│   ├── tree/               TaskTree.vue, TreeNode.vue, DragGhost.vue
+│   ├── editor/             TaskDrawer.vue, DurationInput.vue, DependencyEditor.vue
+│   └── common/             VirtualList.vue, ConflictDialog.vue, DiffPreview.vue
+├── composables/            useDrag.ts, useVirtualScroll.ts, useResizeObserver.ts
+├── workers/                formula.worker.ts, layout.worker.ts
+├── views/                  PlanListView.vue, GanttView.vue, TaskTableView.vue,
+│                           ImportView.vue, BaselineView.vue
+└── utils/                  time.ts（刻度换算）, color.ts, perf.ts</code></pre>
+<h3>9.2 状态模型</h3>
+<p>任务数据只存一份：<code>Map&lt;taskPk, TaskVO&gt;</code> 作为唯一数据源，树结构与排序索引由 Map 派生。</p>
+<pre class="ascii"><code>interface TaskState {
+  byId: Map&lt;number, TaskVO&gt;;          // 唯一数据源
+  childrenIndex: Map&lt;number | 0, number[]&gt;;  // parentPk -&gt; 子节点 pk 数组（已排序）
+  flatRows: number[];                 // 当前展开状态下的可见行顺序
+  dirtyIds: Set&lt;number&gt;;              // 本地未提交的编辑
+}</code></pre>
+<p>设计理由：如果同时维护「树结构」和「扁平数组」两份，任何一次增删改都要双写，必然出现不一致。派生结构的重算成本很低（5000 行约 2ms），用 <code>computed</code> 缓存即可。</p>
+<h3>9.3 甘特渲染管线</h3>
+<p>五段流水，任意一段都可单独优化：</p>
+<pre class="ascii"><code>[1] 数据    视窗请求 -&gt; 合并进 byId -&gt; 派生 flatRows
+[2] 布局    行高、任务条 x/y/w、依赖线路径 -&gt; LayoutResult（可放 Worker）
+[3] 虚拟化  按 scrollTop 计算可见行区间 [startIdx, endIdx]
+[4] 绘制    Canvas 分层：背景层 / 条层 / 依赖层 / 交互层
+[5] 命中    鼠标坐标 -&gt; 最近的条 / 依赖线 / 折叠箭头</code></pre>
+<h4>9.3.1 分层 Canvas</h4>
+<p>四个 <code>&lt;canvas&gt;</code> 叠放，只重绘变化的层：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>层</th><th>内容</th><th>重绘触发</th></tr></thead>
+<tbody>
+<tr><td>背景层</td><td>网格、非工作时段底纹、今天竖线</td><td>视窗/缩放变化</td></tr>
+<tr><td>条层</td><td>任务条、进度、里程碑菱形</td><td>任务数据变化</td></tr>
+<tr><td>依赖层</td><td>折线 + 箭头</td><td>依赖或布局变化</td></tr>
+<tr><td>交互层</td><td>选框、hover 高亮、拖拽预览</td><td>鼠标事件（高频）</td></tr>
+</tbody></table></div>
+<p>单层全量重绘 5000 条在 M4 上约 12ms；分层后鼠标移动只重绘交互层，约 1ms。这是满足「拖拽 60fps」的关键。</p>
+<h4>9.3.2 五档刻度</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>档位</th><th>主刻度</th><th>次刻度</th><th>一屏跨度</th><th>像素/小时</th></tr></thead>
+<tbody>
+<tr><td>L1</td><td>月</td><td>日</td><td>6 个月</td><td>0.5</td></tr>
+<tr><td>L2</td><td>周</td><td>日</td><td>6 周</td><td>3</td></tr>
+<tr><td>L3</td><td>日</td><td>6 小时</td><td>10 天</td><td>12</td></tr>
+<tr><td>L4</td><td>6 小时</td><td>1 小时</td><td>3 天</td><td>40</td></tr>
+<tr><td>L5</td><td>1 小时</td><td>15 分钟</td><td>12 小时</td><td>120</td></tr>
+</tbody></table></div>
+<p>刻度切换时保持「视窗中心时间不变」，否则用户缩放后会丢失上下文。换算函数集中在 <code>utils/time.ts</code>，禁止组件内各算各的。</p>
+<p>投产割接场景的实际主战场是 L4/L5（小时级精度），L1/L2 用于整体排布评估。</p>
+<h4>9.3.3 命中测试</h4>
+<p>不做逐条碰撞检测，用<strong>时间索引 + 行区间</strong>两级过滤：</p>
+<pre class="ascii"><code>function hitTest(x: number, y: number): HitResult | null {
+  const row = Math.floor((y + scrollTop) / ROW_HEIGHT);
+  const pk = flatRows[row];
+  if (pk == null) return null;
+  const bar = layout.bars.get(pk)!;
+  if (x &gt;= bar.x &amp;&amp; x &lt;= bar.x + bar.w) return { type: 'bar', pk, edge: edgeOf(x, bar) };
+  return { type: 'row', pk };
+}</code></pre>
+<p><code>edgeOf</code> 返回 <code>START</code> / <code>END</code> / <code>BODY</code>，决定了拖拽是「改开始」还是「改工期」还是「整体平移」。这个三分法是拖拽体验的核心。</p>
+<h3>9.4 拖拽状态机</h3>
+<pre class="ascii"><code>IDLE
+ ├─ mousedown on bar edge=START ──&gt; RESIZING_START
+ ├─ mousedown on bar edge=END   ──&gt; RESIZING_END
+ ├─ mousedown on bar body       ──&gt; MOVING
+ ├─ mousedown on tree node      ──&gt; STRUCTURE_DRAG
+ └─ mousedown on dependency dot ──&gt; LINKING</code></pre>
+<p>每个状态必须明确四件事：允许的落点、预览的绘制、松手后的命令、取消条件（Esc / 右键 / 移出画布）。</p>
+<div class="table-wrap"><table>
+<thead><tr><th>状态</th><th>松手后调用</th><th>是否触发重算</th></tr></thead>
+<tbody>
+<tr><td>RESIZING_START</td><td><code>PATCH /tasks/{pk}</code> 改 <code>planStart</code></td><td>是（预览后应用）</td></tr>
+<tr><td>RESIZING_END</td><td><code>PATCH /tasks/{pk}</code> 改 <code>duration</code></td><td>是</td></tr>
+<tr><td>MOVING</td><td><code>PATCH /tasks/{pk}</code> 改 <code>planStart</code>+<code>planFinish</code></td><td>是</td></tr>
+<tr><td>STRUCTURE_DRAG</td><td><code>POST /tasks/{pk}/move</code></td><td><strong>否</strong></td></tr>
+<tr><td>LINKING</td><td><code>POST /tasks/{pk}/dependencies</code></td><td>是</td></tr>
+</tbody></table></div>
+<p>对齐策略：拖拽时按当前档位吸附（L5 吸附 15 分钟，L4 吸附 1 小时）。按住 <code>Alt</code> 取消吸附，用于精确到分钟的场景。吸附值来自刻度配置，不硬编码。</p>
+<p>拖拽期间<strong>不请求后端</strong>，松手后才发命令；预览期间显示虚线占位与预计影响条数（前端粗略估算：下游节点数 × 1）。这样即使 50 人协同，也不会因为拖动产生请求风暴。</p>
+<h3>9.5 冲突处理（前端侧）</h3>
+<p>三种冲突，三种处理，不能混为一谈：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>类型</th><th>触发</th><th>UI</th></tr></thead>
+<tbody>
+<tr><td>版本冲突</td><td>409 <code>E30220</code></td><td>弹窗展示「你的值 / 他的值 / 当前值」三列，让用户选保留哪个</td></tr>
+<tr><td>编辑锁冲突</td><td>409 <code>E30221</code></td><td>行级提示「张三正在编辑」，禁止进入编辑态，不弹窗</td></tr>
+<tr><td>预览过期</td><td><code>E30410</code></td><td>轻提示「计划已变化，正在重新计算」，自动重跑预览</td></tr>
+</tbody></table></div>
+<p>版本冲突弹窗<strong>不允许默认选中任何一方</strong>，必须用户显式点选。默认值会导致「一路回车覆盖别人数据」，是协同系统最危险的设计。</p>
+<h3>9.6 WebSocket 客户端</h3>
+<pre class="ascii"><code>const backoff = [1000, 2000, 5000, 10000, 30000];   // 上限 30s
+// 重连后：{ type: 'RESUME', lastSeq }；服务端补发或返回 RESYNC 指令</code></pre>
+<p>规则：</p>
+<ul>
+<li>只在甘特/表格页建立连接，离开即断开（避免 200 人常驻连接）。</li>
+<li>收到 <code>TASK_UPDATED</code> 时若 <code>dirtyIds</code> 含该任务，不覆盖本地值，改为标记「远端已改」角标。</li>
+<li><code>TASKS_BULK_UPDATED</code> 按 100ms 窗口合并，一次渲染。</li>
+<li>连接断开超过 60s 或收到 <code>RESYNC</code>，整页重新拉取（不做增量合并，简单可靠）。</li>
+</ul>
+<h3>9.7 性能预算</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>指标</th><th>目标</th><th>手段</th></tr></thead>
+<tbody>
+<tr><td>首屏可交互</td><td>≤ 2s</td><td>路由懒加载、树按层加载、甘特首屏只取视窗</td></tr>
+<tr><td>1000 任务甘特渲染</td><td>≤ 3s</td><td>分层 Canvas + 虚拟滚动</td></tr>
+<tr><td>拖拽帧率</td><td>≥ 50fps</td><td>只重绘交互层</td></tr>
+<tr><td>5000 行表格滚动</td><td>无白屏</td><td>虚拟列表（行高固定 32px）</td></tr>
+<tr><td>公式列计算（10 列 × 5000 行）</td><td>≤ 300ms</td><td>Web Worker，不阻塞主线程</td></tr>
+<tr><td>内存占用</td><td>&lt; 400MB</td><td>Map 存精简 VO，不存冗余字段</td></tr>
+</tbody></table></div>
+<p><code>layout.worker.ts</code> 负责把任务数据算成条的坐标，主线程只负责绘制。5000 条布局约 8ms，放主线程也可接受，但放 Worker 可以彻底消除长任务对拖拽的影响。</p>
+<hr/>
+<h2>十、异常与错误码</h2>
+<h3>10.1 错误码分段</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>段</th><th>范围</th><th>含义</th></tr></thead>
+<tbody>
+<tr><td>E1xxxx</td><td>通用</td><td>参数、鉴权、限流、系统</td></tr>
+<tr><td>E2xxxx</td><td>计划</td><td>计划状态、成员、日历</td></tr>
+<tr><td>E3xxxx</td><td>任务与结构</td><td>编号、层级、字段、依赖</td></tr>
+<tr><td>E4xxxx</td><td>排程与变更集</td><td>重算、冲突、撤销</td></tr>
+<tr><td>E5xxxx</td><td>工期与公式</td><td>换算、表达式</td></tr>
+<tr><td>E6xxxx</td><td>导入导出</td><td>模板、映射、解析</td></tr>
+</tbody></table></div>
+<h3>10.2 错误码全表</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>码</th><th>HTTP</th><th>消息</th><th>触发条件</th></tr></thead>
+<tbody>
+<tr><td>E10001</td><td>400</td><td>参数校验失败：{0}</td><td>DTO 校验不通过</td></tr>
+<tr><td>E10002</td><td>401</td><td>未登录或登录已失效</td><td>网关注入头缺失</td></tr>
+<tr><td>E10003</td><td>403</td><td>无该计划的{0}权限</td><td>角色不足</td></tr>
+<tr><td>E10004</td><td>429</td><td>请求过于频繁，请稍后再试</td><td>限流</td></tr>
+<tr><td>E10005</td><td>500</td><td>系统繁忙，请稍后重试</td><td>未捕获异常</td></tr>
+<tr><td>E10006</td><td>503</td><td>依赖服务不可用：{0}</td><td>外部系统熔断</td></tr>
+<tr><td>E20001</td><td>409</td><td>计划当前状态（{0}）不允许该操作</td><td>状态机拦截</td></tr>
+<tr><td>E20002</td><td>404</td><td>计划不存在</td><td>planId 无效</td></tr>
+<tr><td>E20003</td><td>400</td><td>计划开始时间必须早于结束时间</td><td>计划创建/修改</td></tr>
+<tr><td>E20004</td><td>400</td><td>日历不存在或不属于该计划</td><td>calendarId 无效</td></tr>
+<tr><td>E30101</td><td>400</td><td>编号必须为 6 位纯数字</td><td>手工编号格式错</td></tr>
+<tr><td>E30102</td><td>409</td><td>编号池已耗尽（上限 999999）</td><td>序列越界</td></tr>
+<tr><td>E30103</td><td>409</td><td>编号 {0} 已被占用</td><td>手工编号重复</td></tr>
+<tr><td>E30104</td><td>400</td><td>任务编号创建后不可修改</td><td>尝试改 task_id</td></tr>
+<tr><td>E30105</td><td>409</td><td>编号 {0} 已作废，不可复用</td><td>命中作废表</td></tr>
+<tr><td>E30201</td><td>400</td><td>子任务与父任务必须属于同一计划</td><td>跨计划挂载</td></tr>
+<tr><td>E30202</td><td>400</td><td>层级深度超过上限（8 层）</td><td>V2</td></tr>
+<tr><td>E30203</td><td>400</td><td>不能将任务移动到自身或其子任务下</td><td>V3</td></tr>
+<tr><td>E30204</td><td>400</td><td>汇总任务工期由子任务自动汇总，不可直接修改</td><td>改汇总工期</td></tr>
+<tr><td>E30205</td><td>400</td><td>里程碑工期必须为 0</td><td>里程碑设工期</td></tr>
+<tr><td>E30206</td><td>409</td><td>有 {0} 条外部依赖指向待删除任务，请确认后重试</td><td>删任务</td></tr>
+<tr><td>E30207</td><td>500</td><td>任务结构数据不一致，请联系管理员（{0}）</td><td>巡检发现 WBS 漂移</td></tr>
+<tr><td>E30208</td><td>409</td><td>该任务已完成，修改时间需二次确认</td><td>I-12</td></tr>
+<tr><td>E30209</td><td>400</td><td>里程碑任务不能包含子任务</td><td>V4</td></tr>
+<tr><td>E30210</td><td>400</td><td>已锁定时间的汇总任务不能跨父移动</td><td>V5</td></tr>
+<tr><td>E30211</td><td>400</td><td>目标位置超出同级范围</td><td>V6</td></tr>
+<tr><td>E30212</td><td>409</td><td>已发布基线的计划不允许结构性变更</td><td>V7</td></tr>
+<tr><td>E30220</td><td>409</td><td>该任务已被他人修改，请刷新后重试</td><td>乐观锁冲突</td></tr>
+<tr><td>E30221</td><td>409</td><td>{0} 正在编辑该任务</td><td>编辑锁被占</td></tr>
+<tr><td>E30222</td><td>404</td><td>任务不存在或已删除</td><td>pk 无效</td></tr>
+<tr><td>E30301</td><td>400</td><td>依赖关系不能形成闭环</td><td>自环/成环</td></tr>
+<tr><td>E30302</td><td>400</td><td>该依赖会形成循环：{0}</td><td>环路径提示</td></tr>
+<tr><td>E30303</td><td>409</td><td>相同依赖已存在</td><td>唯一约束</td></tr>
+<tr><td>E30304</td><td>400</td><td>依赖的两端任务必须在同一计划</td><td>跨计划依赖</td></tr>
+<tr><td>E30401</td><td>409</td><td>该变更已撤销</td><td>重复撤销</td></tr>
+<tr><td>E30402</td><td>409</td><td>后续已有新的变更，无法撤销</td><td>撤销前置检查</td></tr>
+<tr><td>E30403</td><td>409</td><td>任务 {0} 已被修改，无法撤销</td><td>撤销版本冲突</td></tr>
+<tr><td>E30410</td><td>410</td><td>预览已过期，请重新计算</td><td>previewToken 失效</td></tr>
+<tr><td>E30411</td><td>409</td><td>存在未处理的约束冲突，请确认后重试</td><td>acceptConflicts=false</td></tr>
+<tr><td>E30501</td><td>400</td><td>工期数值不合法（{0}）</td><td>负数/精度超限</td></tr>
+<tr><td>E30502</td><td>400</td><td>公式表达式语法错误：{0}</td><td>解析失败</td></tr>
+<tr><td>E30503</td><td>400</td><td>公式存在循环引用：{0}</td><td>列依赖成环</td></tr>
+<tr><td>E30504</td><td>400</td><td>公式引用了不存在的字段：{0}</td><td>字段键无效</td></tr>
+<tr><td>E30601</td><td>400</td><td>导入模板缺少必填列：{0}</td><td>表头识别失败</td></tr>
+<tr><td>E30602</td><td>400</td><td>第 {0} 行第 {1} 列数据格式错误</td><td>单元格解析失败</td></tr>
+<tr><td>E30603</td><td>409</td><td>导入文件与当前计划版本不匹配</td><td>导入期间计划被改</td></tr>
+<tr><td>E30604</td><td>500</td><td>导出文件生成失败，请重试</td><td>POI/MinIO 异常</td></tr>
+<tr><td>E30605</td><td>413</td><td>文件超过大小限制（{0}MB）</td><td>上传超限</td></tr>
+</tbody></table></div>
+<h3>10.3 异常处理链</h3>
+<pre class="ascii"><code>domain 抛 BusinessException
+   -&gt; application 不捕获（除需补偿的场景）
+       -&gt; adapter GlobalExceptionHandler
+           -&gt; 按 ErrorCode.httpStatus 设响应码
+           -&gt; 组装 { code, message, data, traceId }
+           -&gt; 5xx 额外打 ERROR 日志（含堆栈），4xx 只打 WARN（不含堆栈）</code></pre>
+<p>前端根据 <code>code</code> 前缀分流：<code>E1xxxx</code> 通用提示；<code>E302xx</code> 任务类走行内提示；<code>E304xx</code> 排程类走弹窗；<code>E306xx</code> 导入类走结果面板。<strong>前端不解析 message 文本做判断</strong>，只认 code——否则后端改文案就会破坏前端逻辑。</p>
+<hr/>
+<h2>十一、测试设计</h2>
+<h3>11.1 覆盖目标</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>层</th><th>指标</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>domain</td><td>行覆盖 ≥ 90%，分支覆盖 ≥ 85%</td><td>核心算法必须 100% 分支覆盖</td></tr>
+<tr><td>application</td><td>行覆盖 ≥ 75%</td><td>重点在事务与权限分支</td></tr>
+<tr><td>infrastructure</td><td>行覆盖 ≥ 60%</td><td>仓储用 Testcontainers 跑真 PG</td></tr>
+<tr><td>adapter</td><td>行覆盖 ≥ 70%</td><td>MockMvc 覆盖参数校验与异常映射</td></tr>
+<tr><td>前端</td><td>关键组件 ≥ 60%</td><td>甘特命中测试、拖拽状态机必须测</td></tr>
+</tbody></table></div>
+<h3>11.2 必测清单（不可豁免）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>编号</th><th>测点</th><th>对应验收</th></tr></thead>
+<tbody>
+<tr><td>T-01</td><td>编号生成：并发、跳号、作废、耗尽</td><td>AC-19</td></tr>
+<tr><td>T-02</td><td>WBS 重排：同级/跨父/提升/降级/深度上限</td><td>AC-16/17/18</td></tr>
+<tr><td>T-03</td><td>四类依赖公式 + 负 lag + 软硬混合</td><td>AC-05~08</td></tr>
+<tr><td>T-04</td><td>日历顺延：跨非工作时段、跨零点、节假日</td><td>AC-09</td></tr>
+<tr><td>T-05</td><td>锁定任务在闭包内的处理</td><td>AC-11</td></tr>
+<tr><td>T-06</td><td>5000 任务重算性能（P95 ≤ 3s）</td><td>NFR-03</td></tr>
+<tr><td>T-07</td><td>工期换算：单位切换、日历变更、导出单位</td><td>AC-20</td></tr>
+<tr><td>T-08</td><td>撤销：正常、重复撤销、后续变更多、版本冲突</td><td>AC-14</td></tr>
+<tr><td>T-09</td><td>并发编辑 409 与冲突弹窗数据</td><td>AC-13</td></tr>
+<tr><td>T-10</td><td>导出：1000 行样式保持、公式生效、编号前导零</td><td>AC-15</td></tr>
+<tr><td>T-11</td><td>导入：三策略、错误行收集、环检测</td><td>AC-15</td></tr>
+<tr><td>T-12</td><td>权限：四种角色 × 六类操作矩阵</td><td>NFR-11</td></tr>
+<tr><td>T-13</td><td>审计：不可改、分区、三年可查</td><td>NFR-14</td></tr>
+</tbody></table></div>
+<h3>11.3 黄金用例（回归集）</h3>
+<p>排程规则的业务正确性无法靠断言硬编码，采用「输入 + 期望输出」快照：</p>
+<pre class="ascii"><code>fixtures/golden/
+├── fs-chain.json            A→B→C 链式
+├── diamond.json             A→B,A→C,B→D,C→D 菱形
+├── calendar-night.json      夜间窗口 + 跨零点
+├── locked-mid.json          闭包中段锁定
+├── constraint-mso.json      强制开始约束
+└── large-5000.json          性能基准</code></pre>
+<p>每个用例含 <code>input</code>（任务 + 依赖 + 日历）、<code>seeds</code>、<code>expected</code>（每个任务的 start/finish）。这套用例由业务方逐条签字确认——它同时是<strong>需求歧义的裁决依据</strong>，也是风险 R3（排程规则需真实案例回归）的应对物。</p>
+<h3>11.4 性能测试</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>场景</th><th>数据规模</th><th>目标</th></tr></thead>
+<tbody>
+<tr><td>任务树加载（3 层展开）</td><td>5000 任务</td><td>P95 ≤ 400ms</td></tr>
+<tr><td>重算预览</td><td>5000 任务 / 15000 依赖</td><td>P95 ≤ 3s，内存计算 ≤ 100ms</td></tr>
+<tr><td>甘特视窗取数</td><td>视窗内 800 任务</td><td>P95 ≤ 200ms</td></tr>
+<tr><td>导出</td><td>10 万行</td><td>≤ 60s，内存 ≤ 1GB</td></tr>
+<tr><td>并发编辑</td><td>50 用户同计划</td><td>无死锁，409 率 &lt; 2%</td></tr>
+<tr><td>长稳</td><td>200 在线 8 小时</td><td>无内存泄漏，GC 停顿 &lt; 200ms</td></tr>
+</tbody></table></div>
+<p>压测用 JMeter，脚本与数据集入库（<code>/test/perf/</code>）。性能不达标时的优化顺序固定：SQL 与索引 → 批量写 → 缓存 → 算法，不允许一上来改架构。</p>
+<h3>11.5 验收对照</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>验收标准</th><th>验证方式</th></tr></thead>
+<tbody>
+<tr><td>AC-01~04 任务增删改查</td><td>功能测试 + T-02</td></tr>
+<tr><td>AC-05~11 排程正确性</td><td>黄金用例 + T-03/04/05</td></tr>
+<tr><td>AC-12 冲突提示</td><td>T-09 + 手工双人验证</td></tr>
+<tr><td>AC-13~14 变更集与撤销</td><td>T-08</td></tr>
+<tr><td>AC-15 导入导出</td><td>T-10/11 + 真实模板验证</td></tr>
+<tr><td>AC-16~18 WBS 编排</td><td>T-02</td></tr>
+<tr><td>AC-19~20 编号与工期</td><td>T-01/07</td></tr>
+<tr><td>NFR-01~16</td><td>11.4 性能测试 + 安全扫描</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>十二、实施计划</h2>
+<h3>12.1 阶段划分</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>阶段</th><th>内容</th><th>周期</th><th>交付物</th></tr></thead>
+<tbody>
+<tr><td>S0</td><td>环境与骨架：模块、CI、Flyway、ArchUnit、登录打通</td><td>1 周</td><td>可启动的空壳服务</td></tr>
+<tr><td>S1</td><td>任务 CRUD + WBS 编排 + 编号</td><td>3 周</td><td>树形编辑可用</td></tr>
+<tr><td>S2</td><td>依赖 + 排程引擎 + 变更集</td><td>4 周</td><td>时间可算、可预览、可应用</td></tr>
+<tr><td>S3</td><td>甘特渲染 + 拖拽 + 协同</td><td>4 周</td><td>可视化编辑可用</td></tr>
+<tr><td>S4</td><td>导入导出 + 基线 + 审计</td><td>3 周</td><td>可交付业务试用</td></tr>
+<tr><td>S5</td><td>联调、压测、修缺陷、上线</td><td>3 周</td><td>上线</td></tr>
+</tbody></table></div>
+<p>合计 18 周（约 4.5 个月）。S2 是关键路径，任何延期直接压缩 S5。</p>
+<h3>12.2 工作量估算</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>模块</th><th>人日</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>工程骨架与规范</td><td>8</td><td>含 ArchUnit、CI</td></tr>
+<tr><td>计划与权限</td><td>10</td><td></td></tr>
+<tr><td>任务 CRUD</td><td>15</td><td></td></tr>
+<tr><td>WBS 编排与校验</td><td>18</td><td>七类校验 + 重排</td></tr>
+<tr><td>编号生成</td><td>6</td><td>含作废表</td></tr>
+<tr><td>依赖管理</td><td>8</td><td>含环检测</td></tr>
+<tr><td>排程引擎</td><td>30</td><td>建图/闭包/拓扑/正推/日历</td></tr>
+<tr><td>变更集与撤销</td><td>14</td><td></td></tr>
+<tr><td>甘特渲染</td><td>25</td><td>分层 Canvas + 五档刻度</td></tr>
+<tr><td>拖拽交互</td><td>12</td><td>五状态机</td></tr>
+<tr><td>协同与 WS</td><td>10</td><td></td></tr>
+<tr><td>导入导出</td><td>20</td><td>含公式保持</td></tr>
+<tr><td>自定义列与公式</td><td>12</td><td></td></tr>
+<tr><td>基线</td><td>6</td><td></td></tr>
+<tr><td>审计与巡检</td><td>8</td><td></td></tr>
+<tr><td>前端其他页面</td><td>15</td><td>列表、抽屉、冲突弹窗</td></tr>
+<tr><td>测试</td><td>35</td><td>含黄金用例</td></tr>
+<tr><td>压测与调优</td><td>10</td><td></td></tr>
+<tr><td>文档与培训</td><td>8</td><td></td></tr>
+<tr><td><strong>合计</strong></td><td><strong>270 人日</strong></td><td>约 3.5 人 × 18 周</td></tr>
+</tbody></table></div>
+<p>按 4 人配置（后端 2、前端 1、测试 1）+ 架构/设计 0.5 人，18 周可完成；按 3 人则需 22 周。</p>
+<h3>12.3 里程碑与准入条件</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>里程碑</th><th>准入条件</th></tr></thead>
+<tbody>
+<tr><td>M1 骨架通过</td><td>CI 三色通过、ArchUnit 生效、Flyway 可重建库</td></tr>
+<tr><td>M2 结构可用</td><td>WBS 全部用例通过、1000 节点重排 &lt; 2s</td></tr>
+<tr><td>M3 排程可信</td><td>黄金用例全绿、业务方签字确认规则</td></tr>
+<tr><td>M4 可视化可用</td><td>1000 任务甘特 &lt; 3s、拖拽 50fps</td></tr>
+<tr><td>M5 可试用</td><td>导入导出通过真实模板验证、审计可查</td></tr>
+<tr><td>M6 可上线</td><td>压测达标、安全扫描无高危、回滚方案演练通过</td></tr>
+</tbody></table></div>
+<h3>12.4 风险与应对（实施层）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>风险</th><th>影响</th><th>应对</th></tr></thead>
+<tbody>
+<tr><td>排程规则业务分歧</td><td>返工</td><td>M3 前用黄金用例锁定，签字后变更走需求变更</td></tr>
+<tr><td>甘特性能不达标</td><td>体验崩塌</td><td>分层 Canvas + 虚拟化，M4 前做 5000 任务压测</td></tr>
+<tr><td>导出模板格式多变</td><td>反复改</td><td>三段式映射 + 模板指纹，改模板只改映射配置</td></tr>
+<tr><td>并发冲突频繁</td><td>用户抱怨</td><td>编辑锁 + 行级提示；统计 409 率，&gt;5% 时评估拆分计划</td></tr>
+<tr><td>人员不足</td><td>延期</td><td>优先保 S2/S3，S4 可后置（导入导出可先手工 Excel）</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>十三、附录</h2>
+<h3>13.1 术语</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>术语</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>任务（Task）</td><td>计划的最小可排程单元，拥有 6 位编号</td></tr>
+<tr><td>汇总任务</td><td>有子任务的任务，其工期由子任务汇总</td></tr>
+<tr><td>WBS</td><td>工作分解结构，本系统用「1.2.3」形式的物化路径表示位置</td></tr>
+<tr><td>闭包</td><td>变更种子节点的全部下游节点集合</td></tr>
+<tr><td>变更集（ChangeSet）</td><td>一次重算产生的全部字段变化，是撤销的最小单元</td></tr>
+<tr><td>基线（Baseline）</td><td>某一时刻计划的全量冻结快照</td></tr>
+<tr><td>黄金用例</td><td>输入输出确定的排程回归用例，作为规则裁决依据</td></tr>
+<tr><td>预览令牌</td><td>服务端保存的重算结果句柄，5 分钟有效</td></tr>
+</tbody></table></div>
+<h3>13.2 本轮需业务确认的事项</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>编号</th><th>事项</th><th>影响</th><th>默认取向（未确认时按此实现）</th></tr></thead>
+<tbody>
+<tr><td>DD-1</td><td>编号是否按批次重置（<code>numbering.scope</code>）</td><td>取号逻辑与唯一索引</td><td>全局不重置（GLOBAL）</td></tr>
+<tr><td>DD-2</td><td>汇总任务是否允许人工覆盖工期</td><td>I-6 是否放宽</td><td>不允许，必须调叶子</td></tr>
+<tr><td>DD-3</td><td>是否允许同一对任务存在多条不同类型依赖</td><td>排程取值规则</td><td>允许，按最紧约束</td></tr>
+<tr><td>DD-4</td><td>撤销是否只支持最近一次</td><td>撤销栈深度</td><td>只支持一次</td></tr>
+<tr><td>DD-5</td><td>一个「天」折算分钟数（1440 还是 480）</td><td>工期换算与展示</td><td>1440（割接连续作业）</td></tr>
+<tr><td>DD-6</td><td>已发布基线计划能否结构性变更</td><td>V7 是否放宽</td><td>不能，需先撤销基线</td></tr>
+<tr><td>DD-7</td><td>导入 REPLACE 策略是否开放给业务</td><td>数据风险</td><td>仅管理员可用</td></tr>
+</tbody></table></div>
+<p>这七项中 DD-1、DD-5 必须在 S1 前定，否则编号与工期两处会返工；其余可在 S2/S4 前定。</p>
+<h3>13.3 与其他文档的关系</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>文档</th><th>编号</th><th>关系</th></tr></thead>
+<tbody>
+<tr><td>需求说明书 V1.2</td><td>REQ-CUT-PLAN-001</td><td>上游，功能与验收依据</td></tr>
+<tr><td>总体架构说明书 V1.1</td><td>ARCH-CUT-PLAN-001</td><td>上游，模块与机制依据</td></tr>
+<tr><td>详细设计说明书 V1.0</td><td>DES-CUT-PLAN-001</td><td>本文件</td></tr>
+<tr><td>接口文档（在线）</td><td>—</td><td>由代码注解生成 OpenAPI，与本文件第七章互为校验</td></tr>
+<tr><td>测试用例集</td><td>—</td><td>依第十一章展开，黄金用例随代码入库</td></tr>
+</tbody></table></div>
+<h3>13.4 编码启动检查单</h3>
+<p>开发开工前逐项确认，缺一项不开工：</p>
+<ul>
+<li>数据库已用 Flyway 从零重建成功，<code>task</code> / <code>dependency</code> 表结构与本文件一致。</li>
+<li>ArchUnit 用例已生效，故意写一行违规代码能被 CI 拦住。</li>
+<li><code>Clock</code> 已注入，代码中无 <code>Instant.now()</code> 直调。</li>
+<li>错误码枚举已按第十章建全，<code>ErrorCode</code> 含 httpStatus。</li>
+<li>黄金用例的 JSON 文件已入库，测试能跑通（此时算法可返回未实现）。</li>
+<li>前端 Mock 服务已能返回 A-01/A-14 的样例报文，甘特可空跑。</li>
+<li>日志格式已按 2.6 配置，<code>traceId</code> 能贯穿一次请求。</li>
+</ul>
+<p>以上七项对应 S0 的验收，也是本文档「可落地」的实际检验点——如果这七项做不出来，问题不在文档，在环境。</p>
+</div>
+</body>
+</html>
