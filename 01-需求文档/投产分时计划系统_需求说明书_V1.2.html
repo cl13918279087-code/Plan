@@ -50,7 +50,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <tbody>
 <tr><td>文档名称</td><td>投产分时计划管理系统 需求说明书</td></tr>
 <tr><td>文档编号</td><td>REQ-CUT-2026-001</td></tr>
-<tr><td>文档版本</td><td>V1.1</td></tr>
+<tr><td>文档版本</td><td>V1.2</td></tr>
 <tr><td>文档状态</td><td>待评审（Review）</td></tr>
 <tr><td>编制日期</td><td>2026-12-12</td></tr>
 <tr><td>编制人</td><td>陈黎</td></tr>
@@ -63,7 +63,8 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <thead><tr><th>版本</th><th>日期</th><th>修订内容</th><th>修订人</th><th>审核</th></tr></thead>
 <tbody>
 <tr><td>V1.0</td><td>2026-12-12</td><td>依据业务方提出的 7 项初步需求，补充形成完整需求说明书</td><td>陈黎</td><td>待定</td></tr>
-<tr><td>V1.1</td><td>2026-12-12</td><td>补充 WBS 编号自动编排、任务层级升级/降级与跨层级拖拽需求（新增 F-4.1.5、F-4.1.6，同步更新数据模型、验收标准、附录与待确认事项）</td><td>陈黎</td><td>待定</td></tr>
+<tr><td>V1.1</td><td>2026-12-12</td><td>补充 WBS 编号自动编排、任务层级升级/降级与跨层级拖拽需求（新增 F-4.1.5、F-4.1.6）</td><td>陈黎</td><td>待定</td></tr>
+<tr><td>V1.2</td><td>2026-12-12</td><td>按业务意见修订：固定编号取消含义段，改为 6 位纯数字；新增工期单位可配置需求（F-4.2.2 改写）</td><td>陈黎</td><td>待定</td></tr>
 </tbody></table></div>
 <hr/>
 <h2>目录</h2>
@@ -192,12 +193,14 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <h4>4.1.2 任务唯一固定编号（F-4.1.2）</h4>
 <p>这是全部需求的基础，必须严格实现。</p>
 <ul>
-<li><strong>唯一性</strong>：编号在系统内全局唯一，建议规则为「批次号-系统码-阶段码-四位流水」（示例见附录 A）。</li>
-<li><strong>不可变性</strong>：编号在任务创建时由系统自动生成，生成后任何角色均不可编辑；管理员可在编制期通过专用「编号重排」功能调整，且必须记录新旧映射。</li>
+<li><strong>唯一性</strong>：编号在系统内全局唯一，且<strong>不包含任何含义信息</strong>，仅由一组 6 位数字组成（<code>000001</code> ~ <code>999999</code>）。批次、系统、阶段等含义信息一律作为独立字段存储，不编入编号。</li>
+<li><strong>不可变性</strong>：编号在任务创建时由系统按流水自动生成，生成后任何角色均不可编辑；管理员可在编制期通过专用「编号重排」功能调整，且必须记录新旧映射。</li>
+<li><strong>生成规则</strong>：全局流水递增，不足 6 位前补零（<code>000001</code>、<code>000123</code>）；满 999999 后不再自动生成，提示管理员清理或归档旧计划，避免溢出与重复。</li>
 <li><strong>不复用</strong>：任务删除后编号作废并永久保留在作废清单中，不得分配给新任务，避免历史文档追溯时指代错乱。</li>
-<li><strong>可外部对齐</strong>：管理员创建时可手工指定编号，用于与既有 Excel 计划或变更工单号对齐，须通过唯一性校验。</li>
+<li><strong>可外部对齐</strong>：管理员创建时可手工指定一个未被占用的 6 位数字，用于与既有 Excel 计划或变更工单号对齐，须通过格式（6 位数字）与唯一性双重校验。</li>
 <li><strong>展示规则</strong>：编号与任务名称并存展示；所有下拉选择、依赖引用、通知消息、导出文件均以编号为主键，名称仅作辅助识别。</li>
 <li><strong>导入保留</strong>：Excel 导入的任务编号原样保留；若冲突，提供三种策略：跳过 / 生成新编号并记录映射表 / 覆盖原任务（需二次确认）。</li>
+<li><strong>格式校验</strong>：非 6 位数字、含字母或符号、前导零丢失（如被 Excel 转成数字 <code>1</code>）均需在导入时判定并回写为 6 位零填充字符串；导出时该列强制为文本格式，避免 Excel 自动去零。</li>
 </ul>
 <h4>4.1.3 任务属性（F-4.1.3）</h4>
 <div class="table-wrap"><table>
@@ -310,7 +313,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 </ul>
 <h4>4.2.2 工期与日历（F-4.2.2）</h4>
 <ul>
-<li>工期单位支持分钟 / 小时 / 天，同一计划内可混用，内部统一折算为分钟。</li>
+<li>工期单位支持分钟 / 小时 / 天 / 周，可通过配置统一设置，设置后全计划按同一单位展示数字，详见 4.2.4。</li>
 <li>工期与「开始 + 完成」三者联动：录入任意两个自动推算第三个（按任务所属日历折算）。</li>
 <li><strong>工作日历</strong>：预置「7×24 连续日历」（建议默认，割接作业多跨夜连续进行）、「标准工作日历（9:00–18:00，含午休）」「节假日日历」，支持自定义并指定到任务。</li>
 <li><strong>割接窗口</strong>：批次级可定义多个允许作业的时间窗口，任务时间超出窗口时给出阻断或强告警（可配置）。</li>
@@ -324,6 +327,48 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <li>任务时间不得超出所属阶段的时间范围（若阶段设定了边界）。</li>
 <li>汇总任务由系统自动汇总，不参与上述校验。</li>
 <li>实际时间允许与计划不一致，但需填写偏差原因（可配置阈值，如偏差 &gt;30 分钟时必填）。</li>
+</ul>
+<h4>4.2.4 工期录入与单位配置（F-4.2.4）</h4>
+<p>工期是排程的核心变量，录入习惯需与 Microsoft Project 一致：<strong>底数按分钟存储，展示单位可配置，设置后全计划同一单位</strong>。</p>
+<p><strong>存储与换算</strong></p>
+<ul>
+<li>底层字段统一以<strong>分钟</strong>存储（整数），保证计算精度与口径唯一。</li>
+<li>展示单位分为分钟 / 小时 / 天 / 周四档，换算基准：1 小时 = 60 分钟；1 天与 1 周按任务所属日历的有效工时折算（7×24 日历：1 天 = 24 小时；标准工作日历：1 天 = 8 小时；1 周 = 5 天）。</li>
+<li>日历不同则换算系数不同，切换任务日历会导致同一数值对应的分钟数变化，系统必须重算并提示。</li>
+</ul>
+<p><strong>单位设置层级</strong></p>
+<div class="table-wrap"><table>
+<thead><tr><th>层级</th><th>作用范围</th><th>优先级</th></tr></thead>
+<tbody>
+<tr><td>系统级</td><td>全局默认单位</td><td>最低</td></tr>
+<tr><td>计划级</td><td>单个投产计划统一单位</td><td>中</td></tr>
+<tr><td>视图 / 个人</td><td>本人查看时的展示单位</td><td>最高</td></tr>
+</tbody></table></div>
+<ul>
+<li>设置生效后，表格工期列、甘特图工期标签、报表、导出文件均<strong>统一按该单位展示数字</strong>，不得同一列混排不同单位。</li>
+<li>列标题带单位后缀，如「工期(小时)」，避免歧义。</li>
+</ul>
+<p><strong>录入与联动（Project 同款行为）</strong></p>
+<ul>
+<li>工期与「开始时间 + 完成时间」三者联动：录入任意两个，自动推算第三个。</li>
+<li>直接修改工期 → 保持开始时间不变，自动顺推完成时间；因工期变长而影响后续任务时，按 4.4 触发级联重算。</li>
+<li>直接修改完成时间 → 自动反推工期，并在工期列标记「已手改」标识。</li>
+<li>修改开始时间 → 默认保持工期不变、整体平移完成时间（可选「保持完成时间不变、自动压缩工期」，由计划级配置决定）。</li>
+<li>汇总任务工期 = 子任务工期之和，只读，不可手改；其数值同样按当前单位换算展示。</li>
+<li>里程碑工期恒为 0，不受单位设置影响。</li>
+</ul>
+<p><strong>精度与边界</strong></p>
+<ul>
+<li>允许 0–2 位小数，四舍五入仅用于展示，底层计算始终用分钟，避免累进误差。</li>
+<li>工期必须 &gt;0（里程碑除外）；录入 0 或负数直接阻断并提示。</li>
+<li>当前单位下数值过小（如按「天」展示一个 30 分钟任务，显示 0.02 天）时，自动提示「建议切换为小时或分钟」，但不强制。</li>
+<li>单位切换属于配置类变更，需管理员权限，并记入变更日志（记录旧单位、新单位、生效时间）。</li>
+</ul>
+<p><strong>导出与映射</strong></p>
+<ul>
+<li>导出时按当前生效单位输出数值，并在表头/配置中明确标注单位。</li>
+<li>映射文件可单独指定导出单位（如内部用小时、对外报表用分钟），不与界面设置冲突。</li>
+<li>与 Project 互通时按 Project 的工期字段（分钟基底）换算，避免双向导入后工期漂移。</li>
 </ul>
 <h3>4.3 前置依赖管理（以固定编号直接引用）</h3>
 <h4>4.3.1 依赖表达方式（F-4.3.1）</h4>
@@ -591,7 +636,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <div class="table-wrap"><table>
 <thead><tr><th>字段</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
 <tbody>
-<tr><td>task_id</td><td>string</td><td>是</td><td>固定编号，唯一，不可修改</td></tr>
+<tr><td>task_id</td><td>string</td><td>是</td><td>固定编号，6 位纯数字字符串，全局唯一，不可修改（导出需保持文本格式）</td></tr>
 <tr><td>task_name</td><td>string</td><td>是</td><td>任务名称</td></tr>
 <tr><td>plan_id</td><td>string</td><td>是</td><td>所属投产批次</td></tr>
 <tr><td>parent_id</td><td>string</td><td>否</td><td>父任务编号</td></tr>
@@ -606,7 +651,8 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <tr><td>change_no</td><td>string</td><td>否</td><td>关联变更单号</td></tr>
 <tr><td>plan_start</td><td>datetime</td><td>是</td><td>计划开始（分钟精度）</td></tr>
 <tr><td>plan_finish</td><td>datetime</td><td>是</td><td>计划完成（分钟精度）</td></tr>
-<tr><td>duration_min</td><td>int</td><td>是</td><td>工期（分钟）</td></tr>
+<tr><td>duration_minutes</td><td>int</td><td>是</td><td>工期（分钟，底层存储口径）</td></tr>
+<tr><td>duration_unit</td><td>string</td><td>否</td><td>该任务工期的展示/录入单位（默认继承计划级设置）</td></tr>
 <tr><td>calendar_id</td><td>string</td><td>是</td><td>所属日历</td></tr>
 <tr><td>is_milestone</td><td>bool</td><td>是</td><td>是否里程碑</td></tr>
 <tr><td>constraint_type</td><td>enum</td><td>否</td><td>ASAP / SNET / MSO / MFO / FNLT</td></tr>
@@ -739,6 +785,8 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <tr><td>AC-16</td><td>F-4.1.5</td><td>WBS 自动编排</td><td>增删任务、调整顺序后查看 WBS</td><td>编号按 1、1.1、1.1.1 规则自动刷新，无重号无断号；格式掩码生效</td></tr>
 <tr><td>AC-17</td><td>F-4.1.6</td><td>升降级与拖拽</td><td>对任务执行降级、升级、跨层级拖拽</td><td>层级与 WBS 正确变更，父任务自动转为汇总，非法操作被阻断，可一键撤销</td></tr>
 <tr><td>AC-18</td><td>F-4.1.5</td><td>WBS 与固定编号解耦</td><td>WBS 重排后检查依赖与历史记录</td><td>依赖关系、通知、导出映射均不受影响，变更日志可查新旧 WBS</td></tr>
+<tr><td>AC-19</td><td>F-4.1.2</td><td>编号为 6 位纯数字</td><td>新建/导入/导出任务</td><td>编号均为 6 位零填充数字，不含字母与含义段；Excel 不得丢失前导零；重复编号能被拦截</td></tr>
+<tr><td>AC-20</td><td>F-4.2.4</td><td>工期单位配置</td><td>分别设为分钟/小时/天/周后查看与导出</td><td>表格、甘特、报表、导出均按同一单位展示，数值换算准确，列头标注单位</td></tr>
 </tbody></table></div>
 <hr/>
 <h2>九、实施与交付</h2>
@@ -785,7 +833,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <div class="table-wrap"><table>
 <thead><tr><th>编号</th><th>问题</th><th>建议方案</th><th>影响</th></tr></thead>
 <tbody>
-<tr><td>Q1</td><td>固定编号是全局唯一，还是计划内唯一？</td><td>全局唯一，带批次前缀</td><td>编号规则、导入冲突策略</td></tr>
+<tr><td>Q1</td><td>固定编号是全局唯一，还是计划内唯一？</td><td>已定：全系统唯一，6 位纯数字，不含含义段</td><td>编号生成器实现、导入冲突策略</td></tr>
 <tr><td>Q2</td><td>是否需要支持「任一前置满足即可开始（OR）」？</td><td>支持，但默认 AND</td><td>排程算法复杂度</td></tr>
 <tr><td>Q3</td><td>跨零点任务是按连续分钟计算，还是按日折算工期？</td><td>按连续分钟计算</td><td>工期换算与甘特绘制</td></tr>
 <tr><td>Q4</td><td>默认日历是 7×24，还是区分工作时间？</td><td>默认 7×24，另提供割接窗口日历</td><td>时间推算结果差异大</td></tr>
@@ -799,36 +847,40 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <tr><td>Q12</td><td>部署方式：行内私有化内网，还是可接受 SaaS？</td><td>私有化内网</td><td>架构、性能指标、安全测评</td></tr>
 <tr><td>Q13</td><td>WBS 编号格式：纯数字（1.2.3）还是带前缀掩码（如批次号.1.1）？是否需要按阶段重置？</td><td>默认纯数字，支持掩码配置，不重置</td><td>WBS 生成规则、导出排版、与文档章节对照</td></tr>
 <tr><td>Q14</td><td>任务最大层级限制为几级？</td><td>系统支持 8 级，业务规范建议 5 级</td><td>界面缩进展示与导出列宽</td></tr>
+<tr><td>Q15</td><td>6 位编号的分配方式：全系统连续流水，还是每个批次从 000001 重新开始？</td><td>建议全系统连续，避免跳批次时编号歧义</td><td>编号生成器、导入冲突处理、历史追溯</td></tr>
+<tr><td>Q16</td><td>工期默认展示单位用哪个？标准工作日历下 1 天按 8 小时还是按自然日 24 小时折算？</td><td>默认小时（割接场景细度高），1 天 = 日历有效工时</td><td>工期换算、与 Project 互通、报表口径</td></tr>
 </tbody></table></div>
 <hr/>
 <h2>十二、附录</h2>
 <h3>附录 A　固定编号规则示例</h3>
-<p>规则模板：<code>{批次号}-{系统码}-{阶段码}-{四位流水}</code></p>
+<p>规则：<strong>6 位纯数字，全局流水递增，前导补零，不含任何含义</strong>。</p>
 <div class="table-wrap"><table>
-<thead><tr><th>编号</th><th>含义</th></tr></thead>
+<thead><tr><th>固定编号</th><th>对应任务（仅用于对照，含义不入编号）</th></tr></thead>
 <tbody>
-<tr><td>2026Q4-CORE-CUT-0012</td><td>2026 年四季度投产批次、核心系统、割接阶段、第 12 个任务</td></tr>
-<tr><td>2026Q4-CORE-VER-0003</td><td>同一批次、核心系统、验证阶段、第 3 个任务</td></tr>
-<tr><td>2026Q4-PAY-DEP-0007</td><td>同一批次、支付系统、部署阶段、第 7 个任务</td></tr>
+<tr><td>000001</td><td>2026 年四季度投产批次 / 核心系统 / 割接阶段 / 停止应用服务</td></tr>
+<tr><td>000002</td><td>同一批次 / 核心系统 / 割接阶段 / 断开数据库连接</td></tr>
+<tr><td>000003</td><td>同一批次 / 支付系统 / 部署阶段 / 版本包分发</td></tr>
 </tbody></table></div>
 <p>说明：</p>
 <ul>
-<li>编号一旦生成不再变更；任务名称可随意修改，不影响引用。</li>
-<li>编号在导出文件中固定为第一列且不可隐藏，便于跨团队沟通。</li>
+<li>编号一旦生成不再变更；任务名称、所属批次、系统、阶段均可修改，不影响引用。</li>
+<li>批次、系统、阶段作为独立字段存储，靠筛选、分组、报表体现，<strong>不得</strong>编入编号。</li>
+<li>编号在导出文件中固定为第一列且不可隐藏，导出为文本格式，防止 Excel 将 <code>000001</code> 转为 <code>1</code>。</li>
 <li>删除任务的编号进入作废清单，不回收再用。</li>
+<li>全系统上限 999,999 个任务，达上限前需归档旧计划（依据 Q15 结论可调整为按批次分段）。</li>
 </ul>
 <h3>附录 A.2　WBS 编号与固定编号对照示例</h3>
 <p>同一份计划中两套编号并行展示：</p>
 <div class="table-wrap"><table>
 <thead><tr><th>WBS 编号</th><th>固定编号</th><th>任务名称</th><th>层级</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>2026Q4-CORE-CUT-0001</td><td>核心系统投产（汇总）</td><td>1</td></tr>
-<tr><td>1.1</td><td>2026Q4-CORE-CUT-0002</td><td>停机阶段（汇总）</td><td>2</td></tr>
-<tr><td>1.1.1</td><td>2026Q4-CORE-CUT-0003</td><td>停止应用服务</td><td>3</td></tr>
-<tr><td>1.1.2</td><td>2026Q4-CORE-CUT-0004</td><td>断开数据库连接</td><td>3</td></tr>
-<tr><td>1.2</td><td>2026Q4-CORE-CUT-0005</td><td>部署阶段（汇总）</td><td>2</td></tr>
-<tr><td>1.2.1</td><td>2026Q4-CORE-CUT-0006</td><td>版本包分发</td><td>3</td></tr>
-<tr><td>1.2.2</td><td>2026Q4-CORE-CUT-0007</td><td>应用部署与启动</td><td>3</td></tr>
+<tr><td>1</td><td>000001</td><td>核心系统投产（汇总）</td><td>1</td></tr>
+<tr><td>1.1</td><td>000002</td><td>停机阶段（汇总）</td><td>2</td></tr>
+<tr><td>1.1.1</td><td>000003</td><td>停止应用服务</td><td>3</td></tr>
+<tr><td>1.1.2</td><td>000004</td><td>断开数据库连接</td><td>3</td></tr>
+<tr><td>1.2</td><td>000005</td><td>部署阶段（汇总）</td><td>2</td></tr>
+<tr><td>1.2.1</td><td>000006</td><td>版本包分发</td><td>3</td></tr>
+<tr><td>1.2.2</td><td>000007</td><td>应用部署与启动</td><td>3</td></tr>
 </tbody></table></div>
 <p>说明：</p>
 <ul>
@@ -863,6 +915,8 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <tr><td>6、前置变更时该任务及后续任务时间同步变更</td><td>F-4.4.1 ~ 4.4.7</td><td>触发条件、排程算法、影响范围计算、变更预览确认、撤销回滚、锁定与约束、冲突预警、性能指标</td></tr>
 <tr><td>7、可导出 Excel，且可建立映射文件导出</td><td>F-4.8.1 ~ 4.8.4</td><td>视图一致导出、模板映射三种粒度、方案复用、保真输出、拆分分发、反向导入、Project 互通</td></tr>
 <tr><td>8、需求文档需包含 WBS 编号，自动编制，支持任务层级升级/降级与跨层级拖拽（类似 Project）</td><td>F-4.1.5、F-4.1.6、附录 A.2</td><td>WBS 与固定编号的区别与解耦、自动编排与重排触发时机、格式掩码、升降级规则、拖拽落点判定、七类校验、批量与撤销、导入还原层级</td></tr>
+<tr><td>9、任务编号不需包含含义，一组 6 位数字即可</td><td>F-4.1.2、附录 A、AC-19、Q15</td><td>编号去含义化、6 位零填充流水、全局唯一与作废不复用、导入导出防去零、含义信息改为独立字段</td></tr>
+<tr><td>10、增加工期，按分钟为单位，允许设置工期单位，设置后按同一单位展示</td><td>F-4.2.2、F-4.2.4、AC-20、Q16</td><td>分钟基底存储、四档单位、三级设置优先级、与开始/完成三点联动、汇总与里程碑处理、精度与边界、导出与 Project 换算</td></tr>
 </tbody></table></div>
 <hr/>
 <p><strong>（文档结束）</strong></p>
