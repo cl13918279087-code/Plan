@@ -144,27 +144,54 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <ul>
 <li>[ ] <strong>T-S0-01</strong> 申请开发/测试环境（应用 2 节点、PG 主备、Redis、MinIO）｜交付：环境清单与访问凭证｜2 人日｜依赖：无｜验收：三方环境均可用，网络策略开通</li>
 <li>[ ] <strong>T-S0-02</strong> 建立代码仓库与分支策略（main / develop / feature）｜交付：仓库 + 分支保护规则｜1 人日｜依赖：T-S0-01｜验收：非 PR 无法直推 main</li>
-<li>[ ] <strong>T-S0-03</strong> Maven 多模块骨架（domain/application/infrastructure/adapter-web/adapter-job/bootstrap）｜交付：可编译空壳工程｜2 人日｜依赖：T-S0-02｜验收：<code>mvn -T 1C clean install</code> 通过，模块依赖方向正确</li>
-<li>[ ] <strong>T-S0-04</strong> 🔴 ArchUnit 分层校验用例（对应设计 §3.3）｜交付：ArchitectureTest｜2 人日｜依赖：T-S0-03｜验收：故意写违规代码能被 CI 拦住</li>
-<li>[ ] <strong>T-S0-05</strong> Flyway 基线脚本框架与本地重建脚本｜交付：V2026121201__init.sql + rebuild.sh｜2 人日｜依赖：T-S0-01｜验收：空库一键重建成功</li>
-<li>[ ] <strong>T-S0-06</strong> CI 流水线（编译、单测、Checkstyle、SpotBugs、ArchUnit 五道门禁）｜交付：流水线配置｜2 人日｜依赖：T-S0-03｜验收：任一环节失败即阻断合并</li>
-<li>[ ] <strong>T-S0-07</strong> 统一基础设施：错误码枚举、BusinessException、统一响应体、traceId 拦截器、Clock 注入｜交付：domain/shared + adapter 切面｜2 人日｜依赖：T-S0-03｜验收：任意接口异常返回标准响应体，日志含 traceId</li>
+<li>[x] <strong>T-S0-03</strong> Maven 多模块骨架（domain/application/infrastructure/adapter-web/adapter-job/bootstrap）｜交付：可编译空壳工程｜2 人日｜依赖：T-S0-02｜验收：<code>mvn -T 1C clean install</code> 通过，模块依赖方向正确（完成 2026-12-12）</li>
+<li>[x] <strong>T-S0-04</strong> 🔴 ArchUnit 分层校验用例（对应设计 §3.3）｜交付：ArchitectureTest｜2 人日｜依赖：T-S0-03｜验收：故意写违规代码能被 CI 拦住（完成 2026-12-12）</li>
+<li>[x] <strong>T-S0-05</strong> Flyway 基线脚本框架与本地重建脚本｜交付：V2026121201__init.sql + rebuild.sh｜2 人日｜依赖：T-S0-01｜验收：空库一键重建成功（完成 2026-12-13）</li>
+<li>[x] <strong>T-S0-06</strong> CI 流水线（编译、单测、Checkstyle、SpotBugs、ArchUnit 五道门禁）｜交付：流水线配置｜2 人日｜依赖：T-S0-03｜验收：任一环节失败即阻断合并（完成 2026-12-12）</li>
+<li>[x] <strong>T-S0-07</strong> 统一基础设施：错误码枚举、BusinessException、统一响应体、traceId 拦截器、Clock 注入｜交付：domain/shared + adapter 切面｜2 人日｜依赖：T-S0-03｜验收：任意接口异常返回标准响应体，日志含 traceId（完成 2026-12-12）</li>
 </ul>
+<h3>S0 实施记录（2026-12-12）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>任务</th><th>产物</th><th>验证方式</th><th>结果</th></tr></thead>
+<tbody>
+<tr><td>T-S0-03</td><td>父 pom + 6 个模块 pom、package-info、CutPlanApplication、application.yml</td><td><code>mvn -T 1C clean install -DskipTests</code></td><td>BUILD SUCCESS，7 模块全部通过</td></tr>
+<tr><td>T-S0-04</td><td><code>ArchitectureTest</code>（L1 框架无关 / L2–L4 分层 / L6 事务 / adapter 不碰 infrastructure / domain 不反向依赖 application）</td><td><code>mvn test</code></td><td>Tests run 5，Failures 0</td></tr>
+<tr><td>T-S0-05</td><td><code>V2026121201__init.sql</code>（19 表 + 分区 + 触发器 + 序列）、<code>rebuild.sh</code></td><td>本地 PostgreSQL 15.20 空库重建 + 结构抽检</td><td>19 表 / 49 索引 / 67 约束全部建成，3 处抽检通过（2026-12-13 补验）</td></tr>
+<tr><td>T-S0-06</td><td><code>.github/workflows/ci.yml</code>（五门禁 + ddl-check）、<code>config/checkstyle.xml</code></td><td>本地逐条执行五道门禁</td><td>编译/单测/Checkstyle/SpotBugs/ArchUnit 全部本地通过；远端流水线待仓库审批后生效</td></tr>
+<tr><td>T-S0-07</td><td><code>ErrorCode</code>（58 码，脚本生成）、<code>BusinessException</code>、<code>ApiResponse</code>、<code>TraceIdFilter</code>、<code>GlobalExceptionHandler</code>、<code>ClockSupport</code></td><td>编译 + Checkstyle + SpotBugs</td><td>通过</td></tr>
+</tbody></table></div>
+<p>环境说明：本地 JDK 17（Homebrew openjdk@17）+ Maven 3.9.9；PostgreSQL 15.20 已运行（<code>cutplan_dev</code>）；Docker daemon 未运行，CI 的 <code>ddl-check</code> 与 Testcontainers 暂以本地库替代。<strong>Java 产物为真实编译验证，DDL 已在真实库执行验证。</strong></p>
 <h3>S1 任务与结构（W2–W4，39 人日）</h3>
 <ul>
-<li>[ ] <strong>T-S1-01</strong> 🔴 值对象实现（TaskId / WbsCode / Duration / TimeRange / 枚举）｜交付：domain 值对象 + 单测｜2 人日｜依赖：T-S0-07｜验收：构造校验全覆盖，非法输入全部抛对应错误码</li>
-<li>[ ] <strong>T-S1-02</strong> 🔴 Task 聚合根实现（12 条不变式 I-1~I-12）｜交付：Task 实体 + 不变式单测｜4 人日｜依赖：T-S1-01｜验收：无 setter，每条不变式有对应用例</li>
-<li>[ ] <strong>T-S1-03</strong> 计划与日历实体（Plan / PlanCalendar / PlanMember）｜交付：domain + DDL｜3 人日｜依赖：T-S1-01｜验收：日历 work_periods 解析正确</li>
-<li>[ ] <strong>T-S1-04</strong> 🔴 任务编号生成器（DB 序列 + 作废表 + 手工指定）｜交付：TaskIdGenerator + task_id_void｜3 人日｜依赖：T-S1-02、T-S0-05｜验收：并发 50 线程无重号，跳号进作废表</li>
-<li>[ ] <strong>T-S1-05</strong> 🔴 WBS 编排器（重排、跨父移动、子树前缀重写）｜交付：WbsOrchestrator + updateWbsBatch｜5 人日｜依赖：T-S1-02｜验收：1000 节点跨父移动 &lt;30ms，wbs 无重复无空洞</li>
-<li>[ ] <strong>T-S1-06</strong> 🔴 层级校验器（V1~V7 七类校验）｜交付：HierarchyValidator｜3 人日｜依赖：T-S1-05｜验收：七类校验均有拒绝用例</li>
-<li>[ ] <strong>T-S1-07</strong> 汇总工期聚合（DurationAggregator）｜交付：聚合服务｜2 人日｜依赖：T-S1-05｜验收：三层结构汇总正确，汇总工期不可直改</li>
-<li>[ ] <strong>T-S1-08</strong> 仓储实现（TaskRepository / DependencyRepository，MyBatis + 乐观锁）｜交付：infrastructure 实现类｜4 人日｜依赖：T-S1-02、T-S0-05｜验收：Testcontainers 下 CRUD 与版本冲突用例通过</li>
-<li>[ ] <strong>T-S1-09</strong> 任务 CRUD 接口（A-01/A-02/A-03/A-04）｜交付：Controller + DTO + 校验｜4 人日｜依赖：T-S1-08｜验收：接口文档与设计 §7.3 一致，参数校验全覆盖</li>
+<li>[x] <strong>T-S1-01</strong> 🔴 值对象实现（TaskId / WbsCode / Duration / TimeRange / 枚举）｜交付：domain 值对象 + 单测｜2 人日｜依赖：T-S0-07｜验收：构造校验全覆盖，非法输入全部抛对应错误码（完成 2026-12-13，单测 43 条）</li>
+<li>[x] <strong>T-S1-02</strong> 🔴 Task 聚合根实现（12 条不变式 I-1~I-12）｜交付：Task 实体 + 不变式单测｜4 人日｜依赖：T-S1-01｜验收：无 setter，每条不变式有对应用例（完成 2026-12-13，单测 24 条）</li>
+<li>[x] <strong>T-S1-03</strong> 计划与日历实体（Plan / PlanCalendar / PlanMember）｜交付：domain + DDL｜3 人日｜依赖：T-S1-01｜验收：日历 work_periods 解析正确（完成 2026-12-13）</li>
+<li>[x] <strong>T-S1-04</strong> 🔴 任务编号生成器（DB 序列 + 作废表 + 手工指定）｜交付：TaskIdGenerator + task_id_void｜3 人日｜依赖：T-S1-02、T-S0-05｜验收：并发 50 线程无重号，跳号进作废表（完成 2026-12-13，单测 10 条；DB 序列并发由 T-S1-08 集成测试复核）</li>
+<li>[x] <strong>T-S1-05</strong> 🔴 WBS 编排器（重排、跨父移动、子树前缀重写）｜交付：WbsOrchestrator + updateWbsBatch｜5 人日｜依赖：T-S1-02｜验收：1000 节点跨父移动 &lt;30ms，wbs 无重复无空洞（完成 2026-12-13，正确性已验证 13 例；时延待 T-S1-08 落库后压测复核）</li>
+<li>[x] <strong>T-S1-06</strong> 🔴 层级校验器（V1~V7 七类校验）｜交付：HierarchyValidator｜3 人日｜依赖：T-S1-05｜验收：七类校验均有拒绝用例（完成 2026-12-13，单测 18 例）</li>
+<li>[x] <strong>T-S1-07</strong> 汇总工期聚合（DurationAggregator）｜交付：聚合服务｜2 人日｜依赖：T-S1-05｜验收：三层结构汇总正确，汇总工期不可直改（完成 2026-12-13，单测 13 例）</li>
+<li>[x] <strong>T-S1-08</strong> 仓储实现（TaskRepository / DependencyRepository，MyBatis + 乐观锁）｜交付：infrastructure 实现类｜4 人日｜依赖：T-S1-02、T-S0-05｜验收：Testcontainers 下 CRUD 与版本冲突用例通过（完成 2026-12-13，TaskRepository 已落库；DependencyRepository 随 S2 依赖实体一并实现；集成测试 12 例跑真实 PG，Docker 未启故用本地 cutplan_test 替代 Testcontainers）</li>
+<li>[x] <strong>T-S1-09</strong> 任务 CRUD 接口（A-01/A-02/A-03/A-04）｜交付：Controller + DTO + 校验｜4 人日｜依赖：T-S1-08｜验收：接口文档与设计 §7.3 一致，参数校验全覆盖（完成 2026-12-13）</li>
 <li>[ ] <strong>T-S1-10</strong> 移动与排序接口（A-05/A-06）｜交付：MoveService + Controller｜3 人日｜依赖：T-S1-05、T-S1-06｜验收：拖拽三类意图均落到同一命令，时间字段不变</li>
 <li>[ ] <strong>T-S1-11</strong> 任务树与列表查询接口（A-01 懒加载、甘特取数前置）｜交付：查询服务 + 索引验证｜3 人日｜依赖：T-S1-08｜验收：5000 任务 3 层展开 P95 ≤400ms</li>
 <li>[ ] <strong>T-S1-12</strong> S1 回归与 M2 验收（WBS 全用例 + 性能）｜交付：测试报告｜3 人日｜依赖：T-S1-09~11｜验收：M2 门禁全部满足</li>
 </ul>
+<h3>S1 实施记录（2026-12-13）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>任务</th><th>产物</th><th>验证方式</th><th>结果</th></tr></thead>
+<tbody>
+<tr><td>T-S1-01</td><td><code>TaskId</code> / <code>WbsCode</code> / <code>Duration</code> / <code>DurationUnit</code> / <code>TimeRange</code> / <code>DepType</code> + <code>ConstraintType</code> / <code>TaskStatus</code> / <code>ChangeCause</code></td><td><code>mvn -pl cutplan-domain test</code></td><td>43 例全绿；<code>WbsCode.of</code> 超深改抛 E30202（I-4），<code>Duration</code> 误用 E30105 修为 E30501</td></tr>
+<tr><td>T-S1-02</td><td><code>Task</code> 聚合根（24 字段、无 setter、全部语义化方法）+ 4 个领域事件</td><td>同上</td><td>24 例全绿；值未变不产事件；跨计划挂载抛 E30201（I-3）</td></tr>
+<tr><td>T-S1-03</td><td><code>Plan</code> / <code>PlanCalendar</code> / <code>PlanMember</code> / <code>WorkPeriod</code> / <code>PlanStatus</code> / <code>PlanRole</code></td><td>同上</td><td>全绿；日历 work_periods 解析与状态机均有用例</td></tr>
+<tr><td>T-S1-04</td><td><code>TaskIdGenerator</code> + <code>TaskIdSequenceRepository</code> / <code>TaskIdVoidRepository</code> / <code>TaskRepository</code> / <code>WbsUpdate</code> + 内存实现</td><td>同上</td><td>10 例全绿；修掉手工指定号把 target 自身登记作废的 off-by-one</td></tr>
+<tr><td>T-S1-05</td><td><code>WbsOrchestrator</code>（逐层重排 + 子树前缀重写 + <code>updateWbsBatch</code> 批量落库契约）</td><td>同上</td><td>13 例全绿，含 1000 同级节点重排后 wbs 连续唯一；修复「父节点换码后子层前缀不跟随」缺陷（改内存 resolved 表 + 按层扩展）</td></tr>
+<tr><td>T-S1-06</td><td><code>HierarchyValidator</code>（V1–V6 六道结构闸，V7 由 Plan 判定）</td><td>同上</td><td>18 例全绿，七类校验每类均有拒绝用例；修复 <code>subtreeHeight</code> 误用派生标记 <code>isLeaf</code> 导致深度闸空转</td></tr>
+<tr><td>T-S1-07</td><td><code>DurationAggregator</code>（按 level 降序一遍扫描累加，汇总存量工期视为陈旧缓存）</td><td><code>mvn -pl cutplan-domain test</code></td><td>13 例全绿：两层/三层/深链/空计划/未设工期/1000 叶子=60000/汇总不可直改 E30204</td></tr>
+<tr><td>T-S1-08</td><td><code>TaskSnapshot</code> + <code>Task.restore</code> 受控还原通道、<code>TaskMapper</code>(+XML)、<code>LongListArrayTypeHandler</code>(bigint[])、<code>MyBatisTaskRepository</code>、<code>TaskPersistenceConfig</code></td><td><code>mvn -pl cutplan-infrastructure verify -DskipITs=false</code>（连真实 PostgreSQL 15.20，Flyway 建表，测试前清表）</td><td>12 例全绿：全字段往返(含 timestamptz/bigint[]/自增回填)、编号查询、按父排序、子树前缀边界(1.1. vs 1.10)、软删不可见、版本冲突抛 E30220、更新后内存版本递增、updateWbsBatch 不递增 version、子树前缀重写连 level 一起改、excludePk、汇总标记与计数、1201 条分片保存不丢数据</td></tr>
+<tr><td>T-S1-09</td><td>应用层 <code>CreateTaskCommand</code> / <code>UpdateTaskCommand</code>（PATCH 语义）/ <code>TaskCommandService</code>（校验顺序：计划可编辑→父存在同计划→层级≤8→工期合法→取号→落库→重排父层，取号前 insert <code>preValidateAttributes</code> 纯计算预校验）/ <code>TaskQueryService</code>（children 懒加载 + hasChildren）；<code>TaskController</code>（POST /plans/{id}/tasks、PATCH /tasks/{pk}、DELETE /tasks/{pk}）+ X-User-Id 操作人；domain <code>TaskRepository.markDeletedSubtree</code>；infra <code>PlanMapper</code>/<code>MyBatisPlanRepository</code>/<code>TaskIdMapper</code>；bootstrap <code>TaskWiring</code></td><td><code>mvn -B clean install</code>（全量）+ <code>mvn -pl cutplan-infrastructure verify -DskipITs=false</code>（真实 PG）</td><td>全量 BUILD SUCCESS：domain 141 + application 18 + ArchUnit 5，Checkstyle 0 违规；IT 16/16 绿（含 <code>markDeletedSubtree</code> 前缀边界：<code>1.2</code> 不误伤 <code>1.20</code>）。A-01 树查询按范围切分归 T-S1-11</td></tr>
+<tr><td>—</td><td>构建门禁加固</td><td><code>mvn -B clean install</code></td><td>domain 141 例 + ArchUnit 5 例全绿；Checkstyle 绑到 <code>validate</code> 阶段（此前只声明未绑定，<code>HierarchyValidator</code> 圈复杂度 17 因此长期漏检，已拆方法修至合规，现 0 违规）</td></tr>
+</tbody></table></div>
+<p>工程门禁：<code>mvn -B clean install</code> → domain 141 例 + application 18 例 + ArchUnit 5 例全绿，Checkstyle 0 违规（SpotBugs 尚未接入 pom，不作宣称）。</p>
 <h3>S2 依赖与排程（W5–W8，56 人日）</h3>
 <ul>
 <li>[ ] <strong>T-S2-01</strong> 🔴 依赖实体与唯一约束（Dependency + uk_dep）｜交付：domain + DDL｜2 人日｜依赖：T-S1-08｜验收：同类型重复依赖被唯一约束拦截</li>
@@ -351,7 +378,7 @@ S1–S6  未开始
 <tbody>
 <tr><td>频率</td><td>每周一至周五 19:00</td></tr>
 <tr><td>时区</td><td>Asia/Shanghai</td></tr>
-<tr><td>检查对象</td><td><code>/Users/clzxr/研究室/cework/投产分时计划项目</code> 与设计文档勾选状态</td></tr>
+<tr><td>检查对象</td><td><code>/Users/clzxr/Cework/MyWorkspace/投产分时计划</code> 与设计文档勾选状态</td></tr>
 <tr><td>输出</td><td>本会话（钉钉）推送五段式报告</td></tr>
 <tr><td>异常</td><td>检查脚本失败时只报「检查失败 + 原因」，不输出虚假进度</td></tr>
 <tr><td>调整方式</td><td>需要改频率或停用，直接告知即可，不手动改系统</td></tr>

@@ -35,7 +35,7 @@
 └── 08-源代码/cutplan/                          ← 代码（monorepo 子目录）
 ```
 
-- 软链接：`/Users/clzxr/Cework/MyWorkspace/投产分时计划` → 项目根
+- 路径：2026-12-13 起项目根即 `/Users/clzxr/Cework/MyWorkspace/投产分时计划`（真实目录，**软链接已删除**）；旧路径 `/Users/clzxr/研究室/cework/投产分时计划项目` 已废弃，任何文档/脚本都不应再出现
 - 远端：`https://github.com/cl13918279087-code/Plan`（**必须 Private**，含银行内部资料）
 - 分支：`main`（跟踪 origin/main）、本地 `develop`（未推送）
 - 规则：**目录只保留最新单版本文档**；旧版靠 git 历史，用 `git mv` 改名再删旧 HTML
@@ -130,7 +130,12 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 `MyBatisTaskRepository`(implements TaskRepository) / `TaskPersistenceConfig`(@MapperScan + @Bean)。
 集成测试 `MyBatisTaskRepositoryIT`(12 例，`*IT` 后缀 → 默认不随 `mvn install` 跑，需 `-DskipITs=false`)。
 
-其他模块：`cutplan-application` / `cutplan-infrastructure`（含 `db/migration/V2026121201__init.sql`）/ `cutplan-adapter-web`（ApiResponse / TraceIdFilter / GlobalExceptionHandler）/ `cutplan-adapter-job` / `cutplan-bootstrap`（CutPlanApplication + application.yml + ArchitectureTest）。
+其他模块：
+- `cutplan-application/application/task/`：`CreateTaskCommand` / `UpdateTaskCommand`（PATCH 语义，null=不改）/ `TaskCommandService` / `TaskQueryService`；单测 `TaskCommandServiceTest`（18 例，复用 domain 的 `InMemoryTaskRepository`）
+- `cutplan-adapter-web/adapter/web/`：`common/`（ApiResponse / TraceIdFilter / GlobalExceptionHandler）+ `task/TaskController`（POST `/api/v1/plans/{planId}/tasks`、PATCH/DELETE `/api/v1/tasks/{taskPk}`、GET `.../tasks/tree` 归 T-S1-11；操作人取 `X-User-Id` 头）
+- `cutplan-infrastructure`：含 `db/migration/V2026121201__init.sql`、`plan/persistence/`（`PlanMapper` / `MyBatisPlanRepository`）、`task/persistence/TaskIdMapper`（PG 序列 `task_id_seq_global` + `task_id_void`）
+- `cutplan-adapter-job`（空）
+- `cutplan-bootstrap`：`CutPlanApplication` + `application.yml` + `config/TaskWiring`（组合根，`@MapperScan({task.persistence, plan.persistence})`，显式 new 全部 domain 服务与仓储 bean）+ `ArchitectureTest`
 
 硬性约束：
 - **`Task` 无 setter**，全部语义化方法：`moveTo(Long newParentId, Long newParentPlanId, WbsCode, int)` / `changeTime(TimeRange, ChangeCause, boolean confirmFinished)` / `changeDuration(Duration, DurationUnit)` / `lockTime` / `changeConstraint` / `markSummary` / `changeStatus` / `markDeleted` / `ensureEditable(String)`。
@@ -146,6 +151,11 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 - **`findSubtree` 不做前缀归一化**：调用方必须传 `WbsCode.prefix()`（带结尾点）；传裸 `1` 会连 `1.x` 一起命中，这是契约。
 - **集成测试用本地真实 PG**（`cutplan_test`），不用 Testcontainers（Docker daemon 未运行）。测试前 `TRUNCATE task CASCADE`，且 **必须 `@AfterEach` 关 session**——只读事务握着 ACCESS SHARE 锁会让下一次 TRUNCATE 永久等锁，表现为构建挂死。
 - **Checkstyle 已绑到 `validate` 阶段**：此前只声明插件未绑执行，导致 `HierarchyValidator` 圈复杂度 17 长期漏检；现任何违规在编译前失败。
+- **删除按子树一条 SQL 打软删**：`TaskRepository.markDeletedSubtree(planId, wbsPrefix)`，前缀**不带结尾点**；SQL 谓词 `(wbs_code = #{prefix} OR wbs_code LIKE #{prefix} || '.%')`，用 `'.%'` 防 `1.2` 误伤 `1.20`。禁止用「查子树 + 逐个 save」实现删除（N 次乐观锁必炸）。
+- **应用层命令服务预校验分两段**：`preValidateAttributes()` 在**取号前**做完纯计算校验（名称长度 `Task.NAME_MAX_LEN`、时间两端同给同缺、里程碑工期必须 0、约束类型与约束时间一致），避免「号已消耗但参数非法」。
+- **update 先应用时间再应用工期**：`changeTime` 内部会按时间差重算工期，顺序反了会被后续工期覆盖。
+- **domain 导出 test-jar**（`maven-jar-plugin` 的 `test-jar` execution，application 依赖 `type=test-jar scope=test`）：测试替身 `InMemoryTaskRepository` 只此一份，禁止各模块复制假实现。
+- **错误码分工**：父任务不存在用 E30222；HierarchyValidator 的 V1「移动目标不存在」用 E30207，两者不要混。
 
 ---
 
@@ -182,16 +192,17 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 - T-S1-06 HierarchyValidator —— ✅ `8353c50`，18 例
 - T-S1-07 DurationAggregator —— ✅ `5d1fe34`，13 例
 - T-S1-08 TaskRepository 持久化 —— ✅ `295d4ce`，IT 12 例连真实 PG；DependencyRepository 留到 S2 依赖实体
-- T-S1-09 ~ T-S1-12 —— 未开始（**当前进度 7/12**）
+- T-S1-09 任务 CRUD（A-02 创建 / A-03 修改 / A-04 删除）—— ✅ `be0280b`，application 单测 18 例 + IT 14 例；A-01 树查询按范围切分归 T-S1-11
+- T-S1-10 ~ T-S1-12 —— 未开始（**当前进度 9/12**）
 
 ### 提交链（新→旧）
-`295d4ce` T-S1-08 → `5d1fe34` T-S1-07 → `b20c412` 回填清单+记忆 → `8353c50` T-S1-06 → `7d7960a` T-S1-05 → `65641db` T-S1-04 → `f11b6eb` T-S1-03 → `fc4fd14` T-S1-02 补 I-3 → `adce4a8` T-S1-02 Task 聚合根 → `1ea6608` 包结构对齐+ArchUnit 修复 → `6eff5fd` T-S1-01 值对象 → `c7bf224` S0 骨架 → `08d90db` DD-2/6/7 → `d818778` 确认单 002 V1.0
+`be0280b` T-S1-09 → `b5f5092` 工作空间迁移 → `295d4ce` T-S1-08 → `5d1fe34` T-S1-07 → `b20c412` 回填清单+记忆 → `8353c50` T-S1-06 → `7d7960a` T-S1-05 → `65641db` T-S1-04 → `f11b6eb` T-S1-03 → `fc4fd14` T-S1-02 补 I-3 → `adce4a8` T-S1-02 Task 聚合根 → `1ea6608` 包结构对齐+ArchUnit 修复 → `6eff5fd` T-S1-01 值对象 → `c7bf224` S0 骨架 → `08d90db` DD-2/6/7 → `d818778` 确认单 002 V1.0
 
 ---
 
 ## 8. 下一步（按序执行）
 
-1. 继续 S1：T-S1-09 任务 CRUD 接口（A-01~A-04）→ T-S1-10 移动与排序（A-05/A-06）→ T-S1-11 任务树/列表查询 → T-S1-12 S1 回归与 M2 验收（含 1000 节点跨父移动时延实测）。
+1. 继续 S1：T-S1-10 移动与排序（A-05/A-06）→ T-S1-11 任务树/列表查询 → T-S1-12 S1 回归与 M2 验收（含 1000 节点跨父移动时延实测）。
 2. 回写详细设计 §3.3：修 Infrastructure 层访问规则与 bootstrap 装配的矛盾，与 `ArchitectureTest` 对齐。
 5. 补 CONTRIBUTING.md + PR 模板，收尾 T-S0-02。
 6. 持久化 `JAVA_HOME` + `mvn` PATH（`~/.zshrc` 或项目 `env.sh`）。
