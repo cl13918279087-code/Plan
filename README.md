@@ -2,6 +2,8 @@
 
 投产分时计划管理系统（Cut-over Time-phased Plan）建设项目工作目录。
 
+> **新会话冷启动请先读 [`PROJECT_MEMORY.md`](PROJECT_MEMORY.md)** —— 项目持久化记忆：当前进度、已定决策、下一步、环境坑与错误档案。
+
 ## 项目概况
 
 | 项目 | 内容 |

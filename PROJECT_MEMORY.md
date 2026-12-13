@@ -1,0 +1,251 @@
+# PROJECT_MEMORY.md — 投产分时计划项目持久化记忆
+
+> 用途：新会话/新接手人冷启动的唯一入口。读这一份即可恢复上下文。
+> 维护规则：每次会话结束前更新「当前进度」「下一步」「错误档案」三节；不要删除历史结论，只追加或改写状态。
+> 最后更新：2026-12-13 09:30（Asia/Shanghai）
+
+---
+
+## 1. 项目是什么
+
+银行「生产割接分时计划」（投产分时计划）系统的完整交付：需求 → 架构 → 详细设计 → 实施 → 上线。
+
+核心业务：把一次生产投产割接拆成有时间依赖的任务树（WBS），按 FS 依赖正推排程，用甘特图拖拽调整，支持变更集预览/应用/多级撤销、基线发布与撤销、模板化导入导出。
+
+- 需求方/使用者：陈黎-优智汇（钉钉 `01490913594068`）
+- 交付形态：正式中文文档（Markdown + 自包含 HTML），经钉钉发送附件
+- 代码：Java 17 + Spring Boot 3.2.5 多模块 Maven；前端 Vue 3（未开始）
+- 规模指标：5000 任务 / 15000 依赖 / 200 在线用户 / 重算 P95 ≤3s
+
+---
+
+## 2. 目录与仓库
+
+```
+/Users/clzxr/研究室/cework/投产分时计划项目      ← 项目根（git 仓）
+├── README.md                                   ← 项目总览（对外）
+├── PROJECT_MEMORY.md                           ← 本文件（对内记忆）
+├── 01-需求文档/      投产分时计划系统_需求说明书_V1.3.md/.html
+├── 02-会议与评审/    业务确认单_V1.1、剩余待决事项确认单_V1.1
+├── 03-原型与设计/
+├── 04-数据模板/
+├── 05-架构设计/      总体架构设计说明书_V1.3.md/.html
+├── 06-详细设计/      详细设计说明书_V1.3.md/.html
+├── 07-实施计划/      实施任务清单_V1.0.md/.html、progress_check.py、环境与仓库申请材料_V1.0.md
+└── 08-源代码/cutplan/                          ← 代码（monorepo 子目录）
+```
+
+- 软链接：`/Users/clzxr/Cework/MyWorkspace/投产分时计划` → 项目根
+- 远端：`https://github.com/cl13918279087-code/Plan`（**必须 Private**，含银行内部资料）
+- 分支：`main`（跟踪 origin/main）、本地 `develop`（未推送）
+- 规则：**目录只保留最新单版本文档**；旧版靠 git 历史，用 `git mv` 改名再删旧 HTML
+
+---
+
+## 3. 工具链与本地环境
+
+| 项 | 值 |
+| --- | --- |
+| JDK | `/opt/homebrew/opt/openjdk@17`（17.0.21.1） |
+| Maven | `/tmp/apache-maven-3.9.9/bin/mvn`（**临时路径，未持久化**） |
+| Maven 镜像 | `~/.m2/settings.xml` 走华为云 `https://repo.huaweicloud.com/repository/maven/` |
+| PostgreSQL | 15.20，`/opt/homebrew/opt/postgresql@15/bin`，PGDATA `/opt/homebrew/var/postgresql@15`，日志 `/tmp/pg.log` |
+| PG 关键约束 | 启动必须 `LC_ALL=en_US.UTF-8`，否则 `postmaster became multithreaded`；超级用户 `clzxr`，**无 `postgres` 角色**；库 `cutplan_dev` |
+| Docker | **daemon 未运行**（CI 的 ddl-check 与 Testcontainers 暂以本地 PG 替代） |
+| git CLI | `gh` 已认证 `cl13918279087-code` |
+
+构建命令前缀（每次都要带）：
+
+```sh
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17
+export PATH=/tmp/apache-maven-3.9.9/bin:$PATH
+```
+
+---
+
+## 4. 文档版本现状
+
+| 文档 | 编号 | 版本 | 备注 |
+| --- | --- | --- | --- |
+| 需求说明书 | REQ-CUT-PLAN-001 | **V1.3** | F-4.x.y / NFR / AC / Q1–Q16 / R1–R7 |
+| 总体架构设计 | ARCH-CUT-PLAN-001 | **V1.3** | ADR-01~ADR-11 |
+| 详细设计 | DES-CUT-PLAN-001 | **V1.3** | §10.2 共 **58 个错误码**；DD 全部结案 |
+| 实施任务清单 | PLAN-CUT-PLAN-002 | **V1.0** | 271 人日 / 20 周 / 71 项 |
+| 业务确认单 | CONF-CUT-PLAN-001 | **V1.1** | 已结案 |
+| 剩余待决事项确认单 | CONF-CUT-PLAN-002 | **V1.1** | DD-2/6/7 全部按推荐 A 结案 |
+
+**文档是唯一事实源**：代码与文档冲突时改代码；文档本身有缺陷时先修文档再生成代码。
+
+关键章节位置（详细设计 V1.3）：§3.1 目录结构 / §3.2 DepType / §3.3 ArchUnit 用例 / §4.2 值对象 / §4.3 Task 签名 / §4.4 不变式 I-1~I-12 / §4.5 领域事件 / §5.3 DurationAggregator / §5.4 正推 / §5.5.4 悬空前置 / §5.6.2 多级撤销 / §8.5 msg_outbox / §10.2 错误码。
+
+---
+
+## 5. 已定死的关键决策（不要重新讨论）
+
+1. 需求编号 `F-4.x.y`；任务编号纯 6 位数字流水（**全局不按批次重置**，DD-1），`TaskId` 是身份证，`wbs_code` 是门牌号。
+2. 工期**分钟唯一存储**，展示单位三级可配；一个「天」= 1440 分钟（DD-5）。
+3. 依赖**仅 FS 单类型**、多前置**仅 AND**；`DepType.FS` 常量类，DDL `CHECK (dep_type='FS')`。
+4. 悬空前置（§5.5.4）：**移除该依赖、不阻断保存**，返回 `warnings` + 写审计；与 E30206 严格区分。
+5. 汇总任务工期**不可手工覆盖**：读时派生、UI 只读、直改 E30204（DD-2=A）。
+6. 已发布基线**不可直接结构变更**，须先撤销基线：管理员 + 必填理由 + 审计 + `status='REVOKED'`，部分唯一索引 `uk_baseline_active`（DD-6=A，A-13b，E30213）。
+7. 导入 REPLACE 策略**仅管理员**可用，业务角色调用 E30604（DD-7=A）。
+8. 多级撤销（DD-4）：`undo.max_steps` 默认 20；预览 GET + 提交 POST（`previewToken` + `confirmed`）；Redis TTL 3 分钟；栈按 plan 全局倒序；跨他人变更允许回退但提示；撤销产生的变更集 `undoable=false` 不入栈；**不做部分回退**。
+9. 资源冲突检测**一期不做**（Q5）。
+10. 架构：模块化单体 6 模块 + `cutplan-web`；独立排程/导出异步 worker；Canvas 虚拟滚动甘特。
+11. 事务边界：`[事务外] 校验→内存重算→生成 ChangeSet` → `[事务内] 校验 version→写 task→写 change_set→写审计→提交` → `[提交后] WS 广播→异步副作用`。
+12. 事件语义分离：`TaskMovedEvent` **只触发 WBS 重排**；`TaskTimeChangedEvent` / `TaskDurationChangedEvent` 才触发排程重算，**不可合并**。值未变则不产事件（防重算风暴）。
+13. 聚合：Plan / Task / Dependency / ChangeSet / CustomField。
+14. 乐观锁**不可降级**；编辑锁可降级。批量操作用 `UNNEST`，不允许部分成功。
+15. 跨进程副作用走 `msg_outbox` + `SKIP LOCKED`；WS 补发保留最近 500 条环形缓冲。
+16. 审计 `audit_log` 按月分区、只增不改（触发器拒绝 UPDATE/DELETE），保留 ≥3 年。
+17. `dependency` 用物理 ID 外键而非 6 位 task_id；`wbs_code` 索引必须 `varchar_pattern_ops`；序列 `CACHE 1`。
+18. 基线存**全量 jsonb 快照**，不做差异链。
+19. 阶段 S0–S6，上线观察期单列 S6（W19–W20）。
+20. 旁路 sidecar 复用 AI 知识库组件，但对计划数据**只读、绝不回写**。
+21. monorepo：文档与代码同仓；复评阈值 >15 人。
+
+---
+
+## 6. 代码结构（当前真实状态）
+
+基础包 `com.bank.cutplan`，**严格对齐详细设计 §3.1**：
+
+```
+cutplan-domain/src/main/java/com/bank/cutplan/
+├── shared/                 ErrorCode(58码,生成物) / BusinessException / ClockSupport
+├── task/domain/
+│   ├── model/              TaskId WbsCode Duration DurationUnit TimeRange DepType
+│   │                       ConstraintType TaskStatus ChangeCause Task
+│   ├── event/              DomainEvent TaskTimeChangedEvent TaskMovedEvent TaskDurationChangedEvent
+│   ├── repository/         TaskRepository WbsUpdate TaskIdSequenceRepository TaskIdVoidRepository
+│   └── service/            TaskIdGenerator WbsOrchestrator HierarchyValidator
+├── plan/domain/            Plan PlanCalendar PlanMember WorkPeriod PlanStatus PlanRole
+├── schedule/domain/{model,service,repository}/   （空，S2 填）
+├── meta/domain/            （空）
+└── io/domain/              （空）
+```
+
+其他模块：`cutplan-application` / `cutplan-infrastructure`（含 `db/migration/V2026121201__init.sql`）/ `cutplan-adapter-web`（ApiResponse / TraceIdFilter / GlobalExceptionHandler）/ `cutplan-adapter-job` / `cutplan-bootstrap`（CutPlanApplication + application.yml + ArchitectureTest）。
+
+硬性约束：
+- **`Task` 无 setter**，全部语义化方法：`moveTo(Long newParentId, Long newParentPlanId, WbsCode, int)` / `changeTime(TimeRange, ChangeCause, boolean confirmFinished)` / `changeDuration(Duration, DurationUnit)` / `lockTime` / `changeConstraint` / `markSummary` / `changeStatus` / `markDeleted` / `ensureEditable(String)`。
+- 领域层时间一律 `java.time.Instant`，取 `ClockSupport.instant()`；`ClockSupport.now()` 返回 `OffsetDateTime`，不要在领域层用。时区解释只允许在展示层格式化与导入解析两处。
+- `ErrorCode.java` 是**生成物**：`scripts/gen_errorcode.py` 从详细设计 §10.2 重新生成，**禁止手抄**。
+- ArchUnit `@AnalyzeClasses(packages="com.bank.cutplan", importOptions={DoNotIncludeTests})` —— **禁止加 `DoNotIncludeJars`**（会排掉本项目其他模块的 jar，导致规则 0 类可校验却报绿，即"空转假绿"）。
+
+---
+
+## 7. 实施进度
+
+### 阶段口径
+| 阶段 | 周 | 人日 | 内容 |
+| --- | --- | --- | --- |
+| S0 | W1 | 13 | 环境与骨架 |
+| S1 | W2–W4 | 39 | 领域模型与数据访问 |
+| S2 | W5–W8 | 56 | 依赖与排程 |
+| S3 | W9–W12 | 51 | 甘特与协同 |
+| S4 | W13–W15 | 38 | 导入导出与基线 |
+| S5 | W16–W18 | 45 | 联调压测上线 |
+| S6 | W19–W20 | 8 | 上线观察 |
+
+里程碑门禁：M1 骨架 W1 / M2 结构可用 W4（1000 节点跨父移动 <2s）/ M3 排程可信 W8 / M4 可视化可用 W12 / M5 可试用 W15 / M6 可上线 W18。
+
+### S0（7 项）
+- T-S0-01 环境申请 —— **未开始**，走组织签批（材料已备：`07-实施计划/投产分时计划系统_环境与仓库申请材料_V1.0.md`）
+- T-S0-02 仓库与分支策略 —— 部分完成（本地 develop、分支策略文档、CI 配置），远端保护规则待审批
+- T-S0-03 Maven 多模块骨架 —— ✅ 完成
+- T-S0-04 ArchUnit 分层校验（L1/L2-L4/L6/adapter 隔离/domain 不反向依赖）—— ✅ 完成，测试全绿
+- T-S0-05 Flyway 基线脚本 + rebuild.sh —— ✅ 已在真实 PG 验证：**19 表 / 49 索引 / 67 约束 + 3 项抽检 OK**（清单尚未勾选）
+- T-S0-06 CI 五门禁 —— ✅ 本地五道全绿，远端待仓库审批
+- T-S0-07 统一基础设施 —— ✅ 完成
+
+### S1（12 项）
+- T-S1-01 值对象 —— ✅ 完成，单测 43 条
+- T-S1-02 Task 聚合根 12 条不变式 —— ✅ 完成（含 I-3 同计划校验 E30201），单测 22+ 条
+- T-S1-03 Plan / PlanCalendar / PlanMember —— ✅ 已提交 `f11b6eb`，含 PlanTest / PlanCalendarTest
+- T-S1-04 TaskIdGenerator + task_id_void —— **代码与测试已落盘，未提交**；98 条单测全绿（含修掉的手工指定 off-by-one）
+- T-S1-05 WbsOrchestrator —— **已落盘，未提交，未验证**
+- T-S1-06 HierarchyValidator —— **已落盘，未提交，未验证**（承接 I-5：新父不能是自身子孙，需全树信息，聚合内不判）
+- T-S1-07 ~ T-S1-12 —— 未开始
+
+### 提交链（新→旧）
+`f11b6eb` T-S1-03 → `fc4fd14` T-S1-02 补 I-3 → `adce4a8` T-S1-02 Task 聚合根 → `1ea6608` 包结构对齐+ArchUnit 修复 → `6eff5fd` T-S1-01 值对象 → `c7bf224` S0 骨架 → `08d90db` DD-2/6/7 → `d818778` 确认单 002 V1.0
+
+---
+
+## 8. 下一步（按序执行）
+
+1. 验证并提交 T-S1-04/T-S1-05/T-S1-06 未提交产物：`mvn -B -pl cutplan-domain test` → 全量 `mvn -B clean install`（Checkstyle / SpotBugs / ArchUnit 三闸）→ 分别提交。
+2. 清单补勾 T-S0-05 / T-S1-01 / T-S1-02 / T-S1-03 / T-S1-04（行尾 `（完成 2026-12-13）`），并补 S1 实施记录表。
+3. 继续 S1：T-S1-07 DurationAggregator → T-S1-08 仓储实现（MyBatis + 乐观锁）→ T-S1-09 CRUD 接口 → T-S1-10 移动排序 → T-S1-11 查询 → T-S1-12 回归。
+4. 回写详细设计 §3.3：修 Infrastructure 层访问规则与 bootstrap 装配的矛盾，与 `ArchitectureTest` 对齐。
+5. 补 CONTRIBUTING.md + PR 模板，收尾 T-S0-02。
+6. 持久化 `JAVA_HOME` + `mvn` PATH（`~/.zshrc` 或项目 `env.sh`）。
+
+---
+
+## 9. 协作约定与流程
+
+- **自主实施模式**：完成一项立即接下一项，不停顿；仅在需要业务决策/系统级变更时中断询问。
+- **进度巡检**：每 4 小时（01/05/09/13/17/21 点）cron 检查；无进展则督促当前应执行而未执行的任务启动。cron 作业：日报 `85c6e0d1-d096-4001-9b47-71dd81cc8dfc`（`0 19 * * 1-5`）、4 小时巡检 `83f1b450-c839-4b9e-89aa-a2b4793f1e4d`（`0 */4 * * *`），tz Asia/Shanghai，delivery dingtalk-connector → `01490913594068`。cron 任务约束：isolated session、不用子代理、报告一屏内、不改清单文件。
+- **不虚构进度**：Java 产物必须 `mvn install`/`mvn test` 实证；DDL 必须真实库执行验证后才可勾选。无法验证的项在记录表写「未在真实库验证」。
+- **清单勾选格式**：`- [ ]` / `- [x]`；完成时行尾追加 `（完成 YYYY-MM-DD）`；**禁止删除已完成/已取消任务行**。
+- **自动核对只提示、不代勾**；门禁是「不得进入下一阶段」；追赶优先级 `砍范围 > 加人 > 加班 > 降标准`。
+- **详细设计自我标准**：出现「视情况」「酌情」「建议采用合适方式」即为设计缺陷，必须写死。
+- **确认单设计原则**：每项给选项 + 标「推荐」+ 明写「选非推荐项的代价（人日）」+ 一句话回复模板；结案回填保留未采纳选项加删除线标【未采纳】。
+- **文档发送链路**：md → `md2html.py`（`/Users/clzxr/Cework/MyWorkspace/md2html.py`，纯标准库，A4 + `@media print`）→ 钉钉附件。成功标志 `messageId: file-message-sent`。
+
+---
+
+## 10. 环境坑与错误档案（复用价值最高）
+
+### exec / 写入
+- **禁止复杂解释器组合**：`cd X && python3 y.py` 触发 `complex interpreter invocation detected`。正确做法：`write` 把含中文脚本（带 `# -*- coding: utf-8 -*-`）写到 `/Users/clzxr/Cework/MyWorkspace/*.py`，再单独执行 `python3 <绝对路径>.py`。
+- heredoc 内联 python 含中文 → `SyntaxError: Non-UTF-8 code starting with '\xef'`。
+- `write` 工具必须同时带 `path` 与 `content`；长文档分段写 `/tmp/xxx_pN.md`（7–15KB/次）再 `cat` 合并。
+- `write` 返回字节数可能滞后，需 `wc -c` 复核。
+- 批量替换脚本用 `rep(old,new)` 断言范式：`assert old in s` 可提前拦截标题漂移。
+- `edit` 的 `oldText` 多行替换易错位；先 `read` 定位再精确替换，不盲改。
+- 沙箱：`pkill -f` 硬阻断；`rm -rf` 被拒（走废纸篓）；`rm -f` 单文件可用。read/write 工具不能读沙箱外路径（memory 实际在 `/Users/clzxr/Cework/MyWorkspace/memory/`）。
+
+### 构建
+- `Unable to locate a Java Runtime` → 未设 `JAVA_HOME`。
+- `brew install maven` 会连带拉 openjdk 27 卡死 → 用 `/tmp/apache-maven-3.9.9` + 华为云镜像。
+- Checkstyle `ConstantName` 报 `log` → 已在 `config/checkstyle.xml` 只放开 `log`/`logger`，不整体放宽。
+- SpotBugs 全绿标准：`BugInstance size is 0`。
+
+### ArchUnit（教训最深）
+- 症状：`Rule 'L1_domain_is_framework_free' failed to check any classes.` / `Layer 'Adapter' is empty`。
+- 根因：`ImportOption.DoNotIncludeJars` 把 bootstrap 测试类路径上**本项目其余模块的 jar** 一并排除 → 规则 0 类可校验却报通过（假绿）。
+- 修复：移除 `DoNotIncludeJars`，靠 `packages="com.bank.cutplan"` 限定范围；L1 与 layeredArchitecture 的 Domain 需覆盖 `..domain..` 与 `..shared..`；确无必要用例才 `.allowEmptyShould(true)`。
+- **原则：「规则空转通过」比「规则失败」更危险，任何「0 类可校验」的绿都视为红灯。**
+
+### 数据库
+- `FATAL: postmaster became multithreaded during startup` → 必须 `LC_ALL=en_US.UTF-8`。
+- `role "postgres" does not exist` → 本地超级用户是 `clzxr`。
+
+### 已修代码缺陷
+- `WbsCode.of` 超深误抛格式错 E30223 → 按 I-4 改抛 E30202（`segs.length > MAX_DEPTH`，MAX_DEPTH=8）。
+- `Duration` 误用 E30105 → 统一 **E30501**。
+- `TaskTest` 中 `java.time.Duration` 与领域 `Duration` 同名冲突 → 删 import，用全限定名。
+- **`TaskIdGenerator.assignManual` off-by-one（2026-12-13 修）**：原循环 `while (current < target) { gap = nextValue(); void(gap); }` 把 target 自身也登记作废，且测试期望只作废 6..9。改为 `if (gap < target)` 才登记作废，循环仍把序列推到 target（保证下一个自动号不撞手工号）。
+- 已知遗留：`Task.changeTime` 里 `Duration.ofMinutes((int) range.durationMinutes())` 存在 long→int 强转（当前量级不触及）；`Task.ensureEditable(String what)` 的 `what` 参数暂未使用。
+
+---
+
+## 11. 关键设计细节速查
+
+- 不变式：I-1 编号唯一/格式（E30101/E30103）、I-2 WBS 格式、I-3 子父同计划（E30201）、I-4 深度 ≤8（E30202）、I-5 父不能是自身子孙（E30203，由 HierarchyValidator 判）、I-6 汇总不可改工期/时间（E30204）、I-7 里程碑工期恒 0 且区间零长（E30205）、I-12 终态改时间需 `confirmFinished`（E30208）。
+- `Task` 常量：`NAME_MAX_LEN=200`；`sortNo ≥ 1`（E30211）；进度 0–100 且 DONE 必须 100；ASAP 不许多余日期。
+- `TaskId` 格式 `^\d{6}$`，上限 `MAX_SEQ = 999_999`（已 `public` 供生成器复用），耗尽报 E30102。
+- 排程：FS 正推，前置完成 + lag 取 max；负 lag 不产生负工期；锁定节点作基准；FNLT 只告警不前移；全图拓扑 <3ms，有环抛 E30301。
+- 性能目标：5000/15000 建图 <5ms、闭包 <2ms；1000 任务甘特 <3s；导出 10 万行 ≤60s；首屏 ≤2s；可用性 99.9%、窗口 99.95%；RPO ≤15min、RTO ≤30min。
+- 错误码零手抄：改错误码先改详细设计 §10.2，再跑 `scripts/gen_errorcode.py`。
+
+---
+
+## 12. 未决与风险
+
+- **阻塞**：T-S0-01 环境申请、T-S0-02 远端保护规则 → 需组织人工签批（M1 门禁）。Docker daemon 未运行，CI ddl-check 与 Testcontainers 用例暂以本地 PG 替代。
+- 风险 R3：排程规则需真实案例回归集，双方签字；R6：系统单点需 Excel 导出兜底；AR-1 Canvas 维护成本；AR-4 公式列性能（≤10 列）；AR-7 双运行时运维面；AR-8 Qdrant 第二副本治理。
+- 人力假设：后端 A（domain/排程/编号/WBS）、后端 B（接口/持久化/导入导出）、前端 1、测试 1、架构兼 0.5、PM 兼 0.3。
