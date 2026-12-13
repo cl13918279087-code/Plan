@@ -11,6 +11,17 @@
   <artifactId>cutplan-domain</artifactId>
   <name>cutplan-domain</name>
   <dependencies>
+    <!-- 黄金用例集（T-S2-13）用 JSON 描述用例；仅测试期使用，领域主代码仍不碰框架 -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.datatype</groupId>
+      <artifactId>jackson-datatype-jsr310</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
   <build>
     <plugins>

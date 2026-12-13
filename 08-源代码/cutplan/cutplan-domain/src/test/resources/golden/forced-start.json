@@ -1,0 +1,41 @@
+{
+  "id": "forced-start",
+  "name": "强制开始（MSO）",
+  "description": "B 带必须开始于约束：约束优先于依赖推导，B 在指定时刻开工",
+  "calendar": {
+    "type": "continuous",
+    "dayMinutes": 1440,
+    "workWeek": [1, 2, 3, 4, 5, 6, 7],
+    "workPeriods": [{ "start": "00:00:00", "end": "23:59:00" }],
+    "holidays": []
+  },
+  "projectStart": "2026-12-20T09:00:00Z",
+  "tasks": [
+    {
+      "pk": 1,
+      "name": "A",
+      "start": "2026-12-20T09:00:00Z",
+      "finish": "2026-12-20T10:00:00Z",
+      "durationMinutes": 60,
+      "locked": false
+    },
+    {
+      "pk": 2,
+      "name": "B",
+      "start": "2026-12-20T10:00:00Z",
+      "finish": "2026-12-20T11:00:00Z",
+      "durationMinutes": 60,
+      "locked": false,
+      "constraintType": "MSO",
+      "constraintDate": "2026-12-20T14:00:00Z"
+    }
+  ],
+  "dependencies": [
+    { "pred": 1, "succ": 2, "type": "FS", "lagMinutes": 0 }
+  ],
+  "seeds": [1],
+  "expected": {
+    "2": { "start": "2026-12-20T14:00:00Z", "finish": "2026-12-20T15:00:00Z" }
+  },
+  "expectedConflictTasks": []
+}

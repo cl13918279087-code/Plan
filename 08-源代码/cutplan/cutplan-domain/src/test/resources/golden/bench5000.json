@@ -1,0 +1,23 @@
+{
+  "id": "bench5000",
+  "name": "5000 任务全链路基准",
+  "description": "5000 个任务串成一条链，全部从同一个时刻起算；重算后第 i 个任务依次顺延 i 个工期。要求整体 < 1s、纯计算 < 50ms",
+  "calendar": {
+    "type": "continuous",
+    "dayMinutes": 1440,
+    "workWeek": [1, 2, 3, 4, 5, 6, 7],
+    "workPeriods": [{ "start": "00:00:00", "end": "23:59:00" }],
+    "holidays": []
+  },
+  "projectStart": "2026-12-20T09:00:00Z",
+  "generate": {
+    "kind": "chain",
+    "size": 5000,
+    "durationMinutes": 60
+  },
+  "seeds": [0],
+  "budget": {
+    "totalMs": 1000,
+    "computeMs": 50
+  }
+}

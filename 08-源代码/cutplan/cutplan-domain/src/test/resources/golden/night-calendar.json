@@ -1,0 +1,42 @@
+{
+  "id": "night-calendar",
+  "name": "夜间日历：跨周末 + 跨节假日",
+  "description": "工作日历为周一至周五 09:00–12:00 / 13:00–18:00，2026-12-28（周一）整日放假；周五收工后继任务顺延到节后首个工作日",
+  "calendar": {
+    "type": "work",
+    "dayMinutes": 480,
+    "workWeek": [1, 2, 3, 4, 5],
+    "workPeriods": [
+      { "start": "09:00:00", "end": "12:00:00" },
+      { "start": "13:00:00", "end": "18:00:00" }
+    ],
+    "holidays": ["2026-12-28"]
+  },
+  "projectStart": "2026-12-25T09:00:00+08:00",
+  "tasks": [
+    {
+      "pk": 1,
+      "name": "A",
+      "start": "2026-12-25T09:00:00+08:00",
+      "finish": "2026-12-25T18:00:00+08:00",
+      "durationMinutes": 480,
+      "locked": false
+    },
+    {
+      "pk": 2,
+      "name": "B",
+      "start": "2026-12-25T09:00:00+08:00",
+      "finish": "2026-12-25T10:00:00+08:00",
+      "durationMinutes": 60,
+      "locked": false
+    }
+  ],
+  "dependencies": [
+    { "pred": 1, "succ": 2, "type": "FS", "lagMinutes": 0 }
+  ],
+  "seeds": [1],
+  "expected": {
+    "2": { "start": "2026-12-29T09:00:00+08:00", "finish": "2026-12-29T10:00:00+08:00" }
+  },
+  "expectedConflictTasks": []
+}
