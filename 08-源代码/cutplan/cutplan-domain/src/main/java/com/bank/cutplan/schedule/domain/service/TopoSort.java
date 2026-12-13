@@ -1,4 +1,4 @@
-package com.bank.cutplan.task.domain.service;
+package com.bank.cutplan.schedule.domain.service;
 
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
@@ -140,6 +140,11 @@ public final class TopoSort {
         /** 拓扑序第 {@code position} 位的节点主键。 */
         public long pkAt(int position) {
             return pks[order[position]];
+        }
+
+        /** 拓扑序第 {@code position} 位的图内索引（给正推计算按下标访问数组用）。 */
+        public int indexAt(int position) {
+            return order[position];
         }
 
         /** 拓扑序按主键展开。 */

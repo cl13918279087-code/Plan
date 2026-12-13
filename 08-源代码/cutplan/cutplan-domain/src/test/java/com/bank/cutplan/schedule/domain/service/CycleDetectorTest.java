@@ -1,4 +1,4 @@
-package com.bank.cutplan.task.domain.service;
+package com.bank.cutplan.schedule.domain.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;

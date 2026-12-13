@@ -1,0 +1,236 @@
+package com.bank.cutplan.schedule.domain.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.bank.cutplan.schedule.domain.model.ScheduleResult;
+import com.bank.cutplan.schedule.domain.model.ScheduleResult.TaskShift;
+import com.bank.cutplan.task.domain.model.ChangeCause;
+import com.bank.cutplan.task.domain.model.DepType;
+import com.bank.cutplan.task.domain.model.Dependency;
+import com.bank.cutplan.task.domain.model.Duration;
+import com.bank.cutplan.task.domain.model.DurationUnit;
+import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.TaskId;
+import com.bank.cutplan.task.domain.model.TimeRange;
+import com.bank.cutplan.task.domain.model.WbsCode;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * T-S2-05：FS 正推（AND 语义、锁定基准、负 lag 降级）。
+ */
+class SchedulerTest {
+
+    private static final Instant PROJECT_START = Instant.parse("2026-12-20T09:00:00Z");
+    private static final long PLAN_ID = 1L;
+
+    private static Task task(long pk, String start, String finish) {
+        Task t = Task.create(PLAN_ID, TaskId.ofSequence(pk + 1), "T" + pk, null,
+            WbsCode.root(1), 1);
+        t.restoreIdentity(pk, 0);
+        t.changeTime(TimeRange.of(Instant.parse(start), Instant.parse(finish)),
+            ChangeCause.MANUAL, true);
+        return t;
+    }
+
+    private static Dependency fs(long pred, long succ, int lag) {
+        return Dependency.create(PLAN_ID, pred, succ, DepType.FS, lag);
+    }
+
+    /** 用任务集合与依赖跑一次正推，返回结果。 */
+    private static ScheduleResult run(List<Task> tasks, List<Dependency> deps, List<Long> seeds) {
+        List<Long> pks = new ArrayList<>();
+        Map<Long, Task> byPk = new LinkedHashMap<>();
+        for (Task t : tasks) {
+            pks.add(t.id());
+            byPk.put(t.id(), t);
+        }
+        DependencyGraph graph = DependencyGraph.build(pks, deps);
+        return Scheduler.continuous().forwardPass(
+            TopoSort.of(graph), graph, byPk, deps, seeds, PROJECT_START);
+    }
+
+    private static TimeRange after(ScheduleResult result, long pk) {
+        return result.changes().stream()
+            .filter(c -> c.taskPk() == pk)
+            .map(TaskShift::after)
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("任务 " + pk + " 没有产生变更"));
+    }
+
+    private static ScheduleResult chainPush() {
+        // A 被改成 09:00–10:30，B、C 应整体后移 30 分钟
+        Task a = task(1, "2026-12-20T09:00:00Z", "2026-12-20T10:30:00Z");
+        Task b = task(2, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        Task c = task(3, "2026-12-20T11:00:00Z", "2026-12-20T12:00:00Z");
+        return run(List.of(a, b, c), List.of(fs(1, 2, 0), fs(2, 3, 0)), List.of(1L));
+    }
+
+    @Test
+    @DisplayName("链式 A→B→C：A 推迟 30 分钟，B、C 依次后移且工时不变")
+    void chainShiftsDownstream() {
+        ScheduleResult result = chainPush();
+
+        assertThat(after(result, 2).start()).isEqualTo(Instant.parse("2026-12-20T10:30:00Z"));
+        assertThat(after(result, 2).finish()).isEqualTo(Instant.parse("2026-12-20T11:30:00Z"));
+        assertThat(after(result, 3).start()).isEqualTo(Instant.parse("2026-12-20T11:30:00Z"));
+        assertThat(after(result, 3).finish()).isEqualTo(Instant.parse("2026-12-20T12:30:00Z"));
+        assertThat(result.closureSize()).isEqualTo(3);
+        assertThat(result.conflicts()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("种子节点自己的时间不被重算：手改的时间是前提")
+    void seedTimeIsKept() {
+        ScheduleResult result = chainPush();
+
+        assertThat(result.changes()).extracting(TaskShift::taskPk).doesNotContain(1L);
+    }
+
+    @Test
+    @DisplayName("多个前置取最晚：lag 120 的那条决定后继开始")
+    void multiplePredecessorsTakeLatest() {
+        Task a = task(1, "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z");
+        Task b = task(2, "2026-12-20T09:00:00Z", "2026-12-20T11:00:00Z");
+        Task c = task(3, "2026-12-20T11:00:00Z", "2026-12-20T12:00:00Z");
+        ScheduleResult result = run(List.of(a, b, c),
+            List.of(fs(1, 3, 0), fs(2, 3, 120)), List.of(1L));
+
+        // 2 号任务完成 11:00 + 120min = 13:00，晚于 1 号的 10:00
+        assertThat(after(result, 3).start()).isEqualTo(Instant.parse("2026-12-20T13:00:00Z"));
+        assertThat(after(result, 3).durationMinutes()).isEqualTo(60);
+    }
+
+    @Test
+    @DisplayName("负 lag 允许后继在前置完成前开工，且工期不变")
+    void negativeLagAllowsEarlyStart() {
+        Task a = task(1, "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z");
+        Task b = task(2, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        ScheduleResult result = run(List.of(a, b), List.of(fs(1, 2, -30)), List.of(1L));
+
+        assertThat(after(result, 2).start()).isEqualTo(Instant.parse("2026-12-20T09:30:00Z"));
+        assertThat(after(result, 2).durationMinutes()).isEqualTo(60);
+        assertThat(result.warnings()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("负 lag 超过前置工期：压到前置开始并记 WARN，不产生负工期")
+    void negativeLagClampedToPredecessorStart() {
+        Task a = task(1, "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z");
+        Task b = task(2, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        ScheduleResult result = run(List.of(a, b), List.of(fs(1, 2, -120)), List.of(1L));
+
+        TimeRange shifted = after(result, 2);
+        assertThat(shifted.start()).isEqualTo(Instant.parse("2026-12-20T09:00:00Z"));
+        assertThat(shifted.durationMinutes()).isEqualTo(60);
+        assertThat(result.warnings()).hasSize(1);
+        assertThat(result.warnings().get(0).code())
+            .isEqualTo(Scheduler.WARN_NEGATIVE_LAG_CLAMPED);
+    }
+
+    @Test
+    @DisplayName("锁定节点不动：时间保持原值，也不出现在变更里")
+    void lockedNodeIsNotMoved() {
+        Task a = task(1, "2026-12-20T09:00:00Z", "2026-12-20T10:30:00Z");
+        Task locked = task(2, "2026-12-20T11:00:00Z", "2026-12-20T12:00:00Z");
+        locked.lockTime(true);
+        ScheduleResult result = run(List.of(a, locked), List.of(fs(1, 2, 0)), List.of(1L));
+
+        assertThat(result.changes()).extracting(TaskShift::taskPk).doesNotContain(2L);
+        assertThat(result.conflicts()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("锁定节点被前置挤掉：记 CONSTRAINT_BROKEN 冲突，时间仍不改")
+    void lockedNodeConflictIsReported() {
+        Task a = task(1, "2026-12-20T09:00:00Z", "2026-12-20T11:00:00Z");
+        Task locked = task(2, "2026-12-20T09:30:00Z", "2026-12-20T10:30:00Z");
+        locked.lockTime(true);
+        ScheduleResult result = run(List.of(a, locked), List.of(fs(1, 2, 0)), List.of(1L));
+
+        assertThat(result.conflicts()).hasSize(1);
+        assertThat(result.conflicts().get(0).taskPk()).isEqualTo(2L);
+        assertThat(result.conflicts().get(0).type())
+            .isEqualTo(ScheduleResult.ConflictType.CONSTRAINT_BROKEN);
+        assertThat(result.changes()).extracting(TaskShift::taskPk).doesNotContain(2L);
+    }
+
+    @Test
+    @DisplayName("闭包外任务一律不动：与本次编辑无关的任务不产生变更")
+    void outsideClosureUntouched() {
+        Task a = task(1, "2026-12-20T09:00:00Z", "2026-12-20T10:30:00Z");
+        Task b = task(2, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        Task unrelated = task(9, "2026-12-21T09:00:00Z", "2026-12-21T10:00:00Z");
+        ScheduleResult result = run(List.of(a, b, unrelated),
+            List.of(fs(1, 2, 0)), List.of(1L));
+
+        assertThat(result.changes()).extracting(TaskShift::taskPk)
+            .containsExactly(2L);
+        assertThat(result.closureSize()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("里程碑工期为 0：开始等于完成")
+    void milestoneHasZeroDuration() {
+        Task a = task(1, "2026-12-20T09:00:00Z", "2026-12-20T10:30:00Z");
+        Task m = Task.create(PLAN_ID, TaskId.ofSequence(2), "M2", null, WbsCode.root(2), 2);
+        m.restoreIdentity(2L, 0);
+        m.markMilestone(true);
+        m.changeTime(TimeRange.of(Instant.parse("2026-12-20T10:00:00Z"),
+            Instant.parse("2026-12-20T10:00:00Z")), ChangeCause.MANUAL, true);
+
+        ScheduleResult result = run(List.of(a, m), List.of(fs(1, 2, 0)), List.of(1L));
+
+        TimeRange shifted = after(result, 2);
+        assertThat(shifted.start()).isEqualTo(Instant.parse("2026-12-20T10:30:00Z"));
+        assertThat(shifted.start()).isEqualTo(shifted.finish());
+    }
+
+    @Test
+    @DisplayName("无前置的新任务以计划开始为基准")
+    void newTaskStartsAtProjectStart() {
+        Task fresh = Task.create(PLAN_ID, TaskId.ofSequence(5), "新任务", null,
+            WbsCode.root(5), 5);
+        fresh.restoreIdentity(5L, 0);
+        fresh.changeDuration(Duration.ofMinutes(90), DurationUnit.MINUTE);
+
+        List<Long> seeds = List.of(5L);
+        DependencyGraph graph = DependencyGraph.build(seeds, List.of());
+        Map<Long, Task> byPk = new HashMap<>();
+        byPk.put(5L, fresh);
+        ScheduleResult result = Scheduler.continuous().forwardPass(
+            TopoSort.of(graph), graph, byPk, List.of(), seeds, PROJECT_START);
+
+        TimeRange shifted = after(result, 5);
+        assertThat(shifted.start()).isEqualTo(PROJECT_START);
+        assertThat(shifted.durationMinutes()).isEqualTo(90);
+    }
+
+    @Test
+    @DisplayName("5000 节点直链正推 < 200ms（整体 P95 ≤3s 的余量）")
+    void largeChainPerformance() {
+        int n = 5000;
+        List<Task> tasks = new ArrayList<>(n);
+        List<Long> pks = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            tasks.add(task(i, "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z"));
+            pks.add((long) i);
+        }
+        List<Dependency> deps = new ArrayList<>();
+        for (int i = 0; i + 1 < n; i++) {
+            deps.add(fs(i, i + 1, 0));
+        }
+        long startNs = System.nanoTime();
+        ScheduleResult result = run(tasks, deps, List.of(0L));
+        long costMs = (System.nanoTime() - startNs) / 1_000_000;
+
+        assertThat(result.changes()).hasSize(n - 1);
+        assertThat(costMs).isLessThan(200);
+    }
+}

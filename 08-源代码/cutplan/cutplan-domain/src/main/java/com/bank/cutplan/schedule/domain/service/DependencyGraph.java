@@ -1,4 +1,4 @@
-package com.bank.cutplan.task.domain.service;
+package com.bank.cutplan.schedule.domain.service;
 
 import com.bank.cutplan.task.domain.model.Dependency;
 import java.util.ArrayDeque;
@@ -159,6 +159,12 @@ public final class DependencyGraph {
     /** 主键是否存在图中。 */
     public boolean contains(long pk) {
         return indexOfPk.containsKey(pk);
+    }
+
+    /** 主键 → 图内索引；不存在返回 -1。给正推按下标访问时间数组用。 */
+    public int indexOf(long pk) {
+        Integer i = indexOfPk.get(pk);
+        return i == null ? -1 : i;
     }
 
     /** 出度（该任务的后继个数）。 */

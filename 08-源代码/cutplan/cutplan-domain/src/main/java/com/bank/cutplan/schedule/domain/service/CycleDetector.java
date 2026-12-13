@@ -1,4 +1,4 @@
-package com.bank.cutplan.task.domain.service;
+package com.bank.cutplan.schedule.domain.service;
 
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
