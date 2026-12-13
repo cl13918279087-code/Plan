@@ -2,6 +2,7 @@ package com.bank.cutplan.application.schedule;
 
 import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
+import com.bank.cutplan.schedule.domain.model.SchedulePreview;
 import com.bank.cutplan.schedule.domain.repository.ChangeSetRepository;
 import com.bank.cutplan.schedule.domain.repository.PreviewStore;
 import com.bank.cutplan.shared.audit.AuditLogRepository;
@@ -27,7 +28,7 @@ public final class ReschedulePorts {
     private final PlanCalendarRepository calendarRepo;
     private final ChangeSetRepository changeSetRepo;
     private final AuditLogRepository auditLog;
-    private final PreviewStore previewStore;
+    private final PreviewStore<SchedulePreview> previewStore;
 
     public ReschedulePorts(TaskRepository taskRepo, DependencyRepository depRepo,
                            PlanRepository planRepo, PlanCalendarRepository calendarRepo,

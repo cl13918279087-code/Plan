@@ -213,4 +213,36 @@ class ChangeSetRepositoryIT {
         assertThat(recent.get(0).id()).isEqualTo(latest.id());
         assertThat(recent.get(0).items()).isEmpty();
     }
+
+    @Test
+    @DisplayName("原始变更集：排除撤销自身，按时间升序（撤销栈的深度判定要用）")
+    void recentOriginalsAreAscendingAndExcludeUndo() {
+        ChangeSet first = sampleSet(ChangeCause.MANUAL);
+        repo.save(first);
+        ChangeSet second = sampleSet(ChangeCause.CASCADE);
+        repo.save(second);
+        ChangeSet undo = ChangeSet.reversal(first, 9L, Map.of(t1, 3, t2, 2));
+        repo.save(undo);
+
+        List<ChangeSet> originals = repo.findRecentOriginals(1L, 10);
+
+        assertThat(originals).hasSize(2);
+        assertThat(originals.get(0).id()).isEqualTo(first.id());
+        assertThat(originals.get(1).id()).isEqualTo(second.id());
+        assertThat(originals).noneMatch(ChangeSet::isUndo);
+    }
+
+    @Test
+    @DisplayName("原始变更集：条数超出上限时只保留最近的几个")
+    void recentOriginalsRespectLimit() {
+        repo.save(sampleSet(ChangeCause.MANUAL));
+        repo.save(sampleSet(ChangeCause.CASCADE));
+        ChangeSet third = sampleSet(ChangeCause.CONSTRAINT);
+        repo.save(third);
+
+        List<ChangeSet> originals = repo.findRecentOriginals(1L, 2);
+
+        assertThat(originals).hasSize(2);
+        assertThat(originals.get(1).id()).isEqualTo(third.id());
+    }
 }

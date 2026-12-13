@@ -3,6 +3,7 @@ package com.bank.cutplan.infrastructure.schedule.preview;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bank.cutplan.schedule.domain.model.ChangeField;
+import com.bank.cutplan.schedule.domain.model.PreviewItem;
 import com.bank.cutplan.schedule.domain.model.SchedulePreview;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult.ScheduleConflict;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult.ConflictType;
@@ -37,7 +38,7 @@ class RedisPreviewStoreIT {
 
     private LettuceConnectionFactory factory;
     private StringRedisTemplate template;
-    private RedisPreviewStore store;
+    private RedisPreviewStore<SchedulePreview> store;
 
     @BeforeEach
     void setUp() {
@@ -48,7 +49,7 @@ class RedisPreviewStoreIT {
         factory.afterPropertiesSet();
         template = new StringRedisTemplate(factory);
         template.afterPropertiesSet();
-        store = new RedisPreviewStore(template);
+        store = RedisPreviewStore.of(template, SchedulePreview.class);
     }
 
     @AfterEach
@@ -113,7 +114,7 @@ class RedisPreviewStoreIT {
 
     private static SchedulePreview sample() {
         return new SchedulePreview(1L, ChangeCause.CASCADE,
-            List.of(new SchedulePreview.PreviewItem(2L, "000002", ChangeField.PLAN_START,
+            List.of(new PreviewItem(2L, "000002", ChangeField.PLAN_START,
                 "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z")),
             List.of(new ScheduleConflict(3L, ConflictType.CONSTRAINT_BROKEN, "锁定节点被挤")),
             List.of(),

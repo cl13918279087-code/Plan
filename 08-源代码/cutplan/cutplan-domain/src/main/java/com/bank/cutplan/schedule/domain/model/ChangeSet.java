@@ -127,9 +127,9 @@ public final class ChangeSet {
             return items;
         }
         items.addAll(ChangeItem.ofShift(taskPk, before, now, afterVersion));
-        if (before == null || before.durationMinutes() != now.durationMinutes()) {
+        if (before != null && before.durationMinutes() != now.durationMinutes()) {
             items.add(ChangeItem.ofDuration(taskPk,
-                before == null ? null : Duration.ofMinutes(before.durationMinutes()),
+                Duration.ofMinutes(before.durationMinutes()),
                 Duration.ofMinutes(now.durationMinutes()), afterVersion));
         }
         return items;

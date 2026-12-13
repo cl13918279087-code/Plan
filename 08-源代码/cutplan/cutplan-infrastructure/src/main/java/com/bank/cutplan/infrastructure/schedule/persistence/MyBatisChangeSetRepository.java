@@ -59,6 +59,20 @@ public class MyBatisChangeSetRepository implements ChangeSetRepository {
     }
 
     @Override
+    public List<ChangeSet> findRecentOriginals(Long planId, int limit) {
+        if (limit <= 0) {
+            return List.of();
+        }
+        List<ChangeSetMapper.ChangeSetRow> rows = mapper.findRecentOriginals(planId, limit);
+        List<ChangeSet> result = new ArrayList<>(rows.size());
+        // mapper 按时间倒序返回，这里反转为升序（撤销栈的深度判定要「早的在前」）
+        for (int i = rows.size() - 1; i >= 0; i--) {
+            result.add(toDomain(rows.get(i), List.of()));
+        }
+        return result;
+    }
+
+    @Override
     public Optional<ChangeSet> findUndoableTop(Long planId) {
         ChangeSetMapper.ChangeSetRow row = mapper.findUndoableTop(planId);
         return row == null ? Optional.empty()

@@ -61,7 +61,26 @@ public interface ChangeSetMapper {
         + " ORDER BY created_at DESC, id DESC LIMIT 1")
     ChangeSetRow findUndoableTop(@Param("planId") Long planId);
 
-    @Select("SELECT count(1) FROM sch_change_set WHERE plan_id = #{planId} AND id > #{id}")
+    /**
+     * 最近 N 个原始变更集（{@code cause <> 'UNDO'}），按创建时间升序。
+     *
+     * <p>先倒序取 N 个再反转：撤销栈的深度判定需要「最早的排在前面」，
+     * 而索引 {@code idx_change_plan_time} 是倒序的。
+     */
+    @Select("SELECT id, plan_id AS planId, cause, summary, item_count AS itemCount,"
+        + " reversed_from AS reversedFrom, undone_by AS undoneBy, operator_id AS operatorId,"
+        + " created_at AS createdAt FROM sch_change_set WHERE plan_id = #{planId}"
+        + " AND cause <> 'UNDO' ORDER BY created_at DESC, id DESC LIMIT #{limit}")
+    List<ChangeSetRow> findRecentOriginals(@Param("planId") Long planId, @Param("limit") int limit);
+
+    /**
+     * 某变更集之后还有多少次变更。
+     *
+     * <p>排除 {@code cause = 'UNDO'}：撤销记录不是「他人修订」，
+     * 把它算进去会让提示里的数字每次回退都自己涨一。
+     */
+    @Select("SELECT count(1) FROM sch_change_set WHERE plan_id = #{planId} AND id > #{id}"
+        + " AND cause <> 'UNDO'")
     int countAfter(@Param("planId") Long planId, @Param("id") Long id);
 
     /**

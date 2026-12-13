@@ -167,4 +167,18 @@ class ScheduleUpdateBatchIT {
         assertThat(tasks.get(1).id()).isEqualTo(t2);
         assertThat(repo.findByIds(List.of())).isEmpty();
     }
+
+    @Test
+    @DisplayName("回退首次排程：计划时间写回 null（回到「本来就没有计划时间」）")
+    void nullPlanTimeClearsSchedule() {
+        List<ScheduleUpdate> updates = List.of(
+            new ScheduleUpdate(t1, null, null, 60, 3));
+
+        int affected = repo.updateScheduleBatch(updates, 7L);
+
+        assertThat(affected).isEqualTo(1);
+        Task first = repo.findById(t1).orElseThrow();
+        assertThat(first.planTime()).isNull();
+        assertThat(first.version()).isEqualTo(4);
+    }
 }

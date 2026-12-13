@@ -1,6 +1,5 @@
 package com.bank.cutplan.schedule.domain.repository;
 
-import com.bank.cutplan.schedule.domain.model.SchedulePreview;
 import com.bank.cutplan.shared.ClockSupport;
 import java.time.Duration;
 import java.time.Instant;
@@ -17,33 +16,35 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>过期判定走 {@link ClockSupport#instant()}：测试可以注入固定时钟，
  * 把时间往前拨 5 分钟就能验证「令牌过期」，不必真的睡 5 分钟。
+ *
+ * @param <T> 令牌承载的载荷类型
  */
-public class InMemoryPreviewStore implements PreviewStore {
+public class InMemoryPreviewStore<T> implements PreviewStore<T> {
 
-    private final Map<String, Entry> entries = new ConcurrentHashMap<>();
+    private final Map<String, Entry<T>> entries = new ConcurrentHashMap<>();
 
     @Override
-    public void put(String scope, String token, SchedulePreview preview, Duration ttl) {
+    public void put(String scope, String token, T payload, Duration ttl) {
         entries.put(key(scope, token),
-            new Entry(preview, ClockSupport.instant().plus(ttl)));
+            new Entry<>(payload, ClockSupport.instant().plus(ttl)));
     }
 
     @Override
-    public Optional<SchedulePreview> take(String scope, String token) {
-        Entry entry = entries.remove(key(scope, token));
+    public Optional<T> take(String scope, String token) {
+        Entry<T> entry = entries.remove(key(scope, token));
         if (entry == null || entry.isExpired()) {
             return Optional.empty();
         }
-        return Optional.of(entry.preview);
+        return Optional.of(entry.payload);
     }
 
     @Override
-    public Optional<SchedulePreview> peek(String scope, String token) {
-        Entry entry = entries.get(key(scope, token));
+    public Optional<T> peek(String scope, String token) {
+        Entry<T> entry = entries.get(key(scope, token));
         if (entry == null || entry.isExpired()) {
             return Optional.empty();
         }
-        return Optional.of(entry.preview);
+        return Optional.of(entry.payload);
     }
 
     /** 当前存着的令牌数（测试观测用）。 */
@@ -56,13 +57,13 @@ public class InMemoryPreviewStore implements PreviewStore {
     }
 
     /** 一条预览及其到期时刻。 */
-    private static final class Entry {
+    private static final class Entry<T> {
 
-        private final SchedulePreview preview;
+        private final T payload;
         private final Instant expiresAt;
 
-        private Entry(SchedulePreview preview, Instant expiresAt) {
-            this.preview = preview;
+        private Entry(T payload, Instant expiresAt) {
+            this.payload = payload;
             this.expiresAt = expiresAt;
         }
 

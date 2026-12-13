@@ -1,0 +1,282 @@
+package com.bank.cutplan.application.schedule;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.bank.cutplan.schedule.domain.model.ChangeField;
+import com.bank.cutplan.schedule.domain.model.ChangeItem;
+import com.bank.cutplan.schedule.domain.model.ChangeSet;
+import com.bank.cutplan.schedule.domain.repository.InMemoryChangeSetRepository;
+import com.bank.cutplan.schedule.domain.repository.InMemoryPreviewStore;
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ClockSupport;
+import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.shared.audit.AuditAction;
+import com.bank.cutplan.shared.audit.InMemoryAuditLogRepository;
+import com.bank.cutplan.task.domain.model.ChangeCause;
+import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.TaskId;
+import com.bank.cutplan.task.domain.model.TimeRange;
+import com.bank.cutplan.task.domain.model.WbsCode;
+import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * T-S2-11：多级撤销。
+ *
+ * <p>验收点逐条对应：连续回退 3 步、超出步数拒绝、跨越他人变更可回退并提示、
+ * 版本冲突整次失败、预览过期重取。
+ */
+class UndoServiceTest {
+
+    private static final Long PLAN_ID = 1L;
+    private static final Duration PREVIEW_TTL = Duration.ofMinutes(3);
+
+    private InMemoryTaskRepository taskRepo;
+    private InMemoryChangeSetRepository changeSetRepo;
+    private InMemoryPreviewStore<com.bank.cutplan.schedule.domain.model.UndoTicket> ticketStore;
+    private InMemoryAuditLogRepository auditLog;
+    private UndoService service;
+    private Clock originalClock;
+
+    @BeforeEach
+    void setUp() {
+        originalClock = ClockSupport.clock();
+        taskRepo = new InMemoryTaskRepository();
+        changeSetRepo = new InMemoryChangeSetRepository();
+        ticketStore = new InMemoryPreviewStore<>();
+        auditLog = new InMemoryAuditLogRepository();
+        service = newService(20);
+    }
+
+    @AfterEach
+    void tearDown() {
+        ClockSupport.install(originalClock);
+    }
+
+    // ------------------------------------------------------------------
+    // 用例
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("连续回退 3 步：每一步都回到该步之前的值，版本继续往前走")
+    void undoThreeStepsInARow() {
+        seedTask(1L, 1, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        seedTask(2L, 1, "2026-12-20T11:00:00Z", "2026-12-20T12:00:00Z");
+        seedTask(3L, 1, "2026-12-20T12:00:00Z", "2026-12-20T13:00:00Z");
+        ChangeSet first = recordChange(1L, "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z",
+            "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z", 1);
+        ChangeSet second = recordChange(2L, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z",
+            "2026-12-20T11:00:00Z", "2026-12-20T12:00:00Z", 1);
+        ChangeSet third = recordChange(3L, "2026-12-20T11:00:00Z", "2026-12-20T12:00:00Z",
+            "2026-12-20T12:00:00Z", "2026-12-20T13:00:00Z", 1);
+
+        UndoResult r3 = undoOnce(third.id());
+        UndoResult r2 = undoOnce(second.id());
+        UndoResult r1 = undoOnce(first.id());
+
+        assertThat(r3.undoneChangeSetId()).isEqualTo(third.id());
+        assertThat(r2.undoneChangeSetId()).isEqualTo(second.id());
+        assertThat(r1.undoneChangeSetId()).isEqualTo(first.id());
+        // 三步都回退后，各任务回到最初的开始时刻
+        assertThat(taskRepo.findById(1L).orElseThrow().planTime().start())
+            .isEqualTo(Instant.parse("2026-12-20T09:00:00Z"));
+        assertThat(taskRepo.findById(2L).orElseThrow().planTime().start())
+            .isEqualTo(Instant.parse("2026-12-20T10:00:00Z"));
+        assertThat(taskRepo.findById(3L).orElseThrow().planTime().start())
+            .isEqualTo(Instant.parse("2026-12-20T11:00:00Z"));
+        // 被撤销的变更集仍在，审计链只增不改
+        assertThat(changeSetRepo.findById(first.id())).isPresent();
+        assertThat(auditLog.countOf(AuditAction.UNDO)).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("超出可撤销步数：窗口外的历史拒绝回退")
+    void exceedingMaxStepsIsRejected() {
+        service = newService(2);
+        seedTask(1L, 1, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        seedTask(2L, 1, "2026-12-20T11:00:00Z", "2026-12-20T12:00:00Z");
+        seedTask(3L, 1, "2026-12-20T12:00:00Z", "2026-12-20T13:00:00Z");
+        ChangeSet first = recordChange(1L, "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z",
+            "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z", 1);
+        ChangeSet second = recordChange(2L, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z",
+            "2026-12-20T11:00:00Z", "2026-12-20T12:00:00Z", 1);
+        ChangeSet third = recordChange(3L, "2026-12-20T11:00:00Z", "2026-12-20T12:00:00Z",
+            "2026-12-20T12:00:00Z", "2026-12-20T13:00:00Z", 1);
+
+        undoOnce(third.id());
+        undoOnce(second.id());
+
+        // 第一步已滑出「最近 2 步」的窗口
+        assertThatThrownBy(() -> service.preview(PLAN_ID, 9L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30402);
+        assertThat(changeSetRepo.findById(first.id()).orElseThrow().isUndone()).isFalse();
+    }
+
+    @Test
+    @DisplayName("跨他人变更可回退，但预览要提示「之后还有 N 次修订」")
+    void interveningChangesAreReported() {
+        seedTask(1L, 1, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        seedTask(2L, 1, "2026-12-20T11:00:00Z", "2026-12-20T12:00:00Z");
+        ChangeSet mine = recordChange(1L, "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z",
+            "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z", 1);
+        ChangeSet others = recordChange(2L, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z",
+            "2026-12-20T11:00:00Z", "2026-12-20T12:00:00Z", 1);
+
+        // 先回退别人的那一步，栈顶就变成我自己的那一步
+        undoOnce(others.id());
+
+        UndoPreview preview = service.preview(PLAN_ID, 9L);
+
+        assertThat(preview.changeSetId()).isEqualTo(mine.id());
+        assertThat(preview.interveningCount()).isEqualTo(1);
+        assertThat(preview.operatorId()).isEqualTo(9L);
+        assertThat(preview.affectedCount()).isEqualTo(1);
+        assertThat(preview.items()).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("版本冲突整次失败：原变更之后有人改过任务，一个字段都不回退")
+    void versionDriftFailsEverything() {
+        seedTask(1L, 1, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        ChangeSet set = recordChange(1L, "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z",
+            "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z", 1);
+        UndoPreview preview = service.preview(PLAN_ID, 9L);
+        // 模拟「预览之后有人改了同一个任务」
+        Task task = taskRepo.findById(1L).orElseThrow();
+        task.restoreIdentity(task.id(), task.version() + 1);
+
+        assertThatThrownBy(() -> service.undo(PLAN_ID, preview.previewToken(),
+            set.id(), true, 9L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30403);
+
+        assertThat(taskRepo.findById(1L).orElseThrow().planTime().start())
+            .isEqualTo(Instant.parse("2026-12-20T10:00:00Z"));
+        assertThat(changeSetRepo.findById(set.id()).orElseThrow().isUndone()).isFalse();
+    }
+
+    @Test
+    @DisplayName("预览过期要重取：令牌失效后提交报过期")
+    void expiredTicketMustBeRefreshed() {
+        ClockSupport.install(Clock.fixed(Instant.parse("2026-12-20T00:00:00Z"), ZoneOffset.UTC));
+        seedTask(1L, 1, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        ChangeSet set = recordChange(1L, "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z",
+            "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z", 1);
+        UndoPreview preview = service.preview(PLAN_ID, 9L);
+
+        ClockSupport.install(Clock.fixed(Instant.parse("2026-12-20T00:03:00Z"), ZoneOffset.UTC));
+
+        assertThatThrownBy(() -> service.undo(PLAN_ID, preview.previewToken(),
+            set.id(), true, 9L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30410);
+    }
+
+    @Test
+    @DisplayName("未确认不回退：缺 confirmed 直接拒绝")
+    void withoutConfirmationNothingHappens() {
+        seedTask(1L, 1, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        ChangeSet set = recordChange(1L, "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z",
+            "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z", 1);
+        UndoPreview preview = service.preview(PLAN_ID, 9L);
+
+        assertThatThrownBy(() -> service.undo(PLAN_ID, preview.previewToken(),
+            set.id(), false, 9L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30411);
+    }
+
+    @Test
+    @DisplayName("预览与提交不一致：换一个变更集提交直接拒绝")
+    void mismatchedChangeSetIsRejected() {
+        seedTask(1L, 1, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        seedTask(2L, 1, "2026-12-20T11:00:00Z", "2026-12-20T12:00:00Z");
+        ChangeSet first = recordChange(1L, "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z",
+            "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z", 1);
+        recordChange(2L, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z",
+            "2026-12-20T11:00:00Z", "2026-12-20T12:00:00Z", 1);
+        UndoPreview preview = service.preview(PLAN_ID, 9L);
+
+        // 预览指向的是栈顶（第二笔），提交却指定了第一笔
+        assertThat(preview.changeSetId()).isNotEqualTo(first.id());
+        assertThatThrownBy(() -> service.undo(PLAN_ID, preview.previewToken(),
+            first.id(), true, 9L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30412);
+    }
+
+    @Test
+    @DisplayName("没有可撤销的变更：直接拒绝")
+    void nothingToUndo() {
+        assertThatThrownBy(() -> service.preview(PLAN_ID, 9L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30404);
+    }
+
+    @Test
+    @DisplayName("回退生成新变更集：原变更被标记为已撤销，两者都在")
+    void undoCreatesNewChangeSet() {
+        seedTask(1L, 1, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        ChangeSet original = recordChange(1L, "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z",
+            "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z", 1);
+
+        UndoResult result = undoOnce(original.id());
+
+        ChangeSet undoSet = changeSetRepo.findById(result.undoChangeSetId()).orElseThrow();
+        assertThat(undoSet.cause()).isEqualTo(ChangeCause.UNDO);
+        assertThat(undoSet.reversedFrom()).isEqualTo(original.id());
+        assertThat(changeSetRepo.findById(original.id()).orElseThrow().isUndone()).isTrue();
+    }
+
+    // ------------------------------------------------------------------
+    // 夹具
+    // ------------------------------------------------------------------
+
+    private UndoService newService(int maxSteps) {
+        return new UndoService(changeSetRepo, taskRepo, ticketStore, auditLog, maxSteps,
+            PREVIEW_TTL);
+    }
+
+    /** 预览 + 确认，模拟一次完整的回退。 */
+    private UndoResult undoOnce(Long changeSetId) {
+        UndoPreview preview = service.preview(PLAN_ID, 9L);
+        return service.undo(PLAN_ID, preview.previewToken(), changeSetId, true, 9L);
+    }
+
+    private void seedTask(long pk, int version, String start, String finish) {
+        Task task = Task.create(PLAN_ID, TaskId.ofSequence(pk + 1), "T" + pk, null,
+            WbsCode.root((int) pk), (int) pk);
+        task.restoreIdentity(pk, version);
+        task.changeTime(TimeRange.of(Instant.parse(start), Instant.parse(finish)),
+            ChangeCause.MANUAL, true);
+        taskRepo.save(task);
+    }
+
+    /** 记一笔变更：把某个任务的开始/完成从旧值改到新值。 */
+    private ChangeSet recordChange(long taskPk, String beforeStart, String beforeFinish,
+                                   String afterStart, String afterFinish, int afterVersion) {
+        ChangeSet set = ChangeSet.record(PLAN_ID, ChangeCause.MANUAL, null, 9L, List.of(
+            ChangeItem.ofTime(taskPk, ChangeField.PLAN_START,
+                Instant.parse(beforeStart), Instant.parse(afterStart), afterVersion),
+            ChangeItem.ofTime(taskPk, ChangeField.PLAN_FINISH,
+                Instant.parse(beforeFinish), Instant.parse(afterFinish), afterVersion)));
+        changeSetRepo.save(set);
+        return set;
+    }
+}

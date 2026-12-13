@@ -36,6 +36,16 @@ public interface ChangeSetRepository {
      */
     Optional<ChangeSet> findUndoableTop(Long planId);
 
+    /**
+     * 某计划最近的原始变更集（{@code cause != 'UNDO'}），按创建时间升序。
+     *
+     * <p>撤销栈的深度判定要用它：可撤销步数按「原始变更集的倒数第 N 个」算，
+     * 而不是按「还没被撤销的有几个」算——后者会随回退滑动，永远不会触发上限。
+     *
+     * @param limit 最多返回多少个（倒序取最近 N 个，再反转为升序）
+     */
+    List<ChangeSet> findRecentOriginals(Long planId, int limit);
+
     /** 某变更集之后还有多少次变更（撤销预览里提示「之后还有 N 次改动」）。 */
     int countAfter(Long planId, Long changeSetId);
 

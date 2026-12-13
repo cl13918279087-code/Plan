@@ -1,8 +1,8 @@
 package com.bank.cutplan.schedule.domain.model;
 
-import com.bank.cutplan.task.domain.model.ChangeCause;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult.ScheduleConflict;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult.ScheduleWarning;
+import com.bank.cutplan.task.domain.model.ChangeCause;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -18,7 +18,7 @@ import java.util.Set;
  *
  * <p>三个字段各自承担一件事，缺一不可：
  * <ul>
- *   <li>{@code items} —— 字段级新旧值，应用阶段据此写回，撤销阶段据此反向写回</li>
+ *   <li>{@code items} —— 字段级新旧值，应用阶段据此写回</li>
  *   <li>{@code baseVersions} —— 预览时刻各任务的版本快照，应用阶段逐条比对，
  *       任何一条对不上就是「计划已被他人修改」，必须整体失败（409）</li>
  *   <li>{@code conflicts} —— 算得出来但不能自动改的情况（锁定节点被上游挤掉）</li>
@@ -45,17 +45,6 @@ public record SchedulePreview(
         warnings = List.copyOf(warnings);
         baseVersions = Map.copyOf(baseVersions);
         createdAt = createdAt == null ? Instant.now() : createdAt;
-    }
-
-    /**
-     * 一条字段级变更。
-     *
-     * <p>{@code before}/{@code after} 用文本承载：时间用 ISO-8601 瞬时串，
-     * 工期用分钟数字符串。与 {@link ChangeItem} 的取值口径保持一致，
-     * 应用与撤销两个阶段才能共用同一套解析。
-     */
-    public record PreviewItem(Long taskPk, String taskId, ChangeField field,
-                              String before, String after) {
     }
 
     /** 受影响的任务数（去重）。 */

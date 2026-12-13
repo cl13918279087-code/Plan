@@ -2,6 +2,7 @@ package com.bank.cutplan.bootstrap.config;
 
 import com.bank.cutplan.application.schedule.ReschedulePorts;
 import com.bank.cutplan.application.schedule.RescheduleService;
+import com.bank.cutplan.application.schedule.UndoService;
 import com.bank.cutplan.application.schedule.TopoOrderCache;
 import com.bank.cutplan.infrastructure.audit.persistence.AuditLogMapper;
 import com.bank.cutplan.infrastructure.audit.persistence.MyBatisAuditLogRepository;
@@ -14,6 +15,8 @@ import com.bank.cutplan.infrastructure.task.persistence.DependencyMapper;
 import com.bank.cutplan.infrastructure.task.persistence.MyBatisDependencyRepository;
 import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
+import com.bank.cutplan.schedule.domain.model.SchedulePreview;
+import com.bank.cutplan.schedule.domain.model.UndoTicket;
 import com.bank.cutplan.schedule.domain.repository.ChangeSetRepository;
 import com.bank.cutplan.schedule.domain.repository.PreviewStore;
 import com.bank.cutplan.shared.audit.AuditLogRepository;
@@ -56,8 +59,13 @@ public class ScheduleWiring {
     }
 
     @Bean
-    public PreviewStore previewStore(StringRedisTemplate redis) {
-        return new RedisPreviewStore(redis);
+    public PreviewStore<SchedulePreview> reschedulePreviewStore(StringRedisTemplate redis) {
+        return RedisPreviewStore.of(redis, SchedulePreview.class);
+    }
+
+    @Bean
+    public PreviewStore<UndoTicket> undoPreviewStore(StringRedisTemplate redis) {
+        return RedisPreviewStore.of(redis, UndoTicket.class);
     }
 
     @Bean
@@ -77,7 +85,7 @@ public class ScheduleWiring {
                                            PlanCalendarRepository calendarRepo,
                                            ChangeSetRepository changeSetRepo,
                                            AuditLogRepository auditLog,
-                                           PreviewStore previewStore) {
+                                           PreviewStore<SchedulePreview> previewStore) {
         return new ReschedulePorts(taskRepo, depRepo, planRepo, calendarRepo, changeSetRepo,
             auditLog, previewStore);
     }
@@ -88,5 +96,17 @@ public class ScheduleWiring {
                                                @Value("${cutplan.schedule.preview-ttl-seconds:300}")
                                                long previewTtlSeconds) {
         return new RescheduleService(ports, topoCache, Duration.ofSeconds(previewTtlSeconds));
+    }
+
+    @Bean
+    public UndoService undoService(ChangeSetRepository changeSetRepo,
+                                   TaskRepository taskRepo,
+                                   PreviewStore<UndoTicket> undoPreviewStore,
+                                   AuditLogRepository auditLog,
+                                   @Value("${cutplan.undo.max-steps:20}") int maxSteps,
+                                   @Value("${cutplan.undo.preview-ttl-seconds:180}")
+                                   long previewTtlSeconds) {
+        return new UndoService(changeSetRepo, taskRepo, undoPreviewStore, auditLog, maxSteps,
+            Duration.ofSeconds(previewTtlSeconds));
     }
 }

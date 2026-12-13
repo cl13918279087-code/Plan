@@ -8,7 +8,7 @@ import com.bank.cutplan.schedule.domain.model.ChangeField;
 import com.bank.cutplan.schedule.domain.model.ChangeItem;
 import com.bank.cutplan.schedule.domain.model.ChangeSet;
 import com.bank.cutplan.schedule.domain.model.SchedulePreview;
-import com.bank.cutplan.schedule.domain.model.SchedulePreview.PreviewItem;
+import com.bank.cutplan.schedule.domain.model.PreviewItem;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult.TaskShift;
 import com.bank.cutplan.schedule.domain.repository.ChangeSetRepository;
@@ -73,7 +73,7 @@ public class RescheduleService {
     private final PlanCalendarRepository calendarRepo;
     private final ChangeSetRepository changeSetRepo;
     private final AuditLogRepository auditLog;
-    private final PreviewStore previewStore;
+    private final PreviewStore<SchedulePreview> previewStore;
     private final TopoOrderCache topoCache;
     private final java.time.Duration previewTtl;
 

@@ -1,5 +1,6 @@
 package com.bank.cutplan.application.schedule;
 
+import com.bank.cutplan.schedule.domain.model.PreviewItem;
 import com.bank.cutplan.schedule.domain.model.SchedulePreview;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult.ScheduleConflict;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult.ScheduleWarning;
@@ -15,7 +16,7 @@ public record PreviewResult(
     String previewToken,
     int expiresInSeconds,
     PreviewSummary summary,
-    List<SchedulePreview.PreviewItem> items,
+    List<PreviewItem> items,
     List<ScheduleConflict> conflicts,
     List<ScheduleWarning> warnings
 ) {

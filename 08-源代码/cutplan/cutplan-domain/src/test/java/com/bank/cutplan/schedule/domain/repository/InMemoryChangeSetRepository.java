@@ -3,6 +3,7 @@ package com.bank.cutplan.schedule.domain.repository;
 import com.bank.cutplan.schedule.domain.model.ChangeSet;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,18 +52,41 @@ public class InMemoryChangeSetRepository implements ChangeSetRepository {
             if (!planId.equals(set.planId()) || set.isUndone() || set.isUndo()) {
                 continue;
             }
-            if (top == null || set.createdAt().isAfter(top.createdAt())) {
+            if (top == null || compare(set, top) > 0) {
                 top = set;
             }
         }
         return Optional.ofNullable(top);
     }
 
+    /** 与库里的排序口径一致：创建时间优先，相同时按主键。 */
+    private static int compare(ChangeSet left, ChangeSet right) {
+        int byTime = left.createdAt().compareTo(right.createdAt());
+        return byTime != 0 ? byTime : Long.compare(left.id(), right.id());
+    }
+
+    @Override
+    public List<ChangeSet> findRecentOriginals(Long planId, int limit) {
+        if (limit <= 0) {
+            return List.of();
+        }
+        List<ChangeSet> originals = new ArrayList<>();
+        for (ChangeSet set : store.values()) {
+            if (planId.equals(set.planId()) && !set.isUndo()) {
+                originals.add(set);
+            }
+        }
+        originals.sort(Comparator.comparing(ChangeSet::createdAt)
+            .thenComparing(ChangeSet::id));
+        int from = Math.max(0, originals.size() - limit);
+        return new ArrayList<>(originals.subList(from, originals.size()));
+    }
+
     @Override
     public int countAfter(Long planId, Long changeSetId) {
         int count = 0;
         for (ChangeSet set : store.values()) {
-            if (planId.equals(set.planId()) && set.id() > changeSetId) {
+            if (planId.equals(set.planId()) && set.id() > changeSetId && !set.isUndo()) {
                 count++;
             }
         }

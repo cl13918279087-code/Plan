@@ -9,6 +9,7 @@ import com.bank.cutplan.plan.domain.PlanStatus;
 import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.schedule.domain.model.ChangeField;
+import com.bank.cutplan.schedule.domain.model.PreviewItem;
 import com.bank.cutplan.schedule.domain.model.SchedulePreview;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult.ConflictType;
 import com.bank.cutplan.schedule.domain.repository.InMemoryChangeSetRepository;
@@ -54,7 +55,7 @@ class RescheduleServiceTest {
 
     private InMemoryTaskRepository taskRepo;
     private InMemoryDependencyRepository depRepo;
-    private InMemoryPreviewStore previewStore;
+    private InMemoryPreviewStore<SchedulePreview> previewStore;
     private InMemoryChangeSetRepository changeSetRepo;
     private InMemoryAuditLogRepository auditLog;
     private RescheduleService service;
@@ -66,7 +67,7 @@ class RescheduleServiceTest {
         originalClock = ClockSupport.clock();
         taskRepo = new InMemoryTaskRepository();
         depRepo = new InMemoryDependencyRepository();
-        previewStore = new InMemoryPreviewStore();
+        previewStore = new InMemoryPreviewStore<>();
         changeSetRepo = new InMemoryChangeSetRepository();
         auditLog = new InMemoryAuditLogRepository();
         plan = buildPlan();
@@ -114,10 +115,10 @@ class RescheduleServiceTest {
             ChangeCause.MANUAL, 9L);
 
         assertThat(result.summary().changed()).isEqualTo(2);
-        assertThat(result.items()).extracting(SchedulePreview.PreviewItem::field)
+        assertThat(result.items()).extracting(PreviewItem::field)
             .containsExactly(ChangeField.PLAN_START, ChangeField.PLAN_FINISH,
                 ChangeField.PLAN_START, ChangeField.PLAN_FINISH);
-        assertThat(result.items()).extracting(SchedulePreview.PreviewItem::taskPk)
+        assertThat(result.items()).extracting(PreviewItem::taskPk)
             .containsExactly(1L, 1L, 2L, 2L);
         // 下游 B 顺延到 11:30 开始
         assertThat(result.items().get(2).after()).isEqualTo("2026-12-20T11:30:00Z");
@@ -210,7 +211,7 @@ class RescheduleServiceTest {
         PreviewResult result = service.preview(PLAN_ID,
             List.of(SeedChange.withDuration(1L, 180)), ChangeCause.MANUAL, 9L);
 
-        assertThat(result.items()).extracting(SchedulePreview.PreviewItem::field)
+        assertThat(result.items()).extracting(PreviewItem::field)
             .contains(ChangeField.DURATION_MINUTES);
         // 原工期 60 分钟（09:00–10:00），改为 180 分钟，净增 120
         assertThat(result.summary().totalDurationDeltaMinutes()).isEqualTo(120);
