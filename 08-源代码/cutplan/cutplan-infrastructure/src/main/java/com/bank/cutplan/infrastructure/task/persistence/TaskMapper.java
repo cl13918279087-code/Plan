@@ -35,6 +35,21 @@ public interface TaskMapper {
 
     List<TaskRow> findByPlan(@Param("planId") Long planId);
 
+    /** 按主键批量取（重算应用前做版本校验）。 */
+    List<TaskRow> findByIds(@Param("ids") java.util.Collection<Long> ids);
+
+    /**
+     * 重算结果批量写回（T-S2-10）：UNNEST 一次提交，只写时间与工期。
+     *
+     * @return 实际更新行数；少于入参条数表示有行版本漂移
+     */
+    int updateScheduleBatch(@Param("ids") Long[] ids,
+                             @Param("starts") java.time.OffsetDateTime[] starts,
+                             @Param("finishes") java.time.OffsetDateTime[] finishes,
+                             @Param("durations") Integer[] durations,
+                             @Param("versions") Integer[] versions,
+                             @Param("operatorId") Long operatorId);
+
     List<TaskRow> findSubtree(@Param("planId") Long planId, @Param("prefix") String prefix);
 
     String findWbsCode(@Param("id") Long id);

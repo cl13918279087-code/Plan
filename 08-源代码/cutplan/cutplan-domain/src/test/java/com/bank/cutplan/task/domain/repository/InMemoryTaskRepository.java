@@ -1,6 +1,10 @@
 package com.bank.cutplan.task.domain.repository;
 
+import com.bank.cutplan.task.domain.model.ChangeCause;
+import com.bank.cutplan.task.domain.model.Duration;
+import com.bank.cutplan.task.domain.model.DurationUnit;
 import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.TimeRange;
 import com.bank.cutplan.task.domain.model.WbsCode;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -79,6 +83,43 @@ public class InMemoryTaskRepository implements TaskRepository {
             }
         }
         return result;
+    }
+
+    @Override
+    public List<Task> findByIds(java.util.Collection<Long> taskPks) {
+        List<Task> result = new ArrayList<>();
+        if (taskPks == null) {
+            return result;
+        }
+        for (Long pk : taskPks) {
+            Task t = store.get(pk);
+            if (t != null && !t.isDeleted()) {
+                result.add(t);
+            }
+        }
+        return result;
+    }
+
+    @Override
+    public int updateScheduleBatch(List<ScheduleUpdate> updates, long operatorId) {
+        int affected = 0;
+        for (ScheduleUpdate update : updates) {
+            Task task = store.get(update.taskPk());
+            if (task == null || task.version() != update.expectedVersion()) {
+                // 版本对不上：不写，调用方据此判定为漂移
+                continue;
+            }
+            TimeRange range = TimeRange.of(update.planStart(), update.planFinish());
+            task.applySchedule(range, ChangeCause.CASCADE);
+            if (update.durationMinutes() != null && !task.isSummary()) {
+                task.changeDuration(Duration.ofMinutes(update.durationMinutes()),
+                    DurationUnit.MINUTE);
+            }
+            task.restoreIdentity(task.id(), task.version() + 1);
+            store.put(task.id(), task);
+            affected++;
+        }
+        return affected;
     }
 
     @Override

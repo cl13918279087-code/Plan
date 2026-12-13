@@ -5,11 +5,15 @@ import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.model.Duration;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.WbsCode;
+import com.bank.cutplan.task.domain.repository.ScheduleUpdate;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
 import com.bank.cutplan.task.domain.repository.WbsUpdate;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -29,6 +33,14 @@ public class MyBatisTaskRepository implements TaskRepository {
 
     /** 批量写分片上限：单片太大既拖长事务，也会撞上驱动的参数上限。 */
     private static final int CHUNK = 500;
+
+    /**
+     * 重算批量写的分片上限：设计 §8.6「大批重算落库 1000 行/批，单事务」。
+     *
+     * <p>比 {@link #CHUNK} 大是因为这里每行只占 5 个数组元素（而不是 5 个独立参数），
+     * 驱动的参数压力小得多；行数取 1000 是为了单条语句的解析开销可控。
+     */
+    private static final int SCHEDULE_CHUNK = 1000;
 
     private final TaskMapper mapper;
 
@@ -66,6 +78,64 @@ public class MyBatisTaskRepository implements TaskRepository {
     @Override
     public List<Task> findByPlan(Long planId) {
         return toTasks(mapper.findByPlan(planId));
+    }
+
+    @Override
+    public List<Task> findByIds(Collection<Long> taskPks) {
+        if (taskPks == null || taskPks.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = new ArrayList<>(taskPks);
+        List<Task> result = new ArrayList<>();
+        for (int from = 0; from < ids.size(); from += CHUNK) {
+            int to = Math.min(from + CHUNK, ids.size());
+            result.addAll(toTasks(mapper.findByIds(ids.subList(from, to))));
+        }
+        return result;
+    }
+
+    @Override
+    public int updateScheduleBatch(List<ScheduleUpdate> updates, long operatorId) {
+        if (updates == null || updates.isEmpty()) {
+            return 0;
+        }
+        int affected = 0;
+        for (int from = 0; from < updates.size(); from += SCHEDULE_CHUNK) {
+            int to = Math.min(from + SCHEDULE_CHUNK, updates.size());
+            ScheduleUpdateArrays arrays = toArrays(updates.subList(from, to));
+            affected += mapper.updateScheduleBatch(arrays.ids(), arrays.starts(),
+                arrays.finishes(), arrays.durations(), arrays.versions(), operatorId);
+        }
+        return affected;
+    }
+
+    /** 把更新行拆成 UNNEST 需要的五个平行数组。 */
+    private static ScheduleUpdateArrays toArrays(List<ScheduleUpdate> updates) {
+        int size = updates.size();
+        Long[] ids = new Long[size];
+        OffsetDateTime[] starts = new OffsetDateTime[size];
+        OffsetDateTime[] finishes = new OffsetDateTime[size];
+        Integer[] durations = new Integer[size];
+        Integer[] versions = new Integer[size];
+        for (int i = 0; i < size; i++) {
+            ScheduleUpdate update = updates.get(i);
+            ids[i] = update.taskPk();
+            starts[i] = toOffsetDateTime(update.planStart());
+            finishes[i] = toOffsetDateTime(update.planFinish());
+            durations[i] = update.durationMinutes();
+            versions[i] = update.expectedVersion();
+        }
+        return new ScheduleUpdateArrays(ids, starts, finishes, durations, versions);
+    }
+
+    /**
+     * 瞬时值转带偏移量的时间。
+     *
+     * <p>用 UTC 而不是本地时区：带偏移量的类型送进 {@code timestamptz} 时，
+     * 偏移量只用来消歧，存进去的就是同一个瞬时点，与服务器时区无关。
+     */
+    private static OffsetDateTime toOffsetDateTime(Instant instant) {
+        return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
     }
 
     @Override
@@ -195,6 +265,12 @@ public class MyBatisTaskRepository implements TaskRepository {
         row.version = task.version();
         row.deletedAt = task.deletedAt() == null ? null : Timestamp.from(task.deletedAt());
         return row;
+    }
+
+    /** UNNEST 批量写需要的五个平行数组。 */
+    private record ScheduleUpdateArrays(Long[] ids, OffsetDateTime[] starts,
+                                        OffsetDateTime[] finishes, Integer[] durations,
+                                        Integer[] versions) {
     }
 
 }

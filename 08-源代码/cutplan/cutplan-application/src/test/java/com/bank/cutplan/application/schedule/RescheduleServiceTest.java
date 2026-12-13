@@ -11,9 +11,13 @@ import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.schedule.domain.model.ChangeField;
 import com.bank.cutplan.schedule.domain.model.SchedulePreview;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult.ConflictType;
+import com.bank.cutplan.schedule.domain.repository.InMemoryChangeSetRepository;
 import com.bank.cutplan.schedule.domain.repository.InMemoryPreviewStore;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ClockSupport;
+import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.shared.audit.AuditAction;
+import com.bank.cutplan.shared.audit.InMemoryAuditLogRepository;
 import com.bank.cutplan.task.domain.model.ChangeCause;
 import com.bank.cutplan.task.domain.model.DepType;
 import com.bank.cutplan.task.domain.model.Dependency;
@@ -51,6 +55,8 @@ class RescheduleServiceTest {
     private InMemoryTaskRepository taskRepo;
     private InMemoryDependencyRepository depRepo;
     private InMemoryPreviewStore previewStore;
+    private InMemoryChangeSetRepository changeSetRepo;
+    private InMemoryAuditLogRepository auditLog;
     private RescheduleService service;
     private Plan plan;
     private Clock originalClock;
@@ -61,9 +67,12 @@ class RescheduleServiceTest {
         taskRepo = new InMemoryTaskRepository();
         depRepo = new InMemoryDependencyRepository();
         previewStore = new InMemoryPreviewStore();
+        changeSetRepo = new InMemoryChangeSetRepository();
+        auditLog = new InMemoryAuditLogRepository();
         plan = buildPlan();
-        service = new RescheduleService(taskRepo, depRepo, planRepo(plan),
-            calendarRepo(buildCalendar()), previewStore, new TopoOrderCache(), PREVIEW_TTL);
+        service = new RescheduleService(new ReschedulePorts(taskRepo, depRepo, planRepo(plan),
+            calendarRepo(buildCalendar()), changeSetRepo, auditLog, previewStore),
+            new TopoOrderCache(), PREVIEW_TTL);
     }
 
     @AfterEach
@@ -224,6 +233,95 @@ class RescheduleServiceTest {
 
         assertThatThrownBy(() -> service.preview(PLAN_ID, List.of(), ChangeCause.MANUAL, 9L))
             .isInstanceOf(BusinessException.class);
+    }
+
+    // ------------------------------------------------------------------
+    // 应用（A-11）
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("应用成功：种子与下游的时间被改写，并生成变更集与审计")
+    void applyWritesChanges() {
+        seedChain();
+        String token = previewShift();
+
+        ApplyResult result = service.apply(PLAN_ID, token, true, 9L);
+
+        assertThat(result.changedTaskCount()).isEqualTo(2);
+        assertThat(result.changedItemCount()).isEqualTo(4);
+        assertThat(result.changeSetId()).isNotNull();
+        Task a = taskRepo.findById(1L).orElseThrow();
+        Task b = taskRepo.findById(2L).orElseThrow();
+        assertThat(a.planTime().start()).isEqualTo(Instant.parse("2026-12-20T10:30:00Z"));
+        assertThat(b.planTime().start()).isEqualTo(Instant.parse("2026-12-20T11:30:00Z"));
+        assertThat(changeSetRepo.findById(result.changeSetId())).isPresent();
+        assertThat(auditLog.countOf(AuditAction.RESCHEDULE)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("版本漂移：预览后有人改过同一批任务，整体失败且一个字节都不写")
+    void versionDriftIsRejected() {
+        seedChain();
+        String token = previewShift();
+        // 模拟「别人在预览之后改了 B」
+        Task b = taskRepo.findById(2L).orElseThrow();
+        b.restoreIdentity(b.id(), b.version() + 1);
+
+        assertThatThrownBy(() -> service.apply(PLAN_ID, token, true, 9L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30220);
+
+        Task a = taskRepo.findById(1L).orElseThrow();
+        assertThat(a.planTime().start()).isEqualTo(Instant.parse("2026-12-20T09:00:00Z"));
+        assertThat(changeSetRepo.findRecent(PLAN_ID, 10)).isEmpty();
+        assertThat(auditLog.entries()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("冲突未确认：拒绝应用，前端需先让用户确认")
+    void conflictBlocksApply() {
+        seedChain();
+        taskRepo.findById(2L).orElseThrow().lockTime(true);
+        String token = previewShift();
+
+        assertThatThrownBy(() -> service.apply(PLAN_ID, token, false, 9L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30413);
+    }
+
+    @Test
+    @DisplayName("令牌只能用一次：第二次提交报预览过期")
+    void tokenCannotBeReplayed() {
+        seedChain();
+        String token = previewShift();
+        service.apply(PLAN_ID, token, true, 9L);
+
+        assertThatThrownBy(() -> service.apply(PLAN_ID, token, true, 9L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30410);
+    }
+
+    @Test
+    @DisplayName("不存在的令牌：直接报预览过期")
+    void unknownTokenIsRejected() {
+        seedChain();
+
+        assertThatThrownBy(() -> service.apply(PLAN_ID, "pv_none", true, 9L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30410);
+    }
+
+    /** 预览一次「A 改到 10:30」并返回令牌。 */
+    private String previewShift() {
+        PreviewResult result = service.preview(PLAN_ID,
+            List.of(SeedChange.withTime(1L, Instant.parse("2026-12-20T10:30:00Z"),
+                Instant.parse("2026-12-20T11:30:00Z"))),
+            ChangeCause.MANUAL, 9L);
+        return result.previewToken();
     }
 
     // ------------------------------------------------------------------

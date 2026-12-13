@@ -5,10 +5,13 @@ import com.bank.cutplan.plan.domain.PlanCalendar;
 import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.schedule.domain.model.ChangeField;
+import com.bank.cutplan.schedule.domain.model.ChangeItem;
+import com.bank.cutplan.schedule.domain.model.ChangeSet;
 import com.bank.cutplan.schedule.domain.model.SchedulePreview;
 import com.bank.cutplan.schedule.domain.model.SchedulePreview.PreviewItem;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult.TaskShift;
+import com.bank.cutplan.schedule.domain.repository.ChangeSetRepository;
 import com.bank.cutplan.schedule.domain.repository.PreviewStore;
 import com.bank.cutplan.schedule.domain.service.CalendarCalculator;
 import com.bank.cutplan.schedule.domain.service.ConstraintPolicy;
@@ -19,6 +22,9 @@ import com.bank.cutplan.schedule.domain.service.TopoSort;
 import com.bank.cutplan.schedule.domain.service.WorkingTimeCalculator;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.shared.audit.AuditAction;
+import com.bank.cutplan.shared.audit.AuditEntry;
+import com.bank.cutplan.shared.audit.AuditLogRepository;
 import com.bank.cutplan.task.domain.model.ChangeCause;
 import com.bank.cutplan.task.domain.model.Dependency;
 import com.bank.cutplan.task.domain.model.Duration;
@@ -26,14 +32,17 @@ import com.bank.cutplan.task.domain.model.DurationUnit;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import com.bank.cutplan.task.domain.repository.DependencyRepository;
+import com.bank.cutplan.task.domain.repository.ScheduleUpdate;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 重算服务（T-S2-09 预览 / T-S2-10 应用）。
@@ -62,19 +71,21 @@ public class RescheduleService {
     private final DependencyRepository depRepo;
     private final PlanRepository planRepo;
     private final PlanCalendarRepository calendarRepo;
+    private final ChangeSetRepository changeSetRepo;
+    private final AuditLogRepository auditLog;
     private final PreviewStore previewStore;
     private final TopoOrderCache topoCache;
     private final java.time.Duration previewTtl;
 
-    public RescheduleService(TaskRepository taskRepo, DependencyRepository depRepo,
-                              PlanRepository planRepo, PlanCalendarRepository calendarRepo,
-                              PreviewStore previewStore, TopoOrderCache topoCache,
+    public RescheduleService(ReschedulePorts ports, TopoOrderCache topoCache,
                               java.time.Duration previewTtl) {
-        this.taskRepo = Objects.requireNonNull(taskRepo, "taskRepo");
-        this.depRepo = Objects.requireNonNull(depRepo, "depRepo");
-        this.planRepo = Objects.requireNonNull(planRepo, "planRepo");
-        this.calendarRepo = Objects.requireNonNull(calendarRepo, "calendarRepo");
-        this.previewStore = Objects.requireNonNull(previewStore, "previewStore");
+        this.taskRepo = ports.taskRepo();
+        this.depRepo = ports.depRepo();
+        this.planRepo = ports.planRepo();
+        this.calendarRepo = ports.calendarRepo();
+        this.changeSetRepo = ports.changeSetRepo();
+        this.auditLog = ports.auditLog();
+        this.previewStore = ports.previewStore();
         this.topoCache = Objects.requireNonNull(topoCache, "topoCache");
         this.previewTtl = Objects.requireNonNull(previewTtl, "previewTtl");
     }
@@ -120,6 +131,60 @@ public class RescheduleService {
         return toResult(token, preview);
     }
 
+    /**
+     * 应用预览结果（A-11）：校验版本 → 批量写回 → 记变更集与审计。
+     *
+     * <p>三步的顺序不能换：
+     * <ol>
+     *   <li>取回令牌（取出即失效，同一个令牌不能提交两次）</li>
+     *   <li>逐条比对版本——先比对再写，才能「早失败」，不在库里写下半截数据</li>
+     *   <li>单事务写入并生成变更集</li>
+     * </ol>
+     *
+     * <p>版本漂移（预览之后有人改过同一批任务）时抛 409，事务整体回滚：
+     * 「要么全改，要么不改」是需求反复强调的原子性，重算批量写最忌讳改一半。
+     *
+     * @param planId           计划主键
+     * @param previewToken     预览令牌
+     * @param acceptConflicts  存在冲突时是否仍然应用（前端「我知道冲突，仍然生效」）
+     * @param operatorId       操作人
+     */
+    @Transactional(rollbackFor = Exception.class, timeout = 10)
+    public ApplyResult apply(Long planId, String previewToken, boolean acceptConflicts,
+                             Long operatorId) {
+        Objects.requireNonNull(planId, "planId");
+        Objects.requireNonNull(previewToken, "previewToken");
+        if (operatorId == null || operatorId <= 0) {
+            throw new BusinessException(ErrorCode.E10001, "操作人不能为空");
+        }
+        loadEditablePlan(planId);
+
+        SchedulePreview preview = previewStore.take(scopeOf(planId), previewToken)
+            .orElseThrow(() -> new BusinessException(ErrorCode.E30410));
+        if (!preview.conflicts().isEmpty() && !acceptConflicts) {
+            throw new BusinessException(ErrorCode.E30413);
+        }
+
+        Map<Long, Task> current = loadAffectedTasks(preview);
+        assertVersionsUnchanged(preview, current);
+
+        List<ScheduleUpdate> updates = buildUpdates(preview, current);
+        if (!updates.isEmpty()) {
+            int affected = taskRepo.updateScheduleBatch(updates, operatorId);
+            if (affected != updates.size()) {
+                // 库里的版本已经不是预览那会儿的了：有人在这期间改过，整批回滚
+                throw new BusinessException(ErrorCode.E30220);
+            }
+        }
+
+        ChangeSet changeSet = buildChangeSet(planId, preview, current, operatorId);
+        changeSetRepo.save(changeSet);
+        auditLog.write(buildAudit(planId, changeSet, preview, operatorId));
+
+        return new ApplyResult(changeSet.id(), changeSet.summary(),
+            preview.changedTaskCount(), changeSet.itemCount());
+    }
+
     // ------------------------------------------------------------------
     // 取数
     // ------------------------------------------------------------------
@@ -134,6 +199,15 @@ public class RescheduleService {
     private Map<Long, Task> loadTasks(Long planId) {
         Map<Long, Task> tasks = new LinkedHashMap<>();
         for (Task task : taskRepo.findByPlan(planId)) {
+            tasks.put(task.id(), task);
+        }
+        return tasks;
+    }
+
+    /** 一次性把受影响的当前状态读出来（版本校验要在写之前一次性做完）。 */
+    private Map<Long, Task> loadAffectedTasks(SchedulePreview preview) {
+        Map<Long, Task> tasks = new LinkedHashMap<>();
+        for (Task task : taskRepo.findByIds(preview.affectedTaskPks())) {
             tasks.put(task.id(), task);
         }
         return tasks;
@@ -311,6 +385,140 @@ public class RescheduleService {
             preview.totalDurationDeltaMinutes());
         return new PreviewResult(token, (int) previewTtl.toSeconds(), summary,
             preview.items(), preview.conflicts(), preview.warnings());
+    }
+
+    // ------------------------------------------------------------------
+    // 应用
+    // ------------------------------------------------------------------
+
+    /**
+     * 版本校验：预览那一刻的版本必须与现在的版本一致。
+     *
+     * <p>不一致说明预览之后有人动过这些任务。此时若照写，就会拿旧计算结果
+     * 覆盖别人的新决定——这不是「合并」，是把人家的工作抹了。
+     */
+    private void assertVersionsUnchanged(SchedulePreview preview, Map<Long, Task> current) {
+        for (Long pk : preview.affectedTaskPks()) {
+            Task task = current.get(pk);
+            if (task == null) {
+                throw new BusinessException(ErrorCode.E30222);
+            }
+            Integer expected = preview.baseVersions().get(pk);
+            if (expected == null || task.version() != expected) {
+                throw new BusinessException(ErrorCode.E30220);
+            }
+        }
+    }
+
+    /**
+     * 把预览里的字段级变更汇成待写回的行。
+     *
+     * <p>按主键升序：统一加锁顺序是防死锁的第一道防线（设计 §8.7），
+     * 历史上八成的死锁都来自顺序不一致。
+     */
+    private List<ScheduleUpdate> buildUpdates(SchedulePreview preview, Map<Long, Task> current) {
+        Map<Long, Instant> starts = new LinkedHashMap<>();
+        Map<Long, Instant> finishes = new LinkedHashMap<>();
+        Map<Long, Integer> durations = new LinkedHashMap<>();
+        for (PreviewItem item : preview.items()) {
+            switch (item.field()) {
+                case PLAN_START -> starts.put(item.taskPk(), parseInstant(item.after()));
+                case PLAN_FINISH -> finishes.put(item.taskPk(), parseInstant(item.after()));
+                case DURATION_MINUTES -> durations.put(item.taskPk(), parseInteger(item.after()));
+                default -> {
+                    // 枚举里没有第四种字段；真出现时说明数据被改坏了，宁可少写
+                }
+            }
+        }
+        List<Long> pks = new ArrayList<>(preview.affectedTaskPks());
+        Collections.sort(pks);
+        List<ScheduleUpdate> updates = new ArrayList<>();
+        for (Long pk : pks) {
+            Task task = current.get(pk);
+            if (task == null) {
+                continue;
+            }
+            Instant start = resolveTime(starts.get(pk), task, true);
+            Instant finish = resolveTime(finishes.get(pk), task, false);
+            if (start == null || finish == null) {
+                continue;
+            }
+            updates.add(new ScheduleUpdate(pk, start, finish, durations.get(pk), task.version()));
+        }
+        return updates;
+    }
+
+    /** 取新值；预览没给这一项就用任务当前的值。 */
+    private static Instant resolveTime(Instant proposed, Task task, boolean startSide) {
+        if (proposed != null) {
+            return proposed;
+        }
+        if (task.planTime() == null) {
+            return null;
+        }
+        return startSide ? task.planTime().start() : task.planTime().finish();
+    }
+
+    /**
+     * 变更集：把预览的字段级变更原样落库，并记上写入后的版本号。
+     *
+     * <p>{@code afterVersion} 是撤销时的比对依据：撤销前必须确认任务版本仍是
+     * 「本次变更后的版本」，否则中间有人改过，不能回退。
+     */
+    private ChangeSet buildChangeSet(Long planId, SchedulePreview preview, Map<Long, Task> current,
+                                     long operatorId) {
+        Map<Long, Integer> afterVersions = new LinkedHashMap<>();
+        for (Long pk : preview.affectedTaskPks()) {
+            Task task = current.get(pk);
+            afterVersions.put(pk, task == null ? 0 : task.version() + 1);
+        }
+        List<ChangeItem> items = new ArrayList<>();
+        for (PreviewItem item : preview.items()) {
+            items.add(new ChangeItem(null, null, item.taskPk(), item.field(),
+                item.before(), item.after(), afterVersions.getOrDefault(item.taskPk(), 0)));
+        }
+        return ChangeSet.record(planId, preview.cause(), null, operatorId, items);
+    }
+
+    /**
+     * 审计记录：逐条记下改了哪个任务的哪个字段、旧值是什么。
+     *
+     * <p>不写「把 3 个任务往后挪了 30 分钟」这种概括——它解释不了「凭什么」，
+     * 而逐条的旧值新值可以对着任务表一条条核。
+     */
+    private AuditEntry buildAudit(Long planId, ChangeSet changeSet, SchedulePreview preview,
+                                  long operatorId) {
+        Map<String, Object> before = new LinkedHashMap<>();
+        Map<String, Object> after = new LinkedHashMap<>();
+        List<Map<String, Object>> beforeItems = new ArrayList<>();
+        List<Map<String, Object>> afterItems = new ArrayList<>();
+        for (PreviewItem item : preview.items()) {
+            beforeItems.add(auditItem(item, "before"));
+            afterItems.add(auditItem(item, "after"));
+        }
+        before.put("items", beforeItems);
+        after.put("changeSetId", changeSet.id());
+        after.put("summary", changeSet.summary());
+        after.put("items", afterItems);
+        return new AuditEntry(planId, AuditAction.RESCHEDULE, "CHANGE_SET",
+            String.valueOf(changeSet.id()), before, after, operatorId, AuditEntry.RESULT_SUCCESS);
+    }
+
+    private static Map<String, Object> auditItem(PreviewItem item, String which) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("taskPk", item.taskPk());
+        row.put("taskId", item.taskId());
+        row.put("field", item.field().column());
+        row.put(which, "before".equals(which) ? item.before() : item.after());
+        return row;
+    }
+
+    private static Instant parseInstant(String raw) {
+        return raw == null || raw.isBlank() ? null : Instant.parse(raw);
+    }
+
+    private static Integer parseInteger(String raw) {
+        return raw == null || raw.isBlank() ? null : Integer.valueOf(raw.trim());
     }
 
     // ------------------------------------------------------------------

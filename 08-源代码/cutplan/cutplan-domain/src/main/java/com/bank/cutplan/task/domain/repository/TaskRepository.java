@@ -2,6 +2,7 @@ package com.bank.cutplan.task.domain.repository;
 
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.WbsCode;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -25,6 +26,32 @@ public interface TaskRepository {
 
     /** 整棵树（构建内存图排程用）。 */
     List<Task> findByPlan(Long planId);
+
+    /**
+     * 按主键批量取（重算应用时一次性把受影响的任务读出来做版本校验）。
+     *
+     * <p>批量而不是循环 findById：受影响任务可能上千个（5000 任务计划的级联），
+     * 逐个查就是上千次往返，而版本校验必须在写之前一次性做完。
+     *
+     * @param taskPks 任务主键集合；空集合直接返回空列表
+     */
+    List<Task> findByIds(Collection<Long> taskPks);
+
+    /**
+     * 批量写回重算结果（T-S2-10，UNNEST 一次提交）。
+     *
+     * <p>只写 {@code plan_start} / {@code plan_finish} / {@code duration_minutes}
+     * 三列并自增版本；名称、责任人这些不碰——重算不该覆盖别人改的东西。
+     *
+     * <p>每行都带乐观锁条件（{@code WHERE id = ? AND version = ?}）：
+     * 只要有一行在预览之后被人动过，这行就更新不到，整批的返回行数会少于入参条数，
+     * 由调用方判定为版本漂移并回滚。
+     *
+     * @param updates    待写回的行；按 taskPk 升序传入（统一加锁顺序，见设计 §8.7）
+     * @param operatorId 操作人
+     * @return 实际更新的行数；小于入参条数即表示有行发生版本漂移
+     */
+    int updateScheduleBatch(List<ScheduleUpdate> updates, long operatorId);
 
     /** 子树查询：wbs_code 以 prefix 开头的全部任务（物化路径，一次扫描）。 */
     List<Task> findSubtree(Long planId, String prefix);

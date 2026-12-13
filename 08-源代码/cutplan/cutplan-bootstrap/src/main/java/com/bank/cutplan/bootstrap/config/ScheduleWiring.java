@@ -1,7 +1,10 @@
 package com.bank.cutplan.bootstrap.config;
 
+import com.bank.cutplan.application.schedule.ReschedulePorts;
 import com.bank.cutplan.application.schedule.RescheduleService;
 import com.bank.cutplan.application.schedule.TopoOrderCache;
+import com.bank.cutplan.infrastructure.audit.persistence.AuditLogMapper;
+import com.bank.cutplan.infrastructure.audit.persistence.MyBatisAuditLogRepository;
 import com.bank.cutplan.infrastructure.plan.persistence.MyBatisPlanCalendarRepository;
 import com.bank.cutplan.infrastructure.plan.persistence.PlanCalendarMapper;
 import com.bank.cutplan.infrastructure.schedule.persistence.ChangeSetMapper;
@@ -13,6 +16,7 @@ import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.schedule.domain.repository.ChangeSetRepository;
 import com.bank.cutplan.schedule.domain.repository.PreviewStore;
+import com.bank.cutplan.shared.audit.AuditLogRepository;
 import com.bank.cutplan.task.domain.repository.DependencyRepository;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
 import java.time.Duration;
@@ -30,7 +34,10 @@ import org.springframework.data.redis.core.StringRedisTemplate;
  * 淹没，审计链也就废了。
  */
 @Configuration
-@MapperScan("com.bank.cutplan.infrastructure.schedule.persistence")
+@MapperScan({
+    "com.bank.cutplan.infrastructure.schedule.persistence",
+    "com.bank.cutplan.infrastructure.audit.persistence"
+})
 public class ScheduleWiring {
 
     @Bean
@@ -54,20 +61,32 @@ public class ScheduleWiring {
     }
 
     @Bean
+    public AuditLogRepository auditLogRepository(AuditLogMapper mapper) {
+        return new MyBatisAuditLogRepository(mapper);
+    }
+
+    @Bean
     public TopoOrderCache topoOrderCache() {
         return new TopoOrderCache();
     }
 
     @Bean
-    public RescheduleService rescheduleService(TaskRepository taskRepo,
-                                               DependencyRepository depRepo,
-                                               PlanRepository planRepo,
-                                               PlanCalendarRepository calendarRepo,
-                                               PreviewStore previewStore,
+    public ReschedulePorts reschedulePorts(TaskRepository taskRepo,
+                                           DependencyRepository depRepo,
+                                           PlanRepository planRepo,
+                                           PlanCalendarRepository calendarRepo,
+                                           ChangeSetRepository changeSetRepo,
+                                           AuditLogRepository auditLog,
+                                           PreviewStore previewStore) {
+        return new ReschedulePorts(taskRepo, depRepo, planRepo, calendarRepo, changeSetRepo,
+            auditLog, previewStore);
+    }
+
+    @Bean
+    public RescheduleService rescheduleService(ReschedulePorts ports,
                                                TopoOrderCache topoCache,
                                                @Value("${cutplan.schedule.preview-ttl-seconds:300}")
                                                long previewTtlSeconds) {
-        return new RescheduleService(taskRepo, depRepo, planRepo, calendarRepo, previewStore,
-            topoCache, Duration.ofSeconds(previewTtlSeconds));
+        return new RescheduleService(ports, topoCache, Duration.ofSeconds(previewTtlSeconds));
     }
 }
