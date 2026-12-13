@@ -63,8 +63,12 @@ public final class ChangeSet {
     /**
      * 由一次正推结果生成变更集。
      *
-     * <p>每个被推移的任务产出 plan_start / plan_finish 两项，工期变化时再加一项。
-     * 任务在此前没有计划时间（{@code before == null}）时同样记录，撤销才能回到「没有时间」。
+     * <p>每个被推移的任务产出 plan_start / plan_finish 两项，<b>不产出工期项</b>。
+     * 正推只挪时间、不改工期字段（{@code Task.applySchedule} 的语义），
+     * 区间长度的变化是「同一份工作量落在不同时段」的副作用，
+     * 拿它当工期写进变更集，撤销时就会把从没被改过的工期改回去。
+     *
+     * <p>任务在此前没有计划时间（{@code before == null}）时同样记录，撤销才能回到「没有时间」。
      *
      * @param afterVersions 任务 pk → 应用本次变更后的版本号；正推不改版本，由应用层 +1 传入
      */
@@ -81,12 +85,6 @@ public final class ChangeSet {
                     "任务 " + shift.taskPk() + " 缺少应用后的版本号，撤销将无法校验版本");
             }
             items.addAll(ChangeItem.ofShift(shift.taskPk(), shift.before(), shift.after(), version));
-            Duration beforeDuration = shift.before() == null ? null
-                : Duration.ofMinutes(shift.before().durationMinutes());
-            Duration afterDuration = Duration.ofMinutes(shift.after().durationMinutes());
-            if (beforeDuration == null || !beforeDuration.equals(afterDuration)) {
-                items.add(ChangeItem.ofDuration(shift.taskPk(), beforeDuration, afterDuration, version));
-            }
         }
         return record(planId, cause, null, operatorId, items);
     }

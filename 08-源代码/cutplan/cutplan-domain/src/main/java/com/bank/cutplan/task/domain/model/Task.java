@@ -180,6 +180,32 @@ public class Task {
     }
 
     /**
+     * 写入重算算出的计划时间，**不动工期**。
+     *
+     * <p>与 {@link #changeTime} 的区别在于工期：{@code changeTime} 会把工期重置为区间的
+     * 自然长度，那是「用户拖了一个框」的语义；级联重算只是把同一份工作量挪到别的时间段，
+     * 工期必须保持原值。若用 {@code changeTime} 写回重算结果，每个跨午休的任务的工期
+     * 都会被撑成自然长度，工作量凭空变大——这是最容易被忽略、也最难解释的一类偏差。
+     *
+     * <p>里程碑的区间必须零长（I-7）。其余不变式（层级、汇总归属）不受影响。
+     *
+     * @param cause 变更成因，用于审计
+     */
+    public void applySchedule(TimeRange range, ChangeCause cause) {
+        Objects.requireNonNull(range, "range");
+        Objects.requireNonNull(cause, "cause");
+        if (milestone && !range.isMilestone()) {
+            throw new BusinessException(ErrorCode.E30205);
+        }
+        TimeRange before = this.planTime;
+        if (range.equals(before)) {
+            return;
+        }
+        this.planTime = range;
+        events.add(new TaskTimeChangedEvent(taskId, before, range, cause, ClockSupport.instant()));
+    }
+
+    /**
      * 直接改工期（用户填「3 小时」而不是拖拽）。
      *
      * <p>三种情况必须拒绝，且都不能"顺手帮忙修一下"：
@@ -481,5 +507,47 @@ public class Task {
         t.version = s.version();
         t.deletedAt = s.deletedAt();
         return t;
+    }
+
+    /**
+     * 脱离副本：复制一份当前状态用于「试算」，原对象不受影响。
+     *
+     * <p>重算预览需要在不落库的前提下，把种子的新值带进计算里（T-S2-09）。
+     * 直接改原对象有两个坏处：
+     * <ol>
+     *   <li>原对象的「变更前」值被覆盖，撤销就无从下手</li>
+     *   <li>仓储若缓存了实例（内存替身就是如此），试算结果会污染下一次读取</li>
+     * </ol>
+     * 所以复制一份改副本，原对象保持只读。
+     *
+     * <p>副本不复制领域事件：试算产生的事件没有订阅者，复制过去只是噪音。
+     */
+    public Task copy() {
+        Task c = new Task();
+        c.id = this.id;
+        c.taskId = this.taskId;
+        c.planId = this.planId;
+        c.parentId = this.parentId;
+        c.wbsCode = this.wbsCode;
+        c.sortNo = this.sortNo;
+        c.summary = this.summary;
+        c.name = this.name;
+        c.stageId = this.stageId;
+        c.systemId = this.systemId;
+        c.planTime = this.planTime;
+        c.duration = this.duration;
+        c.durationUnit = this.durationUnit;
+        c.calendarId = this.calendarId;
+        c.milestone = this.milestone;
+        c.timeLocked = this.timeLocked;
+        c.constraintType = this.constraintType;
+        c.constraintDate = this.constraintDate;
+        c.status = this.status;
+        c.progress = this.progress;
+        c.ownerId = this.ownerId;
+        c.executorIds = new ArrayList<>(this.executorIds);
+        c.version = this.version;
+        c.deletedAt = this.deletedAt;
+        return c;
     }
 }

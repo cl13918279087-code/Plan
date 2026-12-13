@@ -17,6 +17,9 @@
     <it.db.url>jdbc:postgresql://localhost:5432/cutplan_test</it.db.url>
     <it.db.user>clzxr</it.db.user>
     <it.db.password>cutplan_dev</it.db.password>
+    <!-- 预览令牌存 Redis；本机没跑 Redis 时 RedisPreviewStoreIT 会整体跳过 -->
+    <it.redis.host>localhost</it.redis.host>
+    <it.redis.port>6379</it.redis.port>
   </properties>
   <dependencies>
     <dependency>
@@ -27,6 +30,16 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-jdbc</artifactId>
+    </dependency>
+    <!-- 预览令牌存 Redis（设计 §5.6.1）：令牌 5 分钟过期、取即删防重放 -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-data-redis</artifactId>
+    </dependency>
+    <!-- 日历工作时段与预览快照的 JSON 编解码（含 jsr310 时间类型） -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-json</artifactId>
     </dependency>
     <dependency>
       <groupId>org.mybatis.spring.boot</groupId>
@@ -61,6 +74,8 @@
             <it.db.url>${it.db.url}</it.db.url>
             <it.db.user>${it.db.user}</it.db.user>
             <it.db.password>${it.db.password}</it.db.password>
+            <it.redis.host>${it.redis.host}</it.redis.host>
+            <it.redis.port>${it.redis.port}</it.redis.port>
           </systemPropertyVariables>
         </configuration>
         <executions>

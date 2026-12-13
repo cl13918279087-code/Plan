@@ -28,7 +28,7 @@ class ChangeSetTest {
     }
 
     @Test
-    @DisplayName("正推结果转变更集：每个任务产开始/完成两项，工期变化再加一项")
+    @DisplayName("正推结果转变更集：每个任务只产开始/完成两项（正推不改工期）")
     void fromScheduleResultExpandsItems() {
         ScheduleResult result = resultWith(List.of(
             new ScheduleResult.TaskShift(11L,
@@ -40,12 +40,14 @@ class ChangeSetTest {
         ChangeSet set = ChangeSet.fromScheduleResult(PLAN_ID, ChangeCause.CASCADE, 9L, result,
             Map.of(11L, 3, 12L, 1));
 
-        // 11：开始+完成（工期未变，不加第三项）；12：开始+完成+工期（此前无时间）
-        assertThat(set.items()).hasSize(5);
-        assertThat(set.itemCount()).isEqualTo(5);
+        assertThat(set.items()).hasSize(4);
+        assertThat(set.itemCount()).isEqualTo(4);
         assertThat(set.affectedTaskPks()).containsExactly(11L, 12L);
         assertThat(set.cause()).isEqualTo(ChangeCause.CASCADE);
-        assertThat(set.summary()).isEqualTo("CASCADE：2 个任务、5 项变更");
+        assertThat(set.summary()).isEqualTo("CASCADE：2 个任务、4 项变更");
+        // 正推只挪时间，工期字段没变，不应有工期项
+        assertThat(set.items()).extracting(ChangeItem::field)
+            .doesNotContain(ChangeField.DURATION_MINUTES);
     }
 
     @Test
@@ -59,8 +61,7 @@ class ChangeSetTest {
 
         assertThat(set.items()).extracting(ChangeItem::beforeValue).containsOnlyNulls();
         assertThat(set.items()).extracting(ChangeItem::field)
-            .containsExactly(ChangeField.PLAN_START, ChangeField.PLAN_FINISH, ChangeField.DURATION_MINUTES);
-        assertThat(set.items().get(2).afterValue()).isEqualTo("120");
+            .containsExactly(ChangeField.PLAN_START, ChangeField.PLAN_FINISH);
     }
 
     @Test
@@ -136,7 +137,7 @@ class ChangeSetTest {
             Map.of(51L, 1, 52L, 1));
 
         assertThat(set.itemsByTask()).containsOnlyKeys(51L, 52L);
-        assertThat(set.itemsByTask().get(51L)).hasSize(3);
+        assertThat(set.itemsByTask().get(51L)).hasSize(2);
     }
 
     @Test

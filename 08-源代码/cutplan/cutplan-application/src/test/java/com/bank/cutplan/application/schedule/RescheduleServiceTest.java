@@ -1,0 +1,281 @@
+package com.bank.cutplan.application.schedule;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.bank.cutplan.plan.domain.Plan;
+import com.bank.cutplan.plan.domain.PlanCalendar;
+import com.bank.cutplan.plan.domain.PlanStatus;
+import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
+import com.bank.cutplan.plan.domain.repository.PlanRepository;
+import com.bank.cutplan.schedule.domain.model.ChangeField;
+import com.bank.cutplan.schedule.domain.model.SchedulePreview;
+import com.bank.cutplan.schedule.domain.model.ScheduleResult.ConflictType;
+import com.bank.cutplan.schedule.domain.repository.InMemoryPreviewStore;
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ClockSupport;
+import com.bank.cutplan.task.domain.model.ChangeCause;
+import com.bank.cutplan.task.domain.model.DepType;
+import com.bank.cutplan.task.domain.model.Dependency;
+import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.TaskId;
+import com.bank.cutplan.task.domain.model.TimeRange;
+import com.bank.cutplan.task.domain.model.WbsCode;
+import com.bank.cutplan.task.domain.repository.InMemoryDependencyRepository;
+import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * T-S2-09：重算预览。
+ *
+ * <p>要守住三件事：预览**不落库**、令牌**5 分钟过期**、令牌**取即删**。
+ * 前两条是需求 F-4.4.3 的硬要求，第三条是防重放——同一个令牌提交两次
+ * 就等于把同一批变更写了两遍。
+ */
+class RescheduleServiceTest {
+
+    private static final Long PLAN_ID = 1L;
+    private static final Long CALENDAR_ID = 77L;
+    private static final Instant PROJECT_START = Instant.parse("2026-12-20T09:00:00Z");
+    private static final Duration PREVIEW_TTL = Duration.ofMinutes(5);
+
+    private InMemoryTaskRepository taskRepo;
+    private InMemoryDependencyRepository depRepo;
+    private InMemoryPreviewStore previewStore;
+    private RescheduleService service;
+    private Plan plan;
+    private Clock originalClock;
+
+    @BeforeEach
+    void setUp() {
+        originalClock = ClockSupport.clock();
+        taskRepo = new InMemoryTaskRepository();
+        depRepo = new InMemoryDependencyRepository();
+        previewStore = new InMemoryPreviewStore();
+        plan = buildPlan();
+        service = new RescheduleService(taskRepo, depRepo, planRepo(plan),
+            calendarRepo(buildCalendar()), previewStore, new TopoOrderCache(), PREVIEW_TTL);
+    }
+
+    @AfterEach
+    void tearDown() {
+        ClockSupport.install(originalClock);
+    }
+
+    // ------------------------------------------------------------------
+    // 用例
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("预览不落库：任务时间与版本都没被改写")
+    void previewDoesNotPersist() {
+        seedChain();
+
+        PreviewResult result = service.preview(PLAN_ID,
+            List.of(SeedChange.withTime(1L, Instant.parse("2026-12-20T10:30:00Z"),
+                Instant.parse("2026-12-20T11:30:00Z"))),
+            ChangeCause.MANUAL, 9L);
+
+        assertThat(result.items()).isNotEmpty();
+        Task a = taskRepo.findById(1L).orElseThrow();
+        Task b = taskRepo.findById(2L).orElseThrow();
+        assertThat(a.planTime().start()).isEqualTo(Instant.parse("2026-12-20T09:00:00Z"));
+        assertThat(a.version()).isZero();
+        assertThat(b.planTime().start()).isEqualTo(Instant.parse("2026-12-20T10:00:00Z"));
+        assertThat(b.version()).isZero();
+    }
+
+    @Test
+    @DisplayName("预览内容：种子自身的改动 + 下游级联，各记开始/完成两项")
+    void previewCoversSeedAndDownstream() {
+        seedChain();
+
+        PreviewResult result = service.preview(PLAN_ID,
+            List.of(SeedChange.withTime(1L, Instant.parse("2026-12-20T10:30:00Z"),
+                Instant.parse("2026-12-20T11:30:00Z"))),
+            ChangeCause.MANUAL, 9L);
+
+        assertThat(result.summary().changed()).isEqualTo(2);
+        assertThat(result.items()).extracting(SchedulePreview.PreviewItem::field)
+            .containsExactly(ChangeField.PLAN_START, ChangeField.PLAN_FINISH,
+                ChangeField.PLAN_START, ChangeField.PLAN_FINISH);
+        assertThat(result.items()).extracting(SchedulePreview.PreviewItem::taskPk)
+            .containsExactly(1L, 1L, 2L, 2L);
+        // 下游 B 顺延到 11:30 开始
+        assertThat(result.items().get(2).after()).isEqualTo("2026-12-20T11:30:00Z");
+    }
+
+    @Test
+    @DisplayName("种子改动已落库的形态：只给主键，只产出下游级联")
+    void previewWithPersistedSeedOnlyCascade() {
+        seedChain();
+
+        PreviewResult result = service.preview(PLAN_ID, List.of(SeedChange.ofTask(1L)),
+            ChangeCause.MANUAL, 9L);
+
+        // A 已经是 09:00–10:00，B 在其后，无需变动
+        assertThat(result.items()).isEmpty();
+        assertThat(result.summary().changed()).isZero();
+    }
+
+    @Test
+    @DisplayName("令牌 5 分钟过期：过期后取不到，预览作废")
+    void tokenExpiresAfterFiveMinutes() {
+        ClockSupport.install(Clock.fixed(PROJECT_START, ZoneOffset.UTC));
+        seedChain();
+
+        PreviewResult result = service.preview(PLAN_ID,
+            List.of(SeedChange.withTime(1L, Instant.parse("2026-12-20T10:30:00Z"),
+                Instant.parse("2026-12-20T11:30:00Z"))),
+            ChangeCause.MANUAL, 9L);
+
+        ClockSupport.install(Clock.fixed(PROJECT_START.plusSeconds(299), ZoneOffset.UTC));
+        assertThat(previewStore.peek("preview:1", result.previewToken())).isPresent();
+
+        ClockSupport.install(Clock.fixed(PROJECT_START.plusSeconds(300), ZoneOffset.UTC));
+        assertThat(previewStore.peek("preview:1", result.previewToken())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("令牌取即删：同一个令牌不能提交两次")
+    void tokenIsTakenOnce() {
+        seedChain();
+
+        PreviewResult result = service.preview(PLAN_ID,
+            List.of(SeedChange.withTime(1L, Instant.parse("2026-12-20T10:30:00Z"),
+                Instant.parse("2026-12-20T11:30:00Z"))),
+            ChangeCause.MANUAL, 9L);
+
+        assertThat(previewStore.take("preview:1", result.previewToken())).isPresent();
+        assertThat(previewStore.take("preview:1", result.previewToken())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("版本快照：受影响任务的版本被记进预览，应用阶段据此判定漂移")
+    void previewCarriesBaseVersions() {
+        seedChain();
+
+        PreviewResult result = service.preview(PLAN_ID,
+            List.of(SeedChange.withTime(1L, Instant.parse("2026-12-20T10:30:00Z"),
+                Instant.parse("2026-12-20T11:30:00Z"))),
+            ChangeCause.MANUAL, 9L);
+
+        SchedulePreview stored = previewStore.take("preview:1", result.previewToken()).orElseThrow();
+        assertThat(stored.baseVersions()).containsOnlyKeys(1L, 2L);
+        assertThat(stored.baseVersions().get(1L)).isZero();
+        assertThat(stored.affectedTaskPks()).containsExactly(1L, 2L);
+    }
+
+    @Test
+    @DisplayName("锁定节点被上游挤掉：预览带出冲突，但不自动改锁定时间")
+    void lockedConflictIsReported() {
+        seedChain();
+        Task b = taskRepo.findById(2L).orElseThrow();
+        b.lockTime(true);
+
+        PreviewResult result = service.preview(PLAN_ID,
+            List.of(SeedChange.withTime(1L, Instant.parse("2026-12-20T11:00:00Z"),
+                Instant.parse("2026-12-20T12:00:00Z"))),
+            ChangeCause.MANUAL, 9L);
+
+        assertThat(result.conflicts()).hasSize(1);
+        assertThat(result.conflicts().get(0).taskPk()).isEqualTo(2L);
+        assertThat(result.conflicts().get(0).type()).isEqualTo(ConflictType.CONSTRAINT_BROKEN);
+        assertThat(result.summary().conflicts()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("改了工期：预览带出工期项，工期净变化可读")
+    void previewReportsDurationChange() {
+        seedChain();
+
+        PreviewResult result = service.preview(PLAN_ID,
+            List.of(SeedChange.withDuration(1L, 180)), ChangeCause.MANUAL, 9L);
+
+        assertThat(result.items()).extracting(SchedulePreview.PreviewItem::field)
+            .contains(ChangeField.DURATION_MINUTES);
+        // 原工期 60 分钟（09:00–10:00），改为 180 分钟，净增 120
+        assertThat(result.summary().totalDurationDeltaMinutes()).isEqualTo(120);
+    }
+
+    @Test
+    @DisplayName("种子不存在：直接拒绝，不给一个空预览")
+    void unknownSeedIsRejected() {
+        seedChain();
+
+        assertThatThrownBy(() -> service.preview(PLAN_ID, List.of(SeedChange.ofTask(99L)),
+            ChangeCause.MANUAL, 9L))
+            .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    @DisplayName("空种子：拒绝，重算必须有变更起点")
+    void emptySeedIsRejected() {
+        seedChain();
+
+        assertThatThrownBy(() -> service.preview(PLAN_ID, List.of(), ChangeCause.MANUAL, 9L))
+            .isInstanceOf(BusinessException.class);
+    }
+
+    // ------------------------------------------------------------------
+    // 夹具
+    // ------------------------------------------------------------------
+
+    /** A 09:00–10:00 → B 10:00–11:00，FS 依赖。 */
+    private void seedChain() {
+        Task a = task(1L, "任务A", "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z");
+        Task b = task(2L, "任务B", "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        taskRepo.save(a);
+        taskRepo.save(b);
+        depRepo.seed(1L, PLAN_ID, 1L, 2L, 0);
+    }
+
+    private static Task task(long pk, String name, String start, String finish) {
+        Task t = Task.create(PLAN_ID, TaskId.ofSequence(pk + 1), name, null,
+            WbsCode.root((int) pk), (int) pk);
+        t.restoreIdentity(pk, 0);
+        t.changeTime(TimeRange.of(Instant.parse(start), Instant.parse(finish)),
+            ChangeCause.MANUAL, true);
+        return t;
+    }
+
+    private static Plan buildPlan() {
+        Plan p = Plan.create("P-1", "预览测试计划", "B-1",
+            TimeRange.of(PROJECT_START, PROJECT_START.plusSeconds(86400 * 3)), CALENDAR_ID);
+        p.restoreIdentity(PLAN_ID, PlanStatus.DRAFT, 1L);
+        return p;
+    }
+
+    private static PlanCalendar buildCalendar() {
+        PlanCalendar cal = PlanCalendar.continuous(PLAN_ID, "7×24");
+        cal.restoreIdentity(CALENDAR_ID);
+        return cal;
+    }
+
+    private static PlanRepository planRepo(Plan plan) {
+        return id -> PLAN_ID.equals(id) ? Optional.of(plan) : Optional.empty();
+    }
+
+    private static PlanCalendarRepository calendarRepo(PlanCalendar calendar) {
+        return new PlanCalendarRepository() {
+            @Override
+            public Optional<PlanCalendar> findById(Long calendarId) {
+                return CALENDAR_ID.equals(calendarId) ? Optional.of(calendar) : Optional.empty();
+            }
+
+            @Override
+            public List<PlanCalendar> findByPlan(Long planId) {
+                return PLAN_ID.equals(planId) ? List.of(calendar) : List.of();
+            }
+        };
+    }
+}

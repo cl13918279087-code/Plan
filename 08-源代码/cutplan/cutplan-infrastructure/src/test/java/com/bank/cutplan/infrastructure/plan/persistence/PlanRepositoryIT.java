@@ -62,6 +62,7 @@ class PlanRepositoryIT {
         try (Connection c = DriverManager.getConnection(URL, USER, PASSWORD);
              Statement st = c.createStatement()) {
             st.execute("TRUNCATE task CASCADE");
+            st.execute("DELETE FROM plan_calendar");
             st.execute("DELETE FROM plan");
         }
         session = factory.openSession();

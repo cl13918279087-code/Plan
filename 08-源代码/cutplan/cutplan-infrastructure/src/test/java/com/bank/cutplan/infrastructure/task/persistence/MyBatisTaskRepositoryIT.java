@@ -84,6 +84,7 @@ class MyBatisTaskRepositoryIT {
         try (Connection c = DriverManager.getConnection(URL, USER, PASSWORD);
              Statement st = c.createStatement()) {
             st.execute("TRUNCATE task CASCADE");
+            st.execute("DELETE FROM plan_calendar");
             st.execute("DELETE FROM plan");
             st.execute("INSERT INTO plan (id, plan_code, plan_name, batch_no,"
                 + " cutover_start, cutover_finish, calendar_id, status, created_by, updated_by)"
