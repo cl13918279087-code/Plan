@@ -1,0 +1,52 @@
+package com.bank.cutplan.task.domain.repository;
+
+import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.WbsCode;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 任务仓储端口（domain 侧定义，infrastructure 实现）。
+ *
+ * <p>刻意只暴露领域需要的查询，不提供「按任意条件查」——
+ * 一旦开了通用条件查询，业务逻辑会慢慢从领域对象漏到 SQL 里。
+ */
+public interface TaskRepository {
+
+    Optional<Task> findById(Long taskPk);
+
+    Optional<Task> findByTaskId(String taskId);
+
+    /** 编号是否已被在册任务占用（取号与手工指定时校验）。 */
+    boolean existsByTaskId(String taskId);
+
+    /** 某父下的直接子任务，按 sort_no 升序；parentId 为 null 表示顶级。 */
+    List<Task> findByParent(Long planId, Long parentId);
+
+    /** 整棵树（构建内存图排程用）。 */
+    List<Task> findByPlan(Long planId);
+
+    /** 子树查询：wbs_code 以 prefix 开头的全部任务（物化路径，一次扫描）。 */
+    List<Task> findSubtree(Long planId, String prefix);
+
+    /** 新建返回主键；更新按主键写回并校验 version。 */
+    Long save(Task task);
+
+    /** 分片批量写，单片上限 500（避免长事务与参数上限）。 */
+    void saveAll(List<Task> tasks);
+
+    /** 批量改 WBS 位置，不递增 version。 */
+    void updateWbsBatch(List<WbsUpdate> updates);
+
+    /** 子树前缀重写：一条 SQL 完成，不做 N 次查询。 */
+    void rewriteSubtreePrefix(Long planId, String oldPrefix, String newPrefix, Long excludePk);
+
+    /** 同步汇总标记。 */
+    void markSummary(Long taskPk, boolean summary);
+
+    /** 同级子任务数量（校验目标位置合法用）。 */
+    int countChildren(Long planId, Long parentId);
+
+    /** 该任务的最新 WBS，用于判断前缀是否需要重写。 */
+    Optional<WbsCode> findWbsCode(Long taskPk);
+}

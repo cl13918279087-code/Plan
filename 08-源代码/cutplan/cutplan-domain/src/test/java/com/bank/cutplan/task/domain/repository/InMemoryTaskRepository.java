@@ -1,0 +1,153 @@
+package com.bank.cutplan.task.domain.repository;
+
+import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.WbsCode;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * 内存版任务仓储，仅用于领域单测。
+ *
+ * <p>刻意**不复刻**数据库行为（没有事务、没有乐观锁冲突）：
+ * 单测要验证的是领域规则，把 DB 语义也模拟进来，测试就很难说清失败原因。
+ * 真正的持久化语义由集成测试对真库验证。
+ */
+public class InMemoryTaskRepository implements TaskRepository {
+
+    private final Map<Long, Task> store = new LinkedHashMap<>();
+    private long seq = 0;
+
+    @Override
+    public Optional<Task> findById(Long taskPk) {
+        return Optional.ofNullable(store.get(taskPk));
+    }
+
+    @Override
+    public Optional<Task> findByTaskId(String taskId) {
+        return store.values().stream()
+            .filter(t -> t.taskId().value().equals(taskId))
+            .findFirst();
+    }
+
+    @Override
+    public boolean existsByTaskId(String taskId) {
+        return store.values().stream()
+            .anyMatch(t -> t.taskId().value().equals(taskId) && !t.isDeleted());
+    }
+
+    @Override
+    public List<Task> findByParent(Long planId, Long parentId) {
+        List<Task> result = new ArrayList<>();
+        for (Task t : store.values()) {
+            if (!t.planId().equals(planId) || t.isDeleted()) {
+                continue;
+            }
+            if (parentId == null ? t.parentId() == null : parentId.equals(t.parentId())) {
+                result.add(t);
+            }
+        }
+        result.sort(Comparator.comparingInt(Task::sortNo));
+        return result;
+    }
+
+    @Override
+    public List<Task> findByPlan(Long planId) {
+        List<Task> result = new ArrayList<>();
+        for (Task t : store.values()) {
+            if (t.planId().equals(planId) && !t.isDeleted()) {
+                result.add(t);
+            }
+        }
+        result.sort(Comparator.comparing(t -> t.wbsCode().value()));
+        return result;
+    }
+
+    @Override
+    public List<Task> findSubtree(Long planId, String prefix) {
+        List<Task> result = new ArrayList<>();
+        for (Task t : store.values()) {
+            if (!t.planId().equals(planId) || t.isDeleted()) {
+                continue;
+            }
+            String code = t.wbsCode().value();
+            if (code.startsWith(prefix)) {
+                result.add(t);
+            }
+        }
+        return result;
+    }
+
+    @Override
+    public Long save(Task task) {
+        if (task.id() == null) {
+            long pk = ++seq;
+            task.restoreIdentity(pk, task.version());
+            store.put(pk, task);
+            return pk;
+        }
+        store.put(task.id(), task);
+        return task.id();
+    }
+
+    @Override
+    public void saveAll(List<Task> tasks) {
+        for (Task t : tasks) {
+            save(t);
+        }
+    }
+
+    @Override
+    public void updateWbsBatch(List<WbsUpdate> updates) {
+        for (WbsUpdate u : updates) {
+            Task t = store.get(u.taskPk());
+            if (t != null) {
+                t.renumber(u.wbsCode(), u.sortNo());
+            }
+        }
+    }
+
+    @Override
+    public void rewriteSubtreePrefix(Long planId, String oldPrefix, String newPrefix, Long excludePk) {
+        for (Task t : store.values()) {
+            if (!t.planId().equals(planId) || t.isDeleted()) {
+                continue;
+            }
+            if (excludePk != null && excludePk.equals(t.id())) {
+                continue;
+            }
+            String code = t.wbsCode().value();
+            if (code.startsWith(oldPrefix)) {
+                String replaced = newPrefix + code.substring(oldPrefix.length());
+                t.renumber(WbsCode.of(replaced), t.sortNo());
+            }
+        }
+    }
+
+    @Override
+    public void markSummary(Long taskPk, boolean summary) {
+        Task t = store.get(taskPk);
+        if (t != null) {
+            t.markSummary(summary);
+        }
+    }
+
+    @Override
+    public int countChildren(Long planId, Long parentId) {
+        return findByParent(planId, parentId).size();
+    }
+
+    @Override
+    public Optional<WbsCode> findWbsCode(Long taskPk) {
+        return Optional.ofNullable(store.get(taskPk)).map(Task::wbsCode);
+    }
+
+    /** 测试辅助：清空。 */
+    public void clear() {
+        store.clear();
+        seq = 0;
+    }
+}

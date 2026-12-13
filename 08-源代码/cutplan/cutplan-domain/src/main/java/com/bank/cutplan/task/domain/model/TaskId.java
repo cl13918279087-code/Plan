@@ -16,7 +16,8 @@ import java.util.regex.Pattern;
 public final class TaskId implements Comparable<TaskId> {
 
     private static final Pattern FORMAT = Pattern.compile("^\\d{6}$");
-    private static final long MAX_SEQ = 999_999L;
+    /** 编号池上限。6 位数字的天花板，到顶即须扩容。 */
+    public static final long MAX_SEQ = 999_999L;
 
     private final String value;
 

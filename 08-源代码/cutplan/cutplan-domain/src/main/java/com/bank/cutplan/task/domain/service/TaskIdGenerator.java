@@ -1,0 +1,85 @@
+package com.bank.cutplan.task.domain.service;
+
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.task.domain.model.TaskId;
+import com.bank.cutplan.task.domain.repository.TaskIdSequenceRepository;
+import com.bank.cutplan.task.domain.repository.TaskRepository;
+import com.bank.cutplan.task.domain.repository.TaskIdVoidRepository;
+import java.util.Objects;
+
+/**
+ * 任务编号生成器：{@code task_id} 的唯一发号处。
+ *
+ * <p>两条硬规则：
+ * <ol>
+ *   <li><b>取号必走 DB 序列</b>。事务回滚不回退序列，宁可跳号不可重号。</li>
+ *   <li><b>作用域固定 GLOBAL</b>（DD-1）。全部计划共用一个序列，
+ *       不按批次重置——否则同号在不同批次含义不同，跨批次追溯必带批次号，
+ *       对外导出与对接全要改。</li>
+ * </ol>
+ */
+public class TaskIdGenerator {
+
+    /** 编号池上限。到顶不是"提示"，而是必须停业务扩容的硬故障。 */
+    public static final long MAX_SEQ = TaskId.MAX_SEQ;
+
+    private final TaskIdSequenceRepository sequenceRepo;
+    private final TaskIdVoidRepository voidRepo;
+    private final TaskRepository taskRepo;
+
+    public TaskIdGenerator(TaskIdSequenceRepository sequenceRepo,
+                          TaskIdVoidRepository voidRepo,
+                          TaskRepository taskRepo) {
+        this.sequenceRepo = Objects.requireNonNull(sequenceRepo, "sequenceRepo");
+        this.voidRepo = Objects.requireNonNull(voidRepo, "voidRepo");
+        this.taskRepo = Objects.requireNonNull(taskRepo, "taskRepo");
+    }
+
+    /** 自动取号。 */
+    public TaskId next(Long planId, Long operatorId) {
+        long seq = sequenceRepo.nextValue();
+        if (seq > MAX_SEQ) {
+            throw new BusinessException(ErrorCode.E30102, String.valueOf(MAX_SEQ));
+        }
+        return TaskId.ofSequence(seq);
+    }
+
+    /**
+     * 手工指定编号。
+     *
+     * <p>手工指定意味着「在这个号之前的所有号永远不会被自动分配」，
+     * 因此必须把这段空洞逐个登记作废，否则将来有人手工填到空洞里的号
+     * 就会与已发出的号冲突而无人知情。
+     *
+     * <p>注意：登记空洞与返回编号必须在同一事务内，否则中途失败会留下
+     * 「号被跳过但没登记」的记账缺口。
+     */
+    public TaskId assignManual(Long planId, Long operatorId, String manualTaskId) {
+        TaskId candidate;
+        try {
+            candidate = TaskId.of(manualTaskId);
+        } catch (BusinessException e) {
+            throw new BusinessException(ErrorCode.E30101, String.valueOf(manualTaskId));
+        }
+        if (taskRepo.existsByTaskId(candidate.value())) {
+            throw new BusinessException(ErrorCode.E30103, candidate.value());
+        }
+        if (voidRepo.exists(candidate.value())) {
+            throw new BusinessException(ErrorCode.E30105, candidate.value());
+        }
+
+        long target = candidate.asSequence();
+        long current = sequenceRepo.currentValue();
+        // 序列必须被推到 target，否则下一个自动号会撞上本次手工号；
+        // 但 target 自身是本次要用的号，不能登记为作废——只作废严格小于 target 的空洞。
+        while (current < target) {
+            long gap = sequenceRepo.nextValue();
+            if (gap < target) {
+                voidRepo.insert(TaskId.ofSequence(gap).value(), planId, operatorId, "MANUAL_SKIP");
+            }
+            current = gap;
+        }
+        return candidate;
+    }
+}
