@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>投产分时计划系统 · S1 阶段测试报告</title>
+<style>
+:root { --ink:#1a1a1a; --muted:#5b6472; --line:#d7dce5; --brand:#1F3864; --brand2:#2E5496; --zebra:#f4f7fb; }
+* { box-sizing: border-box; }
+body { margin:0; padding:0; background:#eceff4;
+  font-family: "PingFang SC","Songti SC","Microsoft YaHei",-apple-system,sans-serif;
+  color:var(--ink); line-height:1.75; font-size:15px; }
+.page { max-width: 1080px; margin: 0 auto; background:#fff; padding: 56px 64px 80px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+h1 { font-size: 27px; color: var(--brand); margin: 0 0 26px; padding-bottom: 14px;
+  border-bottom: 3px solid var(--brand); font-weight: 700; letter-spacing:.5px; }
+h2 { font-size: 21px; color: var(--brand); margin: 44px 0 16px; padding-left: 12px;
+  border-left: 5px solid var(--brand2); font-weight: 700; }
+h3 { font-size: 17px; color: var(--brand2); margin: 30px 0 12px; font-weight: 700; }
+h4 { font-size: 15px; color: #333; margin: 22px 0 10px; font-weight: 700; }
+p { margin: 10px 0; text-align: justify; }
+hr { border: none; border-top: 1px solid var(--line); margin: 34px 0; }
+ul { margin: 10px 0 10px 4px; padding-left: 22px; }
+li { margin: 6px 0; }
+blockquote { margin: 14px 0; padding: 10px 16px; background:#f6f8fb;
+  border-left: 4px solid #b8c4d9; color: var(--muted); }
+code { background:#f1f3f7; border:1px solid #e2e6ee; border-radius:4px;
+  padding: 1px 5px; font-family: "SF Mono",Menlo,Consolas,monospace; font-size: 13px; color:#b3306b; }
+a { color: var(--brand2); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.table-wrap { overflow-x: auto; margin: 14px 0 22px; }
+pre.ascii { background:#f7f9fc; border:1px solid #dde3ec; border-left:4px solid var(--brand2);
+  border-radius:4px; padding:16px 18px; overflow-x:auto; margin:16px 0 22px;
+  font-family:"SF Mono",Menlo,Consolas,"Courier New",monospace; font-size:12.2px;
+  line-height:1.55; color:#22303f; white-space:pre; }
+pre.ascii code { background:none; border:none; padding:0; color:inherit; font-size:inherit; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+thead th { background: var(--brand); color: #fff; font-weight: 600; text-align: left;
+  padding: 9px 11px; border: 1px solid var(--brand); white-space: nowrap; }
+tbody td { padding: 8px 11px; border: 1px solid var(--line); vertical-align: top; }
+tbody tr:nth-child(even) { background: var(--zebra); }
+@media print {
+  body { background:#fff; }
+  .page { max-width:none; box-shadow:none; padding: 0; }
+  h2, h3 { page-break-after: avoid; }
+  table, tr { page-break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+<h1>投产分时计划系统 · S1 阶段测试报告</h1>
+<div class="table-wrap"><table>
+<thead><tr><th>项</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>版本</td><td>V1.0</td></tr>
+<tr><td>日期</td><td>2026-12-13</td></tr>
+<tr><td>覆盖范围</td><td>S1「任务结构与 WBS」（T-S1-01 ~ T-S1-11）</td></tr>
+<tr><td>对应里程碑</td><td>M2 结构可用（W4）</td></tr>
+<tr><td>结论</td><td><strong>M2 门禁 5 项全部达成，S1 可关闭</strong></td></tr>
+<tr><td>编制</td><td>陈黎</td></tr>
+</tbody></table></div>
+<hr/>
+<h2>1. 测试范围与目标</h2>
+<p>S1 阶段交付「任务结构与 WBS」的全部能力，本报告验证三件事：</p>
+<ul>
+<li><strong>功能正确</strong>：WBS 编码、层级约束、移动排序、汇总工期、CRUD 与查询的全部规则可被用例证明，而不是靠人工点击确认。</li>
+<li><strong>性能达标</strong>：M2 门禁的三条量化指标在真实 PostgreSQL 上实测达标，且数据规模贴近真实割接计划（5000 任务、宽扇出）。</li>
+<li><strong>架构不腐化</strong>：分层依赖、聚合边界、领域层无框架污染由自动化规则持续把关，避免「今天能跑、三个月后没人敢改」。</li>
+</ul>
+<h2>2. 测试环境</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>项</th><th>值</th></tr></thead>
+<tbody>
+<tr><td>主机</td><td>Mac mini，Apple M4，16GB，macOS 26.5.2（arm64）</td></tr>
+<tr><td>JDK</td><td>OpenJDK 17（Homebrew）</td></tr>
+<tr><td>构建</td><td>Maven 3.9.9，华为云镜像</td></tr>
+<tr><td>数据库</td><td>PostgreSQL 15.20，本地实例，库 <code>cutplan_test</code>（专用，每次用例前清表）</td></tr>
+<tr><td>建表</td><td>Flyway <code>V2026121201__init.sql</code>（19 表 / 49 索引 / 67 约束）</td></tr>
+<tr><td>测试框架</td><td>JUnit 5 + AssertJ；集成测试走 Maven Failsafe（<code>*IT</code>）</td></tr>
+<tr><td>容器化</td><td>未使用 Testcontainers（本机 Docker daemon 未运行），集成测试直连本地库</td></tr>
+</tbody></table></div>
+<blockquote>说明：容器化缺席不影响结论有效性，但会削弱「环境可复现」——CI 侧需在 T-S0-02 远端流水线落地后改用 Testcontainers 或在 Runner 上起 PG 服务，届时本报告的 IT 结论需在 CI 上重跑一次。</blockquote>
+<h2>3. 用例总览</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>层次</th><th>用例数</th><th>结果</th><th>主要覆盖</th></tr></thead>
+<tbody>
+<tr><td>领域层（domain）</td><td>141</td><td>全绿</td><td>值对象 43、<code>Task</code> 聚合根 24、<code>TaskIdGenerator</code> 10、<code>WbsOrchestrator</code> 13、<code>HierarchyValidator</code> 18、<code>DurationAggregator</code> 13、其余 20</td></tr>
+<tr><td>应用层（application）</td><td>32</td><td>全绿</td><td><code>TaskCommandService</code> 18（建/改/删）、<code>TaskStructureService</code> 14（移动 9 + 排序 5）</td></tr>
+<tr><td>架构规则（ArchUnit）</td><td>5</td><td>全绿</td><td>分层依赖方向、领域层禁用框架注解、domain 不依赖 application/adapter、包内聚、命名约定</td></tr>
+<tr><td>基础设施集成（IT）</td><td>19</td><td>全绿</td><td>仓储往返 14、计划读取 2、树查询性能 2、移动性能 1</td></tr>
+<tr><td><strong>合计</strong></td><td><strong>197</strong></td><td><strong>全绿</strong></td><td>—</td></tr>
+</tbody></table></div>
+<p>构建命令与结果：</p>
+<ul>
+<li><code>mvn -B clean install</code> → BUILD SUCCESS（Checkstyle 0 违规，绑定 <code>validate</code> 阶段）</li>
+<li><code>mvn -B -pl cutplan-infrastructure verify -DskipITs=false</code> → Tests run: 19, Failures: 0, Errors: 0</li>
+</ul>
+<h2>4. 功能验证明细</h2>
+<h3>4.1 值对象与枚举（T-S1-01）</h3>
+<ul>
+<li><code>WbsCode</code>：层级按点分段、<code>prefix()</code> 语义、超 8 层抛 E30202、格式非法拒绝。</li>
+<li><code>Duration</code>：分钟唯一存储、负数拒绝、单位换算；误用错误码 E30105 修正为 E30501。</li>
+<li><code>TimeRange</code>：<code>of(null, null)</code> 抛 E30225（该行为被 IT 行映射依赖，属契约）。</li>
+<li><code>TaskId</code>：6 位流水，格式化与解析双向一致。</li>
+</ul>
+<h3>4.2 聚合根与事件（T-S1-02）</h3>
+<ul>
+<li><code>Task</code> 24 字段、无 setter，所有变更走语义化方法并产出领域事件。</li>
+<li>值未变化时不产出事件（避免「无变更也触发重算」）。</li>
+<li>跨计划挂载抛 E30201。</li>
+</ul>
+<h3>4.3 WBS 编排（T-S1-05）</h3>
+<ul>
+<li>1000 个同级节点重排后 wbs 连续且唯一。</li>
+<li>修复缺陷 I-6：父节点换码后子层前缀不跟随 —— 改为「内存 resolved 表 + 按层扩展」，不依赖尚未落库的数据库值。</li>
+</ul>
+<h3>4.4 层级校验（T-S1-06）</h3>
+<p>七道结构闸逐条有用例：同计划 E30201、目标不存在 E30207、成环 E30203、超深 E30202、里程碑 E30209、锁定带子跨父 E30210、位置越界 E30211；V7（计划状态）由调用方按 <code>Plan</code> 判定。</p>
+<p>修复缺陷 I-7：<code>subtreeHeight</code> 误用派生标记 <code>isLeaf()</code>，导致深度闸长期空转——这正是「派生标记当校验闸门 = 静默失效」的实例。</p>
+<h3>4.5 汇总工期（T-S1-07）</h3>
+<p>两层/三层/深链/空计划/未设工期/1000 叶子（合计 60000 分钟）全部正确；汇总节点直接改工期抛 E30204（DD-2=A 的落地证明）。</p>
+<h3>4.6 持久化（T-S1-08）</h3>
+<ul>
+<li>全字段往返：<code>timestamptz</code>、<code>bigint[]</code>（executor_ids）、<code>smallint</code>、自增回填。</li>
+<li>子树前缀边界：<code>1.1</code> 不误伤 <code>1.10</code>；<code>markDeletedSubtree</code> 用 <code>'.%'</code> 拼接保证同一边界。</li>
+<li>乐观锁：版本冲突抛 E30220；<code>updateWbsBatch</code> 刻意不递增 version（结构维护不该让业务侧产生假冲突）。</li>
+<li>1201 条分片保存不丢数据。</li>
+<li>测试挂死问题修复：IT 必须 <code>@AfterEach session.close()</code>，否则只读事务持 ACCESS SHARE 锁，后续 TRUNCATE 无限等锁。</li>
+</ul>
+<h3>4.7 CRUD（T-S1-09）</h3>
+<p>建/改/删全通；PATCH 语义（未传字段不变）；删除走软删 + 前缀批量；父任务不存在统一 E30222；取号前有纯计算预校验（<code>preValidateAttributes</code>），避免烧号。</p>
+<h3>4.8 移动与排序（T-S1-10）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>场景</th><th>期望</th><th>结果</th></tr></thead>
+<tbody>
+<tr><td>跨父移动整棵子树</td><td>子树全部换前缀（2.1.1 → 1.1.1）</td><td>通过</td></tr>
+<tr><td>旧父留空位</td><td>旧父下紧凑化，不留空洞</td><td>通过</td></tr>
+<tr><td>同父交换</td><td>两节点互换且子树跟随</td><td>通过</td></tr>
+<tr><td>升为顶级</td><td>前缀变单段</td><td>通过</td></tr>
+<tr><td>跨计划</td><td>E30201</td><td>通过</td></tr>
+<tr><td>移到自身子孙下</td><td>E30203 成环</td><td>通过</td></tr>
+<tr><td>版本冲突</td><td>E30220</td><td>通过</td></tr>
+<tr><td>位置越界</td><td>E30211</td><td>通过</td></tr>
+<tr><td>已发布计划结构变更</td><td>E30212</td><td>通过</td></tr>
+<tr><td>排序漏传/重复</td><td>E10001</td><td>通过</td></tr>
+<tr><td>顺序未变</td><td>受影响 0</td><td>通过</td></tr>
+</tbody></table></div>
+<p>关键实现约束：移动响应中的 <code>wbsCode</code> 必须回读数据库——批量 SQL 不递增 version，内存对象仍持「挂末尾」的旧编码。</p>
+<h3>4.9 树与列表查询（T-S1-11）</h3>
+<ul>
+<li><code>children</code> 懒加载一层，<code>hasChildren</code> 由<strong>一次批量 IN 查询</strong>得出，不再逐节点 <code>countChildren</code>（一层 200 节点 = 200 次往返，正好压在首屏关键路径上）。</li>
+<li>新增 <code>list(planId)</code> 整树扁平视图，供甘特与导出取数。</li>
+<li>索引验证：<code>idx_task_parent(plan_id, parent_id, sort_no) WHERE deleted_at IS NULL</code> 命中按父取层。</li>
+</ul>
+<h2>5. 性能实测（M2 门禁证据）</h2>
+<p>全部在真实 PostgreSQL 上测得，数据由 JDBC 批量灌入后实测，非内存仓储。</p>
+<div class="table-wrap"><table>
+<thead><tr><th>指标</th><th>数据规模</th><th>门禁</th><th>实测</th><th>结论</th></tr></thead>
+<tbody>
+<tr><td>3 层展开（顶级→子→孙）</td><td>5050 任务（50 × 20 × 4 宽扇出）</td><td>P95 ≤ 400ms</td><td><strong>P95 &lt; 1ms</strong>（30 轮取样，取整显示 0~1ms）</td><td>达成</td></tr>
+<tr><td>整树扁平列表</td><td>5050 行一次返回</td><td>≤ 1s（工程自设）</td><td><strong>27~33ms</strong></td><td>达成</td></tr>
+<tr><td>1000 节点子树跨父移动</td><td>993 节点子树 + 目标父已有 1 子</td><td>&lt; 2s</td><td><strong>577~595ms</strong></td><td>达成</td></tr>
+</tbody></table></div>
+<p>读法说明：</p>
+<ul>
+<li>「P95 &lt; 1ms」是<strong>本地单机直连 + 热缓存</strong>的结果，不含网络与应用层开销。它证明的是「没有 N+1、没有全表扫、索引命中」，但<strong>不能</strong>直接外推为生产 SLO。生产值需在 M2 联调环境复测。</li>
+<li>移动 993 节点耗时 577ms，其中约 2000 行 WBS 更新来自两次重排（先按目标位置重排、旧父再紧凑化）。受影响行数 1993 &gt; 993 是预期行为：子树前缀先改到目标末尾编号，再随重排改到最终编号，多做了一轮。属可接受成本；若后续需要压到 300ms 以内，可优化为「直接算出最终编号一次写入」，代价是交换场景需要临时占位方案。</li>
+</ul>
+<h2>6. 缺陷与修复档案（S1 期间）</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>编号</th><th>现象</th><th>根因</th><th>处置</th></tr></thead>
+<tbody>
+<tr><td>I-4</td><td><code>WbsCode.of</code> 超深未拦截</td><td>错误码选错（E30105）</td><td>改抛 E30202</td></tr>
+<tr><td>I-5</td><td>手工指定编号把 target 自身登记作废</td><td>off-by-one</td><td>修正取号逻辑</td></tr>
+<tr><td>I-6</td><td>父节点换码后子层前缀不跟随</td><td>下层读数据库旧值</td><td>改内存 resolved 表 + 按层扩展</td></tr>
+<tr><td>I-7</td><td>深度闸空转</td><td><code>subtreeHeight</code> 误用派生标记 <code>isLeaf()</code></td><td>改为按真实子树计算</td></tr>
+<tr><td>I-8</td><td>Checkstyle 圈复杂度 17 长期漏检</td><td>插件只声明未绑定执行阶段</td><td>绑定到 <code>validate</code>，拆方法修至合规</td></tr>
+<tr><td>I-9</td><td>集成测试构建挂死</td><td>只读事务未关，持 ACCESS SHARE 锁</td><td><code>@AfterEach session.close()</code></td></tr>
+<tr><td>I-10</td><td>ArchUnit 假绿</td><td>规则空转（包路径不匹配）</td><td>包结构大重构 + 规则收紧后复验</td></tr>
+<tr><td>I-11</td><td>移动响应 wbsCode 与实际不符</td><td>批量 SQL 不递增 version，内存对象陈旧</td><td>响应前回读数据库</td></tr>
+</tbody></table></div>
+<p>共性教训：<strong>「规则空转通过」与「测试恰好等于原值」比失败更危险</strong>——它们让门禁看起来在守，实际一句没管。</p>
+<h2>7. M2 门禁逐条结论</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>门禁项</th><th>要求</th><th>证据</th><th>结论</th></tr></thead>
+<tbody>
+<tr><td>结构可用</td><td>任务增删改查 + 树查询 + 移动排序全通</td><td>S1 用例 197 条全绿</td><td>达成</td></tr>
+<tr><td>跨父移动性能</td><td>1000 节点 &lt; 2s</td><td>993 节点实测 577~595ms</td><td>达成</td></tr>
+<tr><td>树查询性能</td><td>5000 任务 3 层展开 P95 ≤ 400ms</td><td>5050 任务实测 &lt; 1ms</td><td>达成</td></tr>
+<tr><td>WBS 一致性</td><td>编码连续唯一、前缀随动</td><td><code>WbsOrchestrator</code> 13 例 + IT 前缀边界用例</td><td>达成</td></tr>
+<tr><td>架构约束</td><td>分层不越界、领域层无框架污染</td><td>ArchUnit 5 例 + Checkstyle 0 违规</td><td>达成</td></tr>
+</tbody></table></div>
+<h2>8. 遗留问题与风险</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>项</th><th>影响</th><th>处置计划</th></tr></thead>
+<tbody>
+<tr><td>集成测试未容器化</td><td>CI 可复现性不足</td><td>T-S0-02 流水线落地后改 Testcontainers 或在 Runner 起 PG，重跑 IT</td></tr>
+<tr><td>性能数据为本地单机</td><td>不可直接作为生产 SLO</td><td>M2 联调环境复测，纳入 M3 前完成</td></tr>
+<tr><td>移动存在一轮重复改写</td><td>993 节点多写约 1000 行</td><td>观察真实使用频率后决定是否优化（当前 577ms 有余量）</td></tr>
+<tr><td>无代码覆盖率工具</td><td>无法给出覆盖率数字</td><td>决策项：是否引入 JaCoCo 并设阈值（建议 M3 前定）</td></tr>
+<tr><td>SpotBugs 未接入</td><td>静态缺陷检查缺一环</td><td>决策项：是否正式接入构建</td></tr>
+<tr><td><code>Task.changeTime</code> long→int 强转</td><td>极端时长可能溢出</td><td>已在详细设计遗留清单登记，M3 前修</td></tr>
+</tbody></table></div>
+<h2>9. 结论</h2>
+<p>S1 阶段 11 个任务（T-S1-01 ~ T-S1-11）全部完成并通过验证，<strong>M2「结构可用」门禁 5 项全部达成</strong>，S1 可以关闭并进入 S2「依赖与排程」。</p>
+<p>需要 M2 验收关注的两点是环境层面的，不是功能层面的：集成测试未容器化、性能数据来自本地单机。这两点不影响 S2 开工，但应在 M3 门禁前补齐，否则后续排程算法的性能结论同样只能停留在「本机看起来很快」的水平。</p>
+<hr/>
+<h2>附录 A：构建与验证命令</h2>
+<pre class="ascii"><code>export JAVA_HOME=/opt/homebrew/opt/openjdk@17
+export PATH=/tmp/apache-maven-3.9.9/bin:$PATH
+
+mvn -B clean install                                   # 全量构建 + 单元测试 + Checkstyle + ArchUnit
+mvn -B -pl cutplan-infrastructure verify -DskipITs=false  # 集成测试与性能验证（需本地 PG）</code></pre>
+<h2>附录 B：性能用例位置</h2>
+<ul>
+<li><code>cutplan-infrastructure/src/test/java/.../TaskTreeQueryPerfIT.java</code>（3 层展开 P95、整树列表）</li>
+<li><code>cutplan-infrastructure/src/test/java/.../TaskMovePerfIT.java</code>（993 节点跨父移动）</li>
+</ul>
+</div>
+</body>
+</html>

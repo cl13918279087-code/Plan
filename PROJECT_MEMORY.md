@@ -193,21 +193,36 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 - T-S1-07 DurationAggregator —— ✅ `5d1fe34`，13 例
 - T-S1-08 TaskRepository 持久化 —— ✅ `295d4ce`，IT 12 例连真实 PG；DependencyRepository 留到 S2 依赖实体
 - T-S1-09 任务 CRUD（A-02 创建 / A-03 修改 / A-04 删除）—— ✅ `be0280b`，application 单测 18 例 + IT 14 例；A-01 树查询按范围切分归 T-S1-11
-- T-S1-10 ~ T-S1-12 —— 未开始（**当前进度 9/12**）
+- T-S1-10 移动与排序（A-05/A-06）—— ✅ `7fce4dd`，`TaskStructureService` + `TaskStructureServiceTest` 14 例 + IT 全绿
+- T-S1-11 任务树与列表查询 —— ✅ `1838d0d`，`findParentIdsWithChildren` 消 N+1 + `list()` 扁平视图 + `TaskTreeQueryPerfIT`
+- T-S1-12 S1 回归与 M2 验收 —— ✅ S1 测试报告 V1.0（197 用例全绿，M2 门禁 5 项达成）
+- **S1 已关闭（12/12）**，可进入 S2「依赖与排程」
 
 ### 提交链（新→旧）
-`be0280b` T-S1-09 → `b5f5092` 工作空间迁移 → `295d4ce` T-S1-08 → `5d1fe34` T-S1-07 → `b20c412` 回填清单+记忆 → `8353c50` T-S1-06 → `7d7960a` T-S1-05 → `65641db` T-S1-04 → `f11b6eb` T-S1-03 → `fc4fd14` T-S1-02 补 I-3 → `adce4a8` T-S1-02 Task 聚合根 → `1ea6608` 包结构对齐+ArchUnit 修复 → `6eff5fd` T-S1-01 值对象 → `c7bf224` S0 骨架 → `08d90db` DD-2/6/7 → `d818778` 确认单 002 V1.0
+S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工作空间迁移 → `295d4ce` T-S1-08 → `5d1fe34` T-S1-07 → `b20c412` 回填清单+记忆 → `8353c50` T-S1-06 → `7d7960a` T-S1-05 → `65641db` T-S1-04 → `f11b6eb` T-S1-03 → `fc4fd14` T-S1-02 补 I-3 → `adce4a8` T-S1-02 Task 聚合根 → `1ea6608` 包结构对齐+ArchUnit 修复 → `6eff5fd` T-S1-01 值对象 → `c7bf224` S0 骨架 → `08d90db` DD-2/6/7 → `d818778` 确认单 002 V1.0
 
 ---
 
 ## 8. 下一步（按序执行）
 
-1. 继续 S1：T-S1-10 移动与排序（A-05/A-06）→ T-S1-11 任务树/列表查询 → T-S1-12 S1 回归与 M2 验收（含 1000 节点跨父移动时延实测）。
-2. 回写详细设计 §3.3：修 Infrastructure 层访问规则与 bootstrap 装配的矛盾，与 `ArchitectureTest` 对齐。
-5. 补 CONTRIBUTING.md + PR 模板，收尾 T-S0-02。
-6. 持久化 `JAVA_HOME` + `mvn` PATH（`~/.zshrc` 或项目 `env.sh`）。
+1. **进入 S2「依赖与排程」**：读清单 §S2 取 T-S2-01 起连续实施（依赖模型 → FS 校验 → 关键路径 → 排程算法 → 重算）。
+2. M3 门禁前需补的两项（S1 报告 §8 已登记）：IT 容器化（T-S0-02 流水线落地后改 Testcontainers/CI 起 PG）、性能在 M2 联调环境复测。
+3. 回写详细设计 §3.3：修 Infrastructure 层访问规则与 bootstrap 装配的矛盾，与 `ArchitectureTest` 对齐。
+4. 补 CONTRIBUTING.md + PR 模板，收尾 T-S0-02。
+5. 持久化 `JAVA_HOME` + `mvn` PATH（`~/.zshrc` 或项目 `env.sh`）。
 
 ---
+
+## 8.1 S1 阶段沉淀的硬约束（S2 起继续有效）
+
+1. **移动响应必须回读 wbs**：`updateWbsBatch` 不递增 version，内存对象仍持中间态编码。
+2. **`orderedPks` 必须与现有子节点集合完全一致**：漏传/多传/重复都抛 E10001（漏传会把未列节点挤到末尾）。
+3. **重排必须两阶段**：先固 `sort_no` 再 `reindex` 级联重算；直接写最终 code 会在兄弟互换时撞码。
+4. **hasChildren 只能批量算**：一层 200 节点逐条 count = 200 次往返，压在首屏关键路径上。
+5. **派生标记不可当校验闸门**：`isLeaf()` 曾让深度闸空转（I-7）。
+6. **IT 必须 `@AfterEach` 关 session**：否则只读事务持 ACCESS SHARE 锁，后续 TRUNCATE 无限等锁（I-9）。
+7. **性能用例必须打真库**：内存仓储测出的毫秒数对 M2 门禁毫无意义。
+8. **规则空转比失败更危险**：ArchUnit 假绿（I-10）、Checkstyle 只声明未绑定（I-8）都属此类，新规则接入必须先用「故意违规」验证能红。
 
 ## 9. 协作约定与流程
 
