@@ -33,11 +33,14 @@ VITE_API_TARGET=http://localhost:8080 npm run dev
 
 > Mock 只在 dev 生效：它是 vite 插件，生产构建里根本不存在这段代码。
 > 否则某个环境忘了配后端，页面却显示着一份假数据，等到投产窗口才发现。
+>
+> 想看大树的样子：`MOCK_TASK_COUNT=5000 npm run dev`。
 
 ## 构建与类型检查
 
 ```sh
 npm run typecheck   # vue-tsc --noEmit
+npm test            # vitest（jsdom）
 npm run build       # 类型检查 + 产物打包到 dist/
 npm run preview     # 本地预览构建产物
 ```

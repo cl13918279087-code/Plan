@@ -46,9 +46,10 @@ interface MockTask {
 
 /** 造一批示例任务：链式 + 一个汇总节点，覆盖树与甘特的两种形态。 */
 function mockTasks(planId: number): MockTask[] {
+  const count = Number(process.env.MOCK_TASK_COUNT ?? 12)
   const base = Date.parse('2026-12-20T01:00:00Z')
   const tasks: MockTask[] = []
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < count; i++) {
     const start = new Date(base + i * 3600_000).toISOString()
     const finish = new Date(base + (i + 1) * 3600_000).toISOString()
     tasks.push({

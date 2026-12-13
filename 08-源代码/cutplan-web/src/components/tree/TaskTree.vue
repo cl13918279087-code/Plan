@@ -1,0 +1,101 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import VirtualList from '@/components/common/VirtualList.vue'
+import TreeNode from './TreeNode.vue'
+import { useTaskStore } from '@/stores/taskStore'
+
+/**
+ * 任务树（T-S3-02）。
+ *
+ * <p>三个能力：
+ * <ul>
+ *   <li><b>懒加载</b>：展开某个节点时才去取它的子节点（A-01 一次只给一层），
+ *       5000 节点的树首次只取根层，不做一次性全量</li>
+ *   <li><b>展开折叠</b>：折叠状态存在 store 里，与甘特共用同一份行序</li>
+ *   <li><b>虚拟滚动</b>：只渲染视口内的行，5000 行滚动不白屏</li>
+ * </ul>
+ *
+ * <p>行序来自 store 的 {@code flatRows}（当前展开状态下的可见行），
+ * 树与甘特共用它，两边天然对齐——不会出现「树里第三行和甘特第三行不是同一个任务」。
+ */
+const props = withDefaults(defineProps<{
+  planId: number
+  rowHeight?: number
+}>(), {
+  rowHeight: 32,
+})
+
+const taskStore = useTaskStore()
+const loadingPks = ref(new Set<number>())
+
+/** 已加载过的父节点（用于判断是否可能有子节点）。 */
+const expandedLoaded = computed(() => new Set(taskStore.childrenIndex.keys()))
+
+function hasChildren(pk: number): boolean {
+  const task = taskStore.get(pk)
+  if (!task) {
+    return false
+  }
+  // 摘要节点一定有子节点；普通节点看本地索引或已加载标记
+  if (task.isSummary) {
+    return true
+  }
+  return expandedLoaded.value.has(pk)
+    || (taskStore.childrenIndex.get(pk)?.length ?? 0) > 0
+}
+
+async function onToggle(pk: number): Promise<void> {
+  const wasCollapsed = taskStore.collapsed.has(pk)
+  taskStore.toggle(pk)
+  if (wasCollapsed) {
+    return
+  }
+  // 首次展开才去取子节点：折叠状态下不预取，省一次往返
+  if (taskStore.childrenIndex.has(pk)) {
+    return
+  }
+  const next = new Set(loadingPks.value)
+  next.add(pk)
+  loadingPks.value = next
+  try {
+    await taskStore.loadChildren(props.planId, pk)
+  } finally {
+    const done = new Set(loadingPks.value)
+    done.delete(pk)
+    loadingPks.value = done
+  }
+}
+
+function onSelect(pk: number): void {
+  taskStore.markDirty(pk)
+}
+
+watch(() => props.planId, () => taskStore.reset())
+</script>
+
+<template>
+  <div class="task-tree">
+    <VirtualList :item-count="taskStore.flatRows.length" :row-height="rowHeight">
+      <template #default="{ index }">
+        <TreeNode
+          :task="taskStore.get(taskStore.flatRows[index])"
+          :has-children="hasChildren(taskStore.flatRows[index])"
+          :collapsed="taskStore.collapsed.has(taskStore.flatRows[index])"
+          :loading="loadingPks.has(taskStore.flatRows[index])"
+          @toggle="onToggle"
+          @select="onSelect"
+        />
+      </template>
+    </VirtualList>
+  </div>
+</template>
+
+<style scoped>
+.task-tree {
+  height: 100%;
+  min-height: 200px;
+  border: 1px solid #d7dce5;
+  border-radius: 4px;
+  background: #fff;
+}
+</style>

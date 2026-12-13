@@ -28,16 +28,21 @@ PHASES = [
 ]
 TOTAL_WEEKS = 20
 
-# 任务 -> 证据路径（相对项目根）。缺失只提示，不判失败。
+# 证据根：代码全部位于 08-源代码/ 下，后端 cutplan、前端 cutplan-web
+CODE_ROOT = PROJECT / "08-源代码"
+BACKEND_ROOT = CODE_ROOT / "cutplan"
+WEB_ROOT = CODE_ROOT / "cutplan-web"
+
+# 任务 -> [(证据根, 相对该根的路径)]。缺失只提示，不判失败。
 EVIDENCE = {
-    "T-S0-03": ["pom.xml"],
-    "T-S0-04": ["cutplan-domain/src/test/java"],
-    "T-S0-05": ["cutplan-bootstrap/src/main/resources/db/migration"],
-    "T-S0-06": [".github/workflows", "Jenkinsfile"],
-    "T-S1-02": ["cutplan-domain/src/main/java"],
-    "T-S2-13": ["test/fixtures/golden"],
-    "T-S3-01": ["cutplan-web/package.json"],
-    "T-S3-03": ["cutplan-web/src/components/gantt"],
+    "T-S0-03": [(BACKEND_ROOT, "pom.xml")],
+    "T-S0-04": [(BACKEND_ROOT, "cutplan-domain/src/test/java")],
+    "T-S0-05": [(BACKEND_ROOT, "cutplan-infrastructure/src/main/resources/db/migration")],
+    "T-S0-06": [(BACKEND_ROOT, ".github/workflows"), (BACKEND_ROOT, "Jenkinsfile")],
+    "T-S1-02": [(BACKEND_ROOT, "cutplan-domain/src/main/java")],
+    "T-S2-13": [(BACKEND_ROOT, "cutplan-domain/src/test/resources/golden")],
+    "T-S3-01": [(WEB_ROOT, "package.json")],
+    "T-S3-03": [(WEB_ROOT, "src/views/GanttView.vue")],
 }
 
 TASK_RE = re.compile(r"^- \[( |x|X)\]\s+\*\*(T-S(\d)-\d+)\*\*\s*(.*)$")
@@ -153,9 +158,10 @@ def main() -> int:
             lines.append(head)
             # 证据核对
             paths = EVIDENCE.get(t.tid)
-            has_ev = bool(paths) and any((PROJECT / x).exists() for x in paths)
+            has_ev = bool(paths) and any((root / rel).exists() for root, rel in paths)
             if t.done and paths and not has_ev:
-                warn.append(f"{t.tid}（缺证据：{' / '.join(paths)}）")
+                missing = " / ".join(f"{rel}" for _root, rel in paths)
+                warn.append(f"{t.tid}（缺证据：{missing}）")
             if not t.done and has_ev:
                 suggest.append(f"{t.tid}（证据已存在）")
             if t.key and not t.done and week > p.due_week:

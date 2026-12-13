@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import TaskTree from '@/components/tree/TaskTree.vue'
 import { useGanttStore } from '@/stores/ganttStore'
 import { useTaskStore } from '@/stores/taskStore'
-import { parseTime } from '@/utils/time'
 
 /**
- * 甘特视图骨架（T-S3-01）。
+ * 甘特视图骨架（T-S3-01 / T-S3-02）。
  *
- * <p>本阶段只把「视窗 + 刻度 + 行序」跑通：任务列表按 WBS 平铺，
- * 刻度按钮切换档位并保持中心时间不变。真正的 Canvas 渲染在 T-S3-03。
+ * <p>布局：左侧任务树、右侧甘特区，两者共享 {@code taskStore.flatRows}，
+ * 树里第 N 行与甘特第 N 行必然是同一个任务。
+ *
+ * <p>本阶段甘特区仍是表格形态，真正的分层 Canvas 在 T-S3-03 之后才有。
  */
 const props = defineProps<{ planId: string }>()
 
@@ -34,16 +36,6 @@ onMounted(async () => {
     loading.value = false
   }
 })
-
-function formatRange(start: string | null, finish: string | null): string {
-  const s = parseTime(start)
-  const f = parseTime(finish)
-  if (s === null || f === null) {
-    return '—'
-  }
-  const fmt = (ms: number) => new Date(ms).toLocaleString('zh-CN', { hour12: false })
-  return `${fmt(s)} ~ ${fmt(f)}`
-}
 </script>
 
 <template>
@@ -55,33 +47,60 @@ function formatRange(start: string | null, finish: string | null): string {
       <button class="secondary" @click="ganttStore.zoomIn()">放大</button>
       <span class="muted">当前档位 {{ ganttStore.scale }}
         （{{ ganttStore.scaleSpec.pixelsPerHour }} 像素/小时）</span>
+      <span class="muted">共 {{ taskStore.total }} 个任务，展开后 {{ taskStore.flatRows.length }} 行</span>
     </div>
 
     <p v-if="loading" class="muted">加载中…</p>
     <p v-else-if="error" class="error">{{ error }}</p>
 
-    <table v-else>
-      <thead>
-        <tr>
-          <th>WBS</th>
-          <th>任务</th>
-          <th>计划时间</th>
-          <th>工期(分钟)</th>
-          <th>状态</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="row in rows" :key="row.pk">
-          <td>{{ row.task?.wbsCode }}</td>
-          <td>{{ row.task?.name }}</td>
-          <td class="muted">{{ formatRange(row.task?.planStart ?? null, row.task?.planFinish ?? null) }}</td>
-          <td>{{ row.task?.durationMinutes }}</td>
-          <td>{{ row.task?.status }}</td>
-        </tr>
-        <tr v-if="rows.length === 0">
-          <td colspan="5" class="muted">该计划暂无任务</td>
-        </tr>
-      </tbody>
-    </table>
+    <div v-else class="gantt-layout">
+      <aside class="gantt-layout__tree">
+        <TaskTree :plan-id="planId" />
+      </aside>
+      <div class="gantt-layout__body">
+        <table>
+          <thead>
+            <tr>
+              <th>WBS</th>
+              <th>任务</th>
+              <th>计划时间</th>
+              <th>工期(分钟)</th>
+              <th>状态</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in rows" :key="row.pk">
+              <td>{{ row.task?.wbsCode }}</td>
+              <td>{{ row.task?.name }}</td>
+              <td class="muted">{{ row.task?.planStart }} ~ {{ row.task?.planFinish }}</td>
+              <td>{{ row.task?.durationMinutes }}</td>
+              <td>{{ row.task?.status }}</td>
+            </tr>
+            <tr v-if="rows.length === 0">
+              <td colspan="5" class="muted">该计划暂无任务</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </section>
 </template>
+
+<style scoped>
+.gantt-layout {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.gantt-layout__tree {
+  flex: 0 0 340px;
+  height: 520px;
+}
+
+.gantt-layout__body {
+  flex: 1 1 auto;
+  overflow: auto;
+  max-height: 520px;
+}
+</style>

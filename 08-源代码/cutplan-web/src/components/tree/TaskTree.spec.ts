@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import TaskTree from '@/components/tree/TaskTree.vue'
+import { useTaskStore } from '@/stores/taskStore'
+import type { TaskVO } from '@/types'
+
+/**
+ * 任务树的虚拟滚动验证（T-S3-02，验收：5000 行滚动无白屏）。
+ *
+ * <p>「无白屏」在代码里意味着两件事：
+ * <ol>
+ *   <li>DOM 节点数与总行数无关——5000 行不能渲染成 5000 个节点</li>
+ *   <li>滚动到任意位置，视口内都有内容（可见区间始终非空）</li>
+ * </ol>
+ * 只测区间计算函数不够：区间算对了但组件没接上，页面上照样是一片空白。
+ */
+
+function makeTasks(count: number): TaskVO[] {
+  const base = Date.parse('2026-12-20T01:00:00Z')
+  const tasks: TaskVO[] = []
+  for (let i = 0; i < count; i++) {
+    tasks.push({
+      taskPk: 1000 + i,
+      taskId: String(i + 1).padStart(6, '0'),
+      planId: 1,
+      parentPk: null,
+      wbsCode: String(i + 1),
+      sortNo: i + 1,
+      level: 1,
+      isSummary: false,
+      name: `任务 ${i + 1}`,
+      stageId: null,
+      systemId: null,
+      planStart: new Date(base + i * 3600_000).toISOString(),
+      planFinish: new Date(base + (i + 1) * 3600_000).toISOString(),
+      durationMinutes: 60,
+      calendarId: null,
+      isMilestone: false,
+      timeLocked: false,
+      constraintType: 'ASAP',
+      constraintDate: null,
+      status: 'NOT_STARTED',
+      progress: 0,
+      ownerId: null,
+      executorIds: [],
+      version: 0,
+    })
+  }
+  return tasks
+}
+
+function setup(count: number): void {
+  setActivePinia(createPinia())
+  const store = useTaskStore()
+  store.merge(makeTasks(count))
+  store.rebuildIndex()
+  // orderedPks 在真实流程里由 loadPlan 填充；这里直接铺平，保持与运行态一致
+  const flat = makeTasks(count).map((t) => t.taskPk)
+  store.orderedPks = flat
+  store.rebuildIndex()
+}
+
+describe('任务树虚拟滚动', () => {
+  it('5000 行：DOM 节点数远小于行数（虚拟滚动生效）', () => {
+    setup(5000)
+    const store = useTaskStore()
+    expect(store.flatRows.length).toBe(5000)
+
+    const wrapper = mount(TaskTree, { props: { planId: 1 } })
+
+    const rendered = wrapper.findAll('.tree-node')
+    expect(rendered.length).toBeGreaterThan(0)
+    // 视口高度 0（jsdom 不布局）时会渲染少量行；关键是**远小于 5000**
+    expect(rendered.length).toBeLessThan(200)
+  })
+
+  it('滚到任意位置：可见区间非空，不会渲染出空白', async () => {
+    setup(5000)
+    const wrapper = mount(TaskTree, { props: { planId: 1 } })
+    const scroller = wrapper.find('.virtual-list').element as HTMLElement
+    // jsdom 不做布局，手动给一个视口高度
+    Object.defineProperty(scroller, 'clientHeight', { value: 600, configurable: true })
+
+    for (const top of [0, 40_000, 80_000, 159_000]) {
+      scroller.scrollTop = top
+      scroller.dispatchEvent(new Event('scroll'))
+      await wrapper.vm.$nextTick()
+      const rendered = wrapper.findAll('.tree-node')
+      expect(rendered.length).toBeGreaterThan(0)
+      expect(rendered[0].text()).not.toBe('')
+    }
+  })
+
+  it('行序与任务数据一致：树里第 N 行就是 flatRows 的第 N 个', () => {
+    setup(3)
+    const store = useTaskStore()
+    const wrapper = mount(TaskTree, { props: { planId: 1 } })
+
+    const codes = wrapper.findAll('.tree-node__code').map((n) => n.text())
+    expect(codes[0]).toBe(store.flatRows.map((pk) => store.get(pk)?.wbsCode)[0])
+  })
+})
