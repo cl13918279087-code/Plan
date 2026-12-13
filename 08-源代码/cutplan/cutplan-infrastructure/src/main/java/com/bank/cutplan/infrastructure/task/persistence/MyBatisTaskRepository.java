@@ -118,11 +118,11 @@ public class MyBatisTaskRepository implements TaskRepository {
     }
 
     @Override
-    public void rewriteSubtreePrefix(Long planId, String oldPrefix, String newPrefix, Long excludePk) {
+    public int rewriteSubtreePrefix(Long planId, String oldPrefix, String newPrefix, Long excludePk) {
         if (oldPrefix == null || oldPrefix.isEmpty() || oldPrefix.equals(newPrefix)) {
-            return;
+            return 0;
         }
-        mapper.rewriteSubtreePrefix(planId, oldPrefix, newPrefix, excludePk);
+        return mapper.rewriteSubtreePrefix(planId, oldPrefix, newPrefix, excludePk);
     }
 
     @Override

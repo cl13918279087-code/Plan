@@ -3,8 +3,10 @@ package com.bank.cutplan.adapter.web.task;
 import com.bank.cutplan.adapter.web.common.ApiResponse;
 import com.bank.cutplan.adapter.web.common.TraceIdFilter;
 import com.bank.cutplan.application.task.CreateTaskCommand;
+import com.bank.cutplan.application.task.MoveTaskCommand;
 import com.bank.cutplan.application.task.TaskCommandService;
 import com.bank.cutplan.application.task.TaskQueryService;
+import com.bank.cutplan.application.task.TaskStructureService;
 import com.bank.cutplan.application.task.UpdateTaskCommand;
 import com.bank.cutplan.task.domain.model.ConstraintType;
 import com.bank.cutplan.task.domain.model.DurationUnit;
@@ -12,6 +14,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
@@ -41,10 +44,13 @@ public class TaskController {
 
     private final TaskCommandService commandService;
     private final TaskQueryService queryService;
+    private final TaskStructureService structureService;
 
-    public TaskController(TaskCommandService commandService, TaskQueryService queryService) {
+    public TaskController(TaskCommandService commandService, TaskQueryService queryService,
+                          TaskStructureService structureService) {
         this.commandService = commandService;
         this.queryService = queryService;
+        this.structureService = structureService;
     }
 
     /** A-01：取某父节点下的一层子任务；不传 parentPk 取顶级。 */
@@ -81,6 +87,23 @@ public class TaskController {
         int affected = commandService.delete(taskPk);
         return ApiResponse.ok(java.util.Map.of("affectedTaskCount", affected),
             TraceIdFilter.current());
+    }
+
+    /** A-05：移动/升降级。 */
+    @PostMapping("/tasks/{taskPk}/move")
+    public ApiResponse<Object> move(@PathVariable Long taskPk,
+                                    @Valid @RequestBody MoveTaskRequest req) {
+        TaskStructureService.TaskMoved moved = structureService.move(taskPk, req.toCommand());
+        return ApiResponse.ok(moved, TraceIdFilter.current());
+    }
+
+    /** A-06：批量排序（请求体须给出该父节点下**全部**子任务的目标顺序）。 */
+    @PostMapping("/plans/{planId}/tasks/reorder")
+    public ApiResponse<Object> reorder(@PathVariable Long planId,
+                                       @Valid @RequestBody ReorderTasksRequest req) {
+        TaskStructureService.ReorderResult result =
+            structureService.reorder(planId, req.parentPk(), req.orderedTaskPks());
+        return ApiResponse.ok(result, TraceIdFilter.current());
     }
 
     private static Long parseUser(String userId) {
@@ -120,8 +143,7 @@ public class TaskController {
         }
     }
 
-    /** A-03 请求体。 */
-    public record UpdateTaskRequest(
+    /** A-03 请求体。 */    public record UpdateTaskRequest(
         @NotNull(message = "缺少 version，无法做并发校验") Integer version,
         @Size(max = 200, message = "任务名称不能超过 200 字") String name,
         @Min(value = 0, message = "工期不能为负数") Integer durationValue,
@@ -138,5 +160,24 @@ public class TaskController {
             return new UpdateTaskCommand(version, name, durationValue, durationUnit,
                 ownerId, stageId, systemId, planStart, planFinish, confirmFinished, timeLocked);
         }
+    }
+
+    /** A-05 请求体。 */
+    public record MoveTaskRequest(
+        Long newParentPk,
+        @Min(value = 1, message = "目标位置从 1 开始") int newSortNo,
+        @NotNull(message = "缺少 expectedVersion，无法做并发校验") Integer expectedVersion
+    ) {
+        MoveTaskCommand toCommand() {
+            return new MoveTaskCommand(newParentPk, newSortNo, expectedVersion);
+        }
+    }
+
+    /** A-06 请求体。 */
+    public record ReorderTasksRequest(
+        Long parentPk,
+        @NotEmpty(message = "orderedTaskPks 不能为空")
+        List<@NotNull Long> orderedTaskPks
+    ) {
     }
 }

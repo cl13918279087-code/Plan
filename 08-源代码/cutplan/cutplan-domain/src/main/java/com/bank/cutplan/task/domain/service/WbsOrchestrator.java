@@ -1,10 +1,13 @@
 package com.bank.cutplan.task.domain.service;
 
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.WbsCode;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
 import com.bank.cutplan.task.domain.repository.WbsUpdate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -99,16 +102,67 @@ public class WbsOrchestrator {
     /**
      * 子树前缀重写：被移动节点换父后，其整棵子树的 {@code wbs_code} 前缀都要换。
      * 一条 SQL 完成，不逐条查。
+     *
+     * @return 实际改写的行数
      */
-    public void rewriteSubtree(Long planId, WbsCode oldPrefix, WbsCode newPrefix, Long excludePk) {
+    public int rewriteSubtree(Long planId, WbsCode oldPrefix, WbsCode newPrefix, Long excludePk) {
         Objects.requireNonNull(planId, "planId");
         if (oldPrefix == null || newPrefix == null) {
-            return;
+            return 0;
         }
         if (oldPrefix.equals(newPrefix)) {
-            return;
+            return 0;
         }
-        taskRepo.rewriteSubtreePrefix(planId, oldPrefix.value(), newPrefix.value(), excludePk);
+        return taskRepo.rewriteSubtreePrefix(planId, oldPrefix.value(), newPrefix.value(), excludePk);
+    }
+
+    /**
+     * 按给定顺序重排某父节点下的直接子节点，并向下级联重写子树编号（A-06 批量排序的核心）。
+     *
+     * <p>分两步走，而不是直接写最终 code：
+     * <ol>
+     *   <li>先把 {@code sort_no} 改成目标顺序（不碰 {@code wbs_code}）；</li>
+     *   <li>再调 {@link #reindex} 按当前顺序重算编号——级联逻辑只此一份。</li>
+     * </ol>
+     * <p>为什么不直接算最终 code 批量写：交换两个兄弟时，
+     * 若先把 A 改成 B 的旧 code，就与尚未改名的 B 撞上；
+     * 先改顺序、再统一重算是唯一不需要临时占位的做法。
+     *
+     * @param orderedPks 目标顺序的子任务主键，必须与现有子节点集合**完全一致**（不允许漏传或多传）
+     * @return 编号或位置实际变化的节点数
+     */
+    public int reorder(Long planId, Long parentPk, List<Long> orderedPks) {
+        Objects.requireNonNull(planId, "planId");
+        if (orderedPks == null || orderedPks.isEmpty()) {
+            throw new BusinessException(ErrorCode.E10001, "orderedTaskPks 不能为空");
+        }
+        List<Task> children = taskRepo.findByParent(planId, parentPk);
+        Set<Long> existing = new HashSet<>();
+        for (Task c : children) {
+            existing.add(c.id());
+        }
+        if (orderedPks.size() != children.size() || !existing.equals(new HashSet<>(orderedPks))) {
+            // 漏传会让未列出的节点被挤到末尾；多传或重复会做出意想不到的编号，两者都拒绝
+            throw new BusinessException(ErrorCode.E10001,
+                "orderedTaskPks 必须与该父节点下的全部子任务一一对应");
+        }
+
+        List<WbsUpdate> sortOnly = new ArrayList<>();
+        for (int i = 0; i < orderedPks.size(); i++) {
+            Long pk = orderedPks.get(i);
+            int newSort = i + 1;
+            for (Task c : children) {
+                if (c.id().equals(pk) && c.sortNo() != newSort) {
+                    // 先只改位置，code 保持原值；下一行的 reindex 会算出最终编号
+                    sortOnly.add(new WbsUpdate(pk, c.wbsCode(), newSort));
+                }
+            }
+        }
+        if (!sortOnly.isEmpty()) {
+            taskRepo.updateWbsBatch(sortOnly);
+        }
+        int renumbered = reindex(planId, new HashSet<>(Collections.singletonList(parentPk)));
+        return renumbered + sortOnly.size();
     }
 
     /** 向上展开到根，得到需要重排的全部父节点。 */

@@ -38,8 +38,12 @@ public interface TaskRepository {
     /** 批量改 WBS 位置，不递增 version。 */
     void updateWbsBatch(List<WbsUpdate> updates);
 
-    /** 子树前缀重写：一条 SQL 完成，不做 N 次查询。 */
-    void rewriteSubtreePrefix(Long planId, String oldPrefix, String newPrefix, Long excludePk);
+    /**
+     * 子树前缀重写：一条 SQL 完成，不做 N 次查询。
+     *
+     * @return 实际改写的行数（供接口回传「影响 N 个节点」）
+     */
+    int rewriteSubtreePrefix(Long planId, String oldPrefix, String newPrefix, Long excludePk);
 
     /** 同步汇总标记。 */
     void markSummary(Long taskPk, boolean summary);

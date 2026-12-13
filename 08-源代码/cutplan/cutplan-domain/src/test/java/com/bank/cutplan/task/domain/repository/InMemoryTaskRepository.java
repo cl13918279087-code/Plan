@@ -111,7 +111,8 @@ public class InMemoryTaskRepository implements TaskRepository {
     }
 
     @Override
-    public void rewriteSubtreePrefix(Long planId, String oldPrefix, String newPrefix, Long excludePk) {
+    public int rewriteSubtreePrefix(Long planId, String oldPrefix, String newPrefix, Long excludePk) {
+        int affected = 0;
         for (Task t : store.values()) {
             if (!t.planId().equals(planId) || t.isDeleted()) {
                 continue;
@@ -123,8 +124,10 @@ public class InMemoryTaskRepository implements TaskRepository {
             if (code.startsWith(oldPrefix)) {
                 String replaced = newPrefix + code.substring(oldPrefix.length());
                 t.renumber(WbsCode.of(replaced), t.sortNo());
+                affected++;
             }
         }
+        return affected;
     }
 
     @Override

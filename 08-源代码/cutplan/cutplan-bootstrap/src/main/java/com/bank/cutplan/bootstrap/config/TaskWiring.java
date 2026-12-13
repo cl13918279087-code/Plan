@@ -2,6 +2,7 @@ package com.bank.cutplan.bootstrap.config;
 
 import com.bank.cutplan.application.task.TaskCommandService;
 import com.bank.cutplan.application.task.TaskQueryService;
+import com.bank.cutplan.application.task.TaskStructureService;
 import com.bank.cutplan.infrastructure.plan.persistence.MyBatisPlanRepository;
 import com.bank.cutplan.infrastructure.plan.persistence.PlanMapper;
 import com.bank.cutplan.infrastructure.task.persistence.TaskIdMapper;
@@ -78,5 +79,13 @@ public class TaskWiring {
     @Bean
     public TaskQueryService taskQueryService(TaskRepository taskRepo, PlanRepository planRepo) {
         return new TaskQueryService(taskRepo, planRepo);
+    }
+
+    @Bean
+    public TaskStructureService taskStructureService(TaskRepository taskRepo,
+                                                     PlanRepository planRepo,
+                                                     HierarchyValidator validator,
+                                                     WbsOrchestrator orchestrator) {
+        return new TaskStructureService(taskRepo, planRepo, validator, orchestrator);
     }
 }
