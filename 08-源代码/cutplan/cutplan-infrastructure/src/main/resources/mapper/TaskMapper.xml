@@ -150,6 +150,13 @@
     <if test="excludePk != null">AND id &lt;&gt; #{excludePk}</if>
   </update>
 
+  <update id="markDeletedSubtree">
+    UPDATE task SET deleted_at = now(), updated_at = now()
+     WHERE plan_id = #{planId}
+       AND deleted_at IS NULL
+       AND (wbs_code = #{prefix} OR wbs_code LIKE #{prefix} || '.%')
+  </update>
+
   <update id="markSummary">
     UPDATE task SET is_summary = #{summary}, updated_at = now() WHERE id = #{id}
   </update>

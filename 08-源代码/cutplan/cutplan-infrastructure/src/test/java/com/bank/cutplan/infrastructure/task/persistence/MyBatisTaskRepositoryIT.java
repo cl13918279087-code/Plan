@@ -327,5 +327,37 @@ class MyBatisTaskRepositoryIT {
 
             assertThat(repo.findByPlan(planId)).hasSize(1201);
         }
+
+        @Test
+        void 软删子树只命中自身与真子孙() {
+            Long rootPk = repo.save(newTask("1", null, "1", 1));
+            repo.save(newTask("2", rootPk, "1.1", 1));
+            repo.save(newTask("3", rootPk, "1.2", 2));
+            // 关键边界：1.2 与 1.20 不是同一棵子树
+            repo.save(newTask("4", null, "1.20", 3));
+            repo.save(newTask("5", null, "2", 4));
+            session.commit();
+
+            int affected = repo.markDeletedSubtree(planId, "1.2");
+            session.commit();
+
+            assertThat(affected).isEqualTo(1);
+            assertThat(repo.findByPlan(planId)).extracting(t -> t.wbsCode().value())
+                .containsExactlyInAnyOrder("1", "1.1", "1.20", "2");
+        }
+
+        @Test
+        void 整棵树软删后列表为空() {
+            Long rootPk = repo.save(newTask("1", null, "1", 1));
+            repo.save(newTask("2", rootPk, "1.1", 1));
+            session.commit();
+
+            assertThat(repo.markDeletedSubtree(planId, "1")).isEqualTo(2);
+            session.commit();
+
+            assertThat(repo.findByPlan(planId)).isEmpty();
+            // findById 只认未删行：软删后对业务不可见，但物理行仍在（审计要靠它）
+            assertThat(repo.findById(rootPk)).isEmpty();
+        }
     }
 }

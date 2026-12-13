@@ -1,0 +1,83 @@
+package com.bank.cutplan.infrastructure.task.persistence;
+
+import com.bank.cutplan.task.domain.repository.TaskIdSequenceRepository;
+import com.bank.cutplan.task.domain.repository.TaskIdVoidRepository;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+
+/**
+ * 编号序列与作废表的映射。
+ *
+ * <p>{@code nextval} 不能写在注解里用 {@code SELECT}：PostgreSQL 的序列不是事务资源，
+ * 取号即使事务回滚也不回退（这正是我们要的：宁可跳号，不可重号）。
+ */
+@Mapper
+public interface TaskIdMapper {
+
+    @Select("SELECT nextval('task_id_seq_global')")
+    long nextValue();
+
+    @Select("SELECT last_value FROM task_id_seq_global")
+    long currentValue();
+
+    /** 仅测试用：把序列推到指定值，便于构造边界场景。 */
+    @Select("SELECT setval('task_id_seq_global', #{value}, true)")
+    long resetTo(@Param("value") long value);
+
+    @Select("SELECT count(1) FROM task_id_void WHERE scope_key = #{scopeKey} AND task_id = #{taskId}")
+    int countVoid(@Param("scopeKey") String scopeKey, @Param("taskId") String taskId);
+
+    @Insert("INSERT INTO task_id_void (scope_key, task_id, reason, operator_id)"
+        + " VALUES (#{scopeKey}, #{taskId}, #{reason}, #{operatorId})"
+        + " ON CONFLICT (scope_key, task_id) DO NOTHING")
+    int insertVoid(@Param("scopeKey") String scopeKey, @Param("taskId") String taskId,
+                   @Param("reason") String reason, @Param("operatorId") Long operatorId);
+
+    /** 序列端口实现。 */
+    final class SequenceRepo implements TaskIdSequenceRepository {
+        private final TaskIdMapper mapper;
+
+        public SequenceRepo(TaskIdMapper mapper) {
+            this.mapper = mapper;
+        }
+
+        @Override
+        public long nextValue() {
+            return mapper.nextValue();
+        }
+
+        @Override
+        public long currentValue() {
+            return mapper.currentValue();
+        }
+
+        @Override
+        public void resetTo(long value) {
+            mapper.resetTo(value);
+        }
+    }
+
+    /** 作废表端口实现。 */
+    final class VoidRepo implements TaskIdVoidRepository {
+        /** 一期编号全局唯一，不按计划重置（DD-1）。 */
+        private static final String SCOPE = "GLOBAL";
+
+        private final TaskIdMapper mapper;
+
+        public VoidRepo(TaskIdMapper mapper) {
+            this.mapper = mapper;
+        }
+
+        @Override
+        public boolean exists(String taskId) {
+            return mapper.countVoid(SCOPE, taskId) > 0;
+        }
+
+        @Override
+        public void insert(String taskId, Long planId, Long operatorId, String reason) {
+            mapper.insertVoid(SCOPE, taskId, reason == null ? "MANUAL_SKIP" : reason, operatorId);
+        }
+    }
+}

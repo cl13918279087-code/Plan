@@ -44,6 +44,18 @@ public interface TaskRepository {
     /** 同步汇总标记。 */
     void markSummary(Long taskPk, boolean summary);
 
+    /**
+     * 软删整棵子树（含自身）。一条 SQL 完成。
+     *
+     * <p>为什么不做 N 次 {@code save}：1000 节点的子树就是 1000 次往返 + 1000 次乐观锁校验，
+     * 而删除是单方面的意图，不与其他人的修改协商——它是「整棵树一起消失」，中途失败没有意义。
+     *
+     * @param wbsPrefix 自身 {@code WbsCode.value()}（不带结尾点）；内部按 {@code 值} 或 {@code 值.} 前缀匹配，
+     *                  不会误伤 {@code 1.2} vs {@code 1.20}
+     * @return 实际删除的行数
+     */
+    int markDeletedSubtree(Long planId, String wbsPrefix);
+
     /** 同级子任务数量（校验目标位置合法用）。 */
     int countChildren(Long planId, Long parentId);
 

@@ -1,0 +1,263 @@
+package com.bank.cutplan.application.task;
+
+import com.bank.cutplan.plan.domain.Plan;
+import com.bank.cutplan.plan.domain.repository.PlanRepository;
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.task.domain.model.ChangeCause;
+import com.bank.cutplan.task.domain.model.ConstraintType;
+import com.bank.cutplan.task.domain.model.Duration;
+import com.bank.cutplan.task.domain.model.DurationUnit;
+import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.TaskId;
+import com.bank.cutplan.task.domain.model.TimeRange;
+import com.bank.cutplan.task.domain.model.WbsCode;
+import com.bank.cutplan.task.domain.repository.TaskRepository;
+import com.bank.cutplan.task.domain.service.TaskIdGenerator;
+import com.bank.cutplan.task.domain.service.WbsOrchestrator;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Objects;
+import java.util.Set;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 任务结构命令服务（T-S1-09：A-02 新建 / A-03 更新 / A-04 删除）。
+ *
+ * <p>应用层的职责只有三件事：<b>定顺序</b>、<b>管事务</b>、<b>编排</b>。
+ * 校验顺序不可调换（先廉价后昂贵，见详细设计 §7.3）：
+ * 计划可编辑 → 父任务存在且同计划 → 层级深度 → 工期合法 → 取号 → 落库 → 重排父层。
+ *
+ * <p>为什么"取号"排在最后：取号是一次不可回退的 DB 序列调用，
+ * 一旦取到号就必然产生空洞。前面任何一步校验失败都应在取号之前拦下。
+ */
+public class TaskCommandService {
+
+    private final TaskRepository taskRepo;
+    private final PlanRepository planRepo;
+    private final TaskIdGenerator idGenerator;
+    private final WbsOrchestrator orchestrator;
+
+    public TaskCommandService(TaskRepository taskRepo, PlanRepository planRepo,
+                              TaskIdGenerator idGenerator, WbsOrchestrator orchestrator) {
+        this.taskRepo = Objects.requireNonNull(taskRepo, "taskRepo");
+        this.planRepo = Objects.requireNonNull(planRepo, "planRepo");
+        this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
+        this.orchestrator = Objects.requireNonNull(orchestrator, "orchestrator");
+    }
+
+    /**
+     * 新建任务。
+     *
+     * @return 新任务的身份信息（A-02 响应体）
+     */
+    @Transactional
+    public TaskCreated create(CreateTaskCommand cmd, Long operatorId) {
+        Objects.requireNonNull(cmd, "cmd");
+        Plan plan = loadEditablePlan(cmd.planId());
+
+        Task parent = resolveParent(plan, cmd.parentPk());
+
+        int sortNo = taskRepo.countChildren(plan.id(), cmd.parentPk()) + 1;
+        WbsCode wbs = parent == null
+            ? WbsCode.root(sortNo)
+            : parent.wbsCode().child(sortNo);
+
+        // 取号是一次不可回退的序列调用，取到号即产生空洞；
+        // 所以工期/时间/约束的合法性必须在取号之前校验完（设计 §7.3 的校验顺序）
+        preValidateAttributes(cmd);
+
+        TaskId taskId = isBlank(cmd.manualTaskId())
+            ? idGenerator.next(plan.id(), operatorId)
+            : idGenerator.assignManual(plan.id(), operatorId, cmd.manualTaskId());
+
+        Task task = Task.create(plan.id(), taskId, cmd.name(), cmd.parentPk(), wbs, sortNo);
+        applyNewAttributes(task, cmd);
+        taskRepo.save(task);
+
+        // 重排父层：新任务追加在末尾，但同层原有节点可能因历史空洞需要紧凑化
+        taskRepo.markSummary(cmd.parentPk(), true);
+        reindex(plan.id(), cmd.parentPk());
+        return new TaskCreated(task.id(), task.taskId().value(), task.wbsCode().value(),
+            task.version());
+    }
+
+    /**
+     * 部分更新。所有字段为 null 表示不改。
+     *
+     * <p>时间与工期都在同一命令里时，**先应用时间再应用工期**：
+     * {@code changeTime} 会按区间重算工期，顺序反过来会被区间值覆盖掉。
+     */
+    @Transactional
+    public TaskUpdated update(Long taskPk, UpdateTaskCommand cmd) {
+        Objects.requireNonNull(cmd, "cmd");
+        Task task = loadTask(taskPk);
+        loadEditablePlan(task.planId());
+        if (task.version() != cmd.version()) {
+            throw new BusinessException(ErrorCode.E30220);
+        }
+
+        if (cmd.name() != null) {
+            task.rename(cmd.name());
+        }
+        if (cmd.planStart() != null && cmd.planFinish() != null) {
+            task.changeTime(TimeRange.of(cmd.planStart(), cmd.planFinish()),
+                ChangeCause.MANUAL, cmd.confirmFinished());
+        } else if (cmd.planStart() != null || cmd.planFinish() != null) {
+            // 只给一端不是"部分更新"，而是漏传，必须拒绝而不是猜
+            throw new BusinessException(ErrorCode.E30225);
+        }
+        if (cmd.durationValue() != null) {
+            DurationUnit unit = cmd.durationUnit() == null ? DurationUnit.MINUTE : cmd.durationUnit();
+            task.changeDuration(Duration.of(cmd.durationValue(), unit), unit);
+        }
+        if (cmd.ownerId() != null) {
+            task.assignOwner(cmd.ownerId());
+        }
+        if (cmd.stageId() != null) {
+            task.changeStage(cmd.stageId());
+        }
+        if (cmd.systemId() != null) {
+            task.changeSystem(cmd.systemId());
+        }
+        if (cmd.timeLocked() != null) {
+            task.lockTime(cmd.timeLocked());
+        }
+
+        taskRepo.save(task);
+        return new TaskUpdated(task.id(), task.wbsCode().value(), task.version());
+    }
+
+    /**
+     * 删除任务及其整棵子树（软删）。
+     *
+     * @return 受影响（被软删）的任务数
+     */
+    @Transactional
+    public int delete(Long taskPk) {
+        Task task = loadTask(taskPk);
+        Plan plan = loadEditablePlan(task.planId());
+        if (task.wbsCode() == null) {
+            throw new BusinessException(ErrorCode.E30207, "wbs_code 为空");
+        }
+        int affected = taskRepo.markDeletedSubtree(plan.id(), task.wbsCode().value());
+        reindex(plan.id(), task.parentId());
+        return affected;
+    }
+
+    // ------------------------------------------------------------------
+
+    private Plan loadEditablePlan(Long planId) {
+        Plan plan = planRepo.findById(planId)
+            .orElseThrow(() -> new BusinessException(ErrorCode.E20002));
+        plan.ensureStructuralChangeAllowed();
+        return plan;
+    }
+
+    private Task loadTask(Long taskPk) {
+        if (taskPk == null) {
+            throw new BusinessException(ErrorCode.E30222);
+        }
+        return taskRepo.findById(taskPk)
+            .orElseThrow(() -> new BusinessException(ErrorCode.E30222));
+    }
+
+    /** 父任务必须存在、同计划、非里程碑，且挂上去不超过 8 层。 */
+    private Task resolveParent(Plan plan, Long parentPk) {
+        if (parentPk == null) {
+            return null;
+        }
+        Task parent = loadTask(parentPk);
+        if (!Objects.equals(parent.planId(), plan.id())) {
+            throw new BusinessException(ErrorCode.E30201);
+        }
+        if (parent.isMilestone()) {
+            throw new BusinessException(ErrorCode.E30209);
+        }
+        int newLevel = parent.wbsCode().level() + 1;
+        if (newLevel > WbsCode.MAX_DEPTH) {
+            throw new BusinessException(ErrorCode.E30202, String.valueOf(WbsCode.MAX_DEPTH));
+        }
+        return parent;
+    }
+
+    /** 取号前的廉价校验：只做纯计算，不碰仓储。 */
+    private void preValidateAttributes(CreateTaskCommand cmd) {
+        if (cmd.name() == null || cmd.name().isBlank()) {
+            throw new BusinessException(ErrorCode.E10001, "任务名称不能为空");
+        }
+        if (cmd.name().length() > Task.NAME_MAX_LEN) {
+            throw new BusinessException(ErrorCode.E10001,
+                "任务名称不能超过 " + Task.NAME_MAX_LEN + " 字");
+        }
+        boolean hasStart = cmd.planStart() != null;
+        boolean hasFinish = cmd.planFinish() != null;
+        if (hasStart != hasFinish) {
+            throw new BusinessException(ErrorCode.E30225);
+        }
+        if (hasStart) {
+            TimeRange.of(cmd.planStart(), cmd.planFinish());
+        }
+        if (cmd.durationValue() != null) {
+            DurationUnit unit = cmd.durationUnit() == null ? DurationUnit.MINUTE : cmd.durationUnit();
+            Duration duration = Duration.of(cmd.durationValue(), unit);
+            if (cmd.milestone() && !duration.isZero()) {
+                throw new BusinessException(ErrorCode.E30205);
+            }
+        }
+        ConstraintType type = cmd.constraintType() == null ? ConstraintType.ASAP : cmd.constraintType();
+        if (type.requiresDate() && cmd.constraintDate() == null) {
+            throw new BusinessException(ErrorCode.E10001,
+                "约束类型 " + type + " 必须指定约束时间");
+        }
+        if (!type.requiresDate() && cmd.constraintDate() != null) {
+            throw new BusinessException(ErrorCode.E10001, "ASAP 约束不应指定约束时间");
+        }
+    }
+
+    private void applyNewAttributes(Task task, CreateTaskCommand cmd) {
+        if (cmd.milestone()) {
+            task.markMilestone(true);
+        }
+        if (cmd.durationValue() != null) {
+            DurationUnit unit = cmd.durationUnit() == null ? DurationUnit.MINUTE : cmd.durationUnit();
+            task.changeDuration(Duration.of(cmd.durationValue(), unit), unit);
+        }
+        if (cmd.planStart() != null && cmd.planFinish() != null) {
+            task.changeTime(TimeRange.of(cmd.planStart(), cmd.planFinish()),
+                ChangeCause.MANUAL, false);
+        } else if (cmd.planStart() != null || cmd.planFinish() != null) {
+            throw new BusinessException(ErrorCode.E30225);
+        }
+        if (cmd.stageId() != null) {
+            task.changeStage(cmd.stageId());
+        }
+        if (cmd.systemId() != null) {
+            task.changeSystem(cmd.systemId());
+        }
+        if (cmd.ownerId() != null) {
+            task.assignOwner(cmd.ownerId());
+        }
+        task.setExecutors(cmd.executorIds());
+        task.changeConstraint(cmd.constraintType() == null ? ConstraintType.ASAP
+            : cmd.constraintType(), cmd.constraintDate());
+    }
+
+    /** 重排指定父节点下的位置；null 父表示顶级，用允许 null 的集合承载。 */
+    private void reindex(Long planId, Long parentPk) {
+        Set<Long> parents = new HashSet<>(Collections.singletonList(parentPk));
+        orchestrator.reindex(planId, parents);
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    /** A-02 响应载体。 */
+    public record TaskCreated(Long taskPk, String taskId, String wbsCode, int version) {
+    }
+
+    /** A-03 响应载体。 */
+    public record TaskUpdated(Long taskPk, String wbsCode, int version) {
+    }
+}

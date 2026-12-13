@@ -47,7 +47,10 @@ class ArchitectureTest {
             .layer("Infrastructure").definedBy("..infrastructure..")
             .whereLayer("Adapter").mayNotBeAccessedByAnyLayer()
             .whereLayer("Application").mayOnlyBeAccessedByLayers("Adapter", "Bootstrap")
-            .whereLayer("Infrastructure").mayNotBeAccessedByAnyLayer()
+            // 组合根（Bootstrap）必须能 new 出 infrastructure 的实现来装配端口，
+            // 这不是"越过边界"，而是"在最外层把端口接上实现"。
+            // 其余各层（含 Bootstrap 自身以外的所有层）依旧不得访问 infrastructure。
+            .whereLayer("Infrastructure").mayOnlyBeAccessedByLayers("Bootstrap")
             .whereLayer("Domain").mayOnlyBeAccessedByLayers(
                 "Application", "Infrastructure", "Adapter", "Bootstrap")
             .because("L2/L3/L4：依赖只能指向内层，adapter 不得越过 application 直接调仓储");

@@ -136,6 +136,22 @@ public class InMemoryTaskRepository implements TaskRepository {
     }
 
     @Override
+    public int markDeletedSubtree(Long planId, String wbsPrefix) {
+        int affected = 0;
+        for (Task t : store.values()) {
+            if (!t.planId().equals(planId) || t.isDeleted() || t.wbsCode() == null) {
+                continue;
+            }
+            String code = t.wbsCode().value();
+            if (code.equals(wbsPrefix) || code.startsWith(wbsPrefix + ".")) {
+                t.markDeleted();
+                affected++;
+            }
+        }
+        return affected;
+    }
+
+    @Override
     public int countChildren(Long planId, Long parentId) {
         return findByParent(planId, parentId).size();
     }

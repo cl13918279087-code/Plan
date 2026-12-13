@@ -61,6 +61,9 @@ public interface TaskMapper {
 
     int markSummary(@Param("id") Long id, @Param("summary") boolean summary);
 
+    /** 软删子树。已删的不重复计时，返回受影响行数。 */
+    int markDeletedSubtree(@Param("planId") Long planId, @Param("prefix") String prefix);
+
     /** 一行 task 的扁平载体。字段用可空包装类型，便于识别库里缺值。 */
     class TaskRow {
         public Long id;

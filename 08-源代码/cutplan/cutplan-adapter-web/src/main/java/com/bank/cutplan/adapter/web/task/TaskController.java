@@ -1,0 +1,142 @@
+package com.bank.cutplan.adapter.web.task;
+
+import com.bank.cutplan.adapter.web.common.ApiResponse;
+import com.bank.cutplan.adapter.web.common.TraceIdFilter;
+import com.bank.cutplan.application.task.CreateTaskCommand;
+import com.bank.cutplan.application.task.TaskCommandService;
+import com.bank.cutplan.application.task.TaskQueryService;
+import com.bank.cutplan.application.task.UpdateTaskCommand;
+import com.bank.cutplan.task.domain.model.ConstraintType;
+import com.bank.cutplan.task.domain.model.DurationUnit;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.time.Instant;
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 任务结构接口（T-S1-09：A-01 树查询 / A-02 新建 / A-03 更新 / A-04 删除）。
+ *
+ * <p>控制器只做三件事：接参数、转命令、包响应。任何业务判断都不写在这里——
+ * 一旦控制器里出现 if，同一规则就会在别的入口再写一遍，然后两边慢慢不一致。
+ */
+@RestController
+@RequestMapping("/api/v1")
+public class TaskController {
+
+    private final TaskCommandService commandService;
+    private final TaskQueryService queryService;
+
+    public TaskController(TaskCommandService commandService, TaskQueryService queryService) {
+        this.commandService = commandService;
+        this.queryService = queryService;
+    }
+
+    /** A-01：取某父节点下的一层子任务；不传 parentPk 取顶级。 */
+    @GetMapping("/plans/{planId}/tasks/tree")
+    public ApiResponse<List<TaskQueryService.TaskNode>> tree(
+        @PathVariable Long planId,
+        @RequestParam(required = false) Long parentPk) {
+        return ApiResponse.ok(queryService.children(planId, parentPk), TraceIdFilter.current());
+    }
+
+    /** A-02：新建任务。 */
+    @PostMapping("/plans/{planId}/tasks")
+    public ResponseEntity<ApiResponse<Object>> create(
+        @PathVariable Long planId,
+        @RequestHeader(value = "X-User-Id", required = false) String userId,
+        @Valid @RequestBody CreateTaskRequest req) {
+        CreateTaskCommand cmd = req.toCommand(planId);
+        TaskCommandService.TaskCreated created = commandService.create(cmd, parseUser(userId));
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.ok(created, TraceIdFilter.current()));
+    }
+
+    /** A-03：部分更新任务字段。 */
+    @PatchMapping("/tasks/{taskPk}")
+    public ApiResponse<Object> update(@PathVariable Long taskPk,
+                                      @Valid @RequestBody UpdateTaskRequest req) {
+        return ApiResponse.ok(commandService.update(taskPk, req.toCommand()),
+            TraceIdFilter.current());
+    }
+
+    /** A-04：删除任务及其子树。 */
+    @DeleteMapping("/tasks/{taskPk}")
+    public ApiResponse<Object> delete(@PathVariable Long taskPk) {
+        int affected = commandService.delete(taskPk);
+        return ApiResponse.ok(java.util.Map.of("affectedTaskCount", affected),
+            TraceIdFilter.current());
+    }
+
+    private static Long parseUser(String userId) {
+        if (userId == null || userId.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(userId.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** A-02 请求体（DTO 注解只做"形状"校验，业务校验在领域层）。 */
+    public record CreateTaskRequest(
+        Long parentPk,
+        @NotBlank(message = "任务名称不能为空")
+        @Size(max = 200, message = "任务名称不能超过 200 字") String name,
+        Long stageId,
+        Long systemId,
+        @Min(value = 0, message = "工期不能为负数") @Max(value = 5_256_000, message = "工期超出上限")
+        Integer durationValue,
+        DurationUnit durationUnit,
+        Long ownerId,
+        List<Long> executorIds,
+        boolean milestone,
+        String manualTaskId,
+        Instant planStart,
+        Instant planFinish,
+        ConstraintType constraintType,
+        Instant constraintDate
+    ) {
+        CreateTaskCommand toCommand(Long planId) {
+            return new CreateTaskCommand(planId, parentPk, name, stageId, systemId,
+                durationValue, durationUnit, ownerId, executorIds, milestone, manualTaskId,
+                planStart, planFinish, constraintType, constraintDate);
+        }
+    }
+
+    /** A-03 请求体。 */
+    public record UpdateTaskRequest(
+        @NotNull(message = "缺少 version，无法做并发校验") Integer version,
+        @Size(max = 200, message = "任务名称不能超过 200 字") String name,
+        @Min(value = 0, message = "工期不能为负数") Integer durationValue,
+        DurationUnit durationUnit,
+        Long ownerId,
+        Long stageId,
+        Long systemId,
+        Instant planStart,
+        Instant planFinish,
+        boolean confirmFinished,
+        Boolean timeLocked
+    ) {
+        UpdateTaskCommand toCommand() {
+            return new UpdateTaskCommand(version, name, durationValue, durationUnit,
+                ownerId, stageId, systemId, planStart, planFinish, confirmFinished, timeLocked);
+        }
+    }
+}

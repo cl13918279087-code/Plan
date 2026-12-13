@@ -131,6 +131,11 @@ public class MyBatisTaskRepository implements TaskRepository {
     }
 
     @Override
+    public int markDeletedSubtree(Long planId, String wbsPrefix) {
+        return mapper.markDeletedSubtree(planId, wbsPrefix);
+    }
+
+    @Override
     public int countChildren(Long planId, Long parentId) {
         return mapper.countChildren(planId, parentId);
     }

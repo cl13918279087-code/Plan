@@ -12,4 +12,22 @@
   <name>cutplan-domain</name>
   <dependencies>
   </dependencies>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <executions>
+          <!-- 发布 test-jar：InMemoryTaskRepository 是测试替身，应用层单测要用它，
+               否则每个模块都得抄一份假的仓储实现 -->
+          <execution>
+            <id>test-jar</id>
+            <goals>
+              <goal>test-jar</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
 </project>
