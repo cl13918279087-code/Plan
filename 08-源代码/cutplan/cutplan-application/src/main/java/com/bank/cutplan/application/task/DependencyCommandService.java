@@ -1,0 +1,151 @@
+package com.bank.cutplan.application.task;
+
+import com.bank.cutplan.plan.domain.Plan;
+import com.bank.cutplan.plan.domain.repository.PlanRepository;
+import com.bank.cutplan.schedule.domain.service.CycleDetector;
+import com.bank.cutplan.schedule.domain.service.DependencyGraph;
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.shared.audit.AuditAction;
+import com.bank.cutplan.shared.audit.AuditEntry;
+import com.bank.cutplan.shared.audit.AuditLogRepository;
+import com.bank.cutplan.task.domain.model.Dependency;
+import com.bank.cutplan.task.domain.model.DepType;
+import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.repository.DependencyRepository;
+import com.bank.cutplan.task.domain.repository.TaskRepository;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 依赖命令服务（T-S3-07 配套：建依赖）。
+ *
+ * <p>为什么成环检测放在应用层而不是 {@code Dependency.create}：
+ * 判环需要全图，聚合根只有自己一条边。把全图塞进构造函数等于让每个依赖都拖着整张图，
+ * 所以环检测由 {@link CycleDetector} 承担，这里负责「取图 → 判环 → 落库」的顺序。
+ *
+ * <p>校验顺序不可调换（先廉价后昂贵，设计 §7.3）：
+ * 计划可编辑 → 两端任务存在且同计划 → 自环 → 重复 → 成环 → 落库。
+ * 「重复」排在「成环」之前：重复是用户最容易犯的错（拖两次），
+ * 先报「已经有了」比先算一遍全图更直接。
+ */
+public class DependencyCommandService {
+
+    /** lag 的合理边界：±365 天。超出就是明显的手滑或少写了单位。 */
+    static final int MAX_LAG_MINUTES = 365 * 24 * 60;
+
+    /** 审计目标类型。 */
+    private static final String TARGET_DEPENDENCY = "DEPENDENCY";
+
+    private final TaskRepository taskRepo;
+    private final DependencyRepository depRepo;
+    private final PlanRepository planRepo;
+    private final AuditLogRepository auditLog;
+
+    public DependencyCommandService(TaskRepository taskRepo, DependencyRepository depRepo,
+                                    PlanRepository planRepo, AuditLogRepository auditLog) {
+        this.taskRepo = Objects.requireNonNull(taskRepo, "taskRepo");
+        this.depRepo = Objects.requireNonNull(depRepo, "depRepo");
+        this.planRepo = Objects.requireNonNull(planRepo, "planRepo");
+        this.auditLog = Objects.requireNonNull(auditLog, "auditLog");
+    }
+
+    /**
+     * 新增一条 FS 依赖：{@code predecessorPk} 完成后 {@code successorPk} 才能开始。
+     *
+     * @param successorPk 后继任务主键（来自路径）
+     * @param cmd         前置任务与 lag
+     * @param operatorId  操作人
+     * @return 落库后的依赖标识
+     */
+    @Transactional
+    public DependencyAdded add(Long successorPk, AddDependencyCommand cmd, long operatorId) {
+        Objects.requireNonNull(cmd, "cmd");
+        Long predecessorPk = cmd.predecessorPk();
+        if (successorPk == null || predecessorPk == null) {
+            throw new BusinessException(ErrorCode.E10001, "依赖两端任务主键不能为空");
+        }
+        if (cmd.lagMinutes() < -MAX_LAG_MINUTES || cmd.lagMinutes() > MAX_LAG_MINUTES) {
+            throw new BusinessException(ErrorCode.E10001,
+                "滞后时间超出范围（±" + MAX_LAG_MINUTES + " 分钟）");
+        }
+
+        // 1) 两端必须存在且同计划：跨计划建依赖会让两张图的闭包互相污染
+        Task successor = loadTask(successorPk);
+        Task predecessor = loadTask(predecessorPk);
+        if (!Objects.equals(successor.planId(), predecessor.planId())) {
+            throw new BusinessException(ErrorCode.E30201);
+        }
+        Long planId = successor.planId();
+        Plan plan = planRepo.findById(planId)
+            .orElseThrow(() -> new BusinessException(ErrorCode.E20002));
+        plan.ensureStructuralChangeAllowed();
+
+        // 2) 自环：Dependency.create 内也会拦，这里先拦一次是为了不白构造对象
+        if (Objects.equals(predecessorPk, successorPk)) {
+            throw new BusinessException(ErrorCode.E30301);
+        }
+
+        // 3) 重复：先给友好提示；最终裁判仍是唯一约束（并发下先查后插必然漏）
+        if (depRepo.exists(planId, predecessorPk, successorPk)) {
+            throw new BusinessException(ErrorCode.E30303);
+        }
+
+        // 4) 成环：只有在现有图上判过才敢插
+        Dependency dep = Dependency.create(planId, predecessorPk, successorPk,
+            DepType.FS, cmd.lagMinutes());
+        assertAcyclic(planId, predecessorPk, successorPk);
+
+        depRepo.save(dep);
+        writeAudit(planId, predecessorPk, successorPk, cmd.lagMinutes(), operatorId);
+
+        return new DependencyAdded(planId, predecessorPk, successorPk, cmd.lagMinutes());
+    }
+
+    // ------------------------------------------------------------------
+
+    /** 取全图 + 环检测；成环时把路径拼进 E30302 的提示。 */
+    private void assertAcyclic(Long planId, Long predecessorPk, Long successorPk) {
+        List<Task> tasks = taskRepo.findByPlan(planId);
+        List<Long> pks = new ArrayList<>(tasks.size());
+        Map<Long, String> labels = new LinkedHashMap<>();
+        for (Task task : tasks) {
+            pks.add(task.id());
+            labels.put(task.id(), task.taskId() == null ? String.valueOf(task.id())
+                : task.taskId().value());
+        }
+        DependencyGraph graph = DependencyGraph.build(pks, depRepo.findByPlan(planId));
+        new CycleDetector(graph, pk -> labels.getOrDefault(pk, String.valueOf(pk)))
+            .ensureAcyclic(predecessorPk, successorPk);
+    }
+
+    private Task loadTask(Long taskPk) {
+        if (taskPk == null) {
+            throw new BusinessException(ErrorCode.E30222);
+        }
+        return taskRepo.findById(taskPk)
+            .orElseThrow(() -> new BusinessException(ErrorCode.E30222));
+    }
+
+    /** 审计与业务同事务：业务回滚了审计也该回滚，否则日志里留下一次没发生的操作。 */
+    private void writeAudit(Long planId, Long predecessorPk, Long successorPk,
+                            int lagMinutes, long operatorId) {
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("predecessorPk", predecessorPk);
+        after.put("successorPk", successorPk);
+        after.put("depType", DepType.FS);
+        after.put("lagMinutes", lagMinutes);
+        auditLog.write(new AuditEntry(planId, AuditAction.TASK_CHANGE, TARGET_DEPENDENCY,
+            predecessorPk + "->" + successorPk, Map.of(), after, operatorId,
+            AuditEntry.RESULT_SUCCESS));
+    }
+
+    /** 建依赖的结果。 */
+    public record DependencyAdded(Long planId, Long predecessorPk, Long successorPk,
+                                  int lagMinutes) {
+    }
+}

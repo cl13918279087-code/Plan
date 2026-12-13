@@ -5,9 +5,11 @@ import { useTaskStore } from '@/stores/taskStore'
 import { computeLayout, hitTest, type LayoutResult, type LayoutTask } from '@/utils/layout'
 import { parseTime } from '@/utils/time'
 import TimeAxis from './TimeAxis.vue'
-import { drawBackground, drawInteraction } from './draw'
+import { drawBackground, drawInteraction, type DragPreviewShape } from './draw'
 import { drawBars } from './BarRenderer'
 import { buildDependencyPath, drawDependencies, type DependencyPath } from './DependencyLayer'
+import { linkDotPosition } from './HitTester'
+import { useDrag, type DragCommand, type DragPreview, type DragTaskInfo } from './useDrag'
 
 /**
  * 甘特画布（T-S3-03，设计 §9.3）。
@@ -40,6 +42,8 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   (e: 'scroll-sync', offset: number): void
   (e: 'hit', result: ReturnType<typeof hitTest>): void
+  /** 拖拽松手后发出的命令（T-S3-07）。改时间/结构/依赖三类由父级分派。 */
+  (e: 'drag-command', command: DragCommand): void
 }>()
 
 /** 时间轴高度（两档刻度各 18px）。画布区要从它下面开始。 */
@@ -78,6 +82,135 @@ const offsetX = computed(() => {
 
 /** 当前可见区的行主键（命中测试用）。 */
 const visiblePks = computed(() => taskStore.flatRows.slice(startRow.value, endRow.value + 1))
+
+// ------------------------------------------------------------------
+// 拖拽状态机（T-S3-07，设计 §9.4）
+// ------------------------------------------------------------------
+
+/** 把 TaskVO 转成状态机要的最小信息。 */
+function dragTaskInfo(pk: number): DragTaskInfo | undefined {
+  const task = taskStore.get(pk)
+  if (!task) {
+    return undefined
+  }
+  return {
+    pk,
+    start: parseTime(task.planStart ?? null),
+    finish: parseTime(task.planFinish ?? null),
+    isSummary: task.isSummary,
+    isMilestone: task.isMilestone,
+    timeLocked: task.timeLocked,
+    version: task.version,
+  }
+}
+
+/** 取后代主键（结构拖拽防环用）。 */
+function descendantsOf(pk: number): Set<number> {
+  const result = new Set<number>()
+  const stack = [...(taskStore.childrenIndex.get(pk) ?? [])]
+  while (stack.length > 0) {
+    const next = stack.pop() as number
+    if (result.has(next)) {
+      continue
+    }
+    result.add(next)
+    stack.push(...(taskStore.childrenIndex.get(next) ?? []))
+  }
+  return result
+}
+
+/**
+ * 预估受影响条数（下游节点数 × 1）。
+ *
+ * <p>前端只是给个量级，真实条数以服务端预览为准：前端算的那一份
+ * 一旦与服务端不一致，用户看到的就是「说 3 条却变 5 条」。
+ */
+function estimateAffected(pk: number): number {
+  const successors: number[] = []
+  const seen = new Set<number>()
+  const stack = [...(taskStore.dependencies.get(pk) ?? [])]
+  while (stack.length > 0) {
+    const next = stack.pop() as number
+    if (seen.has(next)) {
+      continue
+    }
+    seen.add(next)
+    successors.push(next)
+    stack.push(...(taskStore.dependencies.get(next) ?? []))
+  }
+  return successors.length
+}
+
+const drag = useDrag({
+  getLayout: () => layout.value,
+  getVisiblePks: () => visiblePks.value,
+  getTask: dragTaskInfo,
+  getDescendants: descendantsOf,
+  rowHeight: props.rowHeight,
+  pixelsPerHour: () => ganttStore.scaleSpec.pixelsPerHour,
+  // 吸附是 T-S3-08 的事；这里先恒等，留好注入点
+  snapTime: time => time,
+  onPreview: () => drawInteractionLayer(),
+  onCommit: (command) => {
+    drawInteractionLayer()
+    emit('drag-command', command)
+  },
+  estimateAffected,
+})
+
+/** 最近一次鼠标位置（LINKING 画橡皮筋线用）。 */
+let lastPointer: { x: number; y: number } | null = null
+
+/** 拖拽预览 → 交互层的绘制形状。 */
+function dragPreviewShape(): DragPreviewShape | null {
+  const preview: DragPreview | null = drag.preview.value
+  if (!preview) {
+    return null
+  }
+  const bar = layout.value.byPk.get(preview.pk)
+  const rowIndex = bar?.rowIndex ?? 0
+  if (preview.mode === 'LINKING') {
+    if (!bar || !lastPointer) {
+      return null
+    }
+    const dot = linkDotPosition(bar, props.rowHeight)
+    return {
+      kind: 'LINK',
+      x: 0,
+      width: 0,
+      rowIndex,
+      blocked: preview.blocked !== null,
+      from: { x: dot.x, y: dot.y },
+      to: { x: lastPointer.x - offsetX.value, y: lastPointer.y - scrollTop.value },
+    }
+  }
+  if (preview.mode === 'STRUCTURE_DRAG') {
+    const targetPk = preview.parentPk
+    const targetBar = targetPk === null ? undefined : layout.value.byPk.get(targetPk)
+    return {
+      kind: 'STRUCTURE',
+      x: 0,
+      width: 0,
+      rowIndex,
+      blocked: preview.blocked !== null,
+      dropRowIndex: targetBar ? targetBar.rowIndex : null,
+    }
+  }
+  if (preview.start === null || preview.finish === null) {
+    return null
+  }
+  const origin = layout.value.originTime
+  const pph = ganttStore.scaleSpec.pixelsPerHour
+  const x = ((preview.start - origin) / 3_600_000) * pph
+  const width = Math.max(2, ((preview.finish - preview.start) / 3_600_000) * pph)
+  return {
+    kind: 'TIME',
+    x,
+    width,
+    rowIndex,
+    blocked: preview.blocked !== null,
+  }
+}
 
 // ------------------------------------------------------------------
 // 布局
@@ -216,7 +349,7 @@ function drawInteractionLayer(): void {
     height: height.value,
     selectedPk: ganttStore.selectedPk,
     hoverPk: hoverPk.value,
-    dragPreview: null,
+    dragPreview: dragPreviewShape(),
     scrollTop: scrollTop.value,
     rowHeight: props.rowHeight,
     offsetX: offsetX.value,
@@ -275,12 +408,96 @@ function onMouseMove(event: MouseEvent): void {
   const x = event.clientX - rect.left - props.rowHeaderWidth
   const y = event.clientY - rect.top + scrollTop.value
   const hit = hitTest(x, y, props.rowHeight, visiblePks.value, layout.value.byPk)
+  if (drag.active.value) {
+    // 拖拽中：光标与 hover 交给状态机，并且不要让浏览器顺手做文本选择
+    lastPointer = { x, y }
+    drag.move({ x, y })
+    event.preventDefault()
+    return
+  }
   const nextHover = hit.type === 'bar' ? hit.pk : null
   if (nextHover !== hoverPk.value) {
     hoverPk.value = nextHover
     drawInteractionLayer()
   }
   emit('hit', hit)
+}
+
+// ------------------------------------------------------------------
+// 拖动手势（T-S3-07）
+// ------------------------------------------------------------------
+
+/**
+ * 按下：先交给状态机判定意图，拖不起来就什么都别干。
+ *
+ * <p>按键监听挂在 window 上而不是画布上：鼠标拖出画布再松手（很常见），
+ * 如果只监听画布，状态机会卡在“拖拽中”不动，用户以为界面死了。
+ */
+function onMouseDown(event: MouseEvent): void {
+  if (event.button !== 0) {
+    return
+  }
+  const rect = scroller.value?.getBoundingClientRect()
+  if (!rect) {
+    return
+  }
+  const pos = {
+    x: event.clientX - rect.left - props.rowHeaderWidth,
+    y: event.clientY - rect.top + scrollTop.value,
+  }
+  lastPointer = pos
+  if (!drag.start(pos)) {
+    return
+  }
+  event.preventDefault()
+  window.addEventListener('mousemove', onDragMove)
+  window.addEventListener('mouseup', onDragUp)
+  window.addEventListener('keydown', onDragKey)
+}
+
+function onDragMove(event: MouseEvent): void {
+  const rect = scroller.value?.getBoundingClientRect()
+  if (!rect) {
+    return
+  }
+  const pos = {
+    x: event.clientX - rect.left - props.rowHeaderWidth,
+    y: event.clientY - rect.top + scrollTop.value,
+  }
+  lastPointer = pos
+  drag.move(pos)
+}
+
+function onDragUp(): void {
+  detachDragListeners()
+  drag.end()
+  drawInteractionLayer()
+}
+
+/** Esc 取消：拖到一半发现拖错了，得有个不发命令的退路。 */
+function onDragKey(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') {
+    return
+  }
+  detachDragListeners()
+  drag.cancel()
+  drawInteractionLayer()
+}
+
+/** 右键取消：与 Esc 同义（右键在画布上本来就是取消的意思）。 */
+function onContextMenu(event: MouseEvent): void {
+  if (drag.active.value) {
+    event.preventDefault()
+    detachDragListeners()
+    drag.cancel()
+    drawInteractionLayer()
+  }
+}
+
+function detachDragListeners(): void {
+  window.removeEventListener('mousemove', onDragMove)
+  window.removeEventListener('mouseup', onDragUp)
+  window.removeEventListener('keydown', onDragKey)
 }
 
 function measure(): void {
@@ -311,6 +528,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   observer?.disconnect()
   observer = null
+  detachDragListeners()
   if (windowTimer) {
     clearTimeout(windowTimer)
     windowTimer = null
@@ -342,11 +560,12 @@ defineExpose({
   drawInteractionLayer,
   recomputeLayout,
   layout,
+  drag,
 })
 </script>
 
 <template>
-  <div ref="root" class="gantt" @mousemove="onMouseMove">
+  <div ref="root" class="gantt" @mousemove="onMouseMove" @contextmenu="onContextMenu">
     <div class="gantt__axis">
       <TimeAxis
         :view-start="ganttStore.viewStart"
@@ -358,7 +577,7 @@ defineExpose({
     <canvas ref="barCanvas" class="gantt__layer gantt__layer--bar"></canvas>
     <canvas ref="depCanvas" class="gantt__layer gantt__layer--dep"></canvas>
     <canvas ref="interCanvas" class="gantt__layer gantt__layer--inter"></canvas>
-    <div ref="scroller" class="gantt__scroll" @scroll="onScroll">
+    <div ref="scroller" class="gantt__scroll" @scroll="onScroll" @mousedown="onMouseDown">
       <div class="gantt__spacer" :style="{ height: `${layout.totalHeight}px` }"></div>
     </div>
   </div>

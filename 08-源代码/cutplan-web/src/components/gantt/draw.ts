@@ -116,6 +116,36 @@ export function drawBackground(ctx: Canvas2D, params: BackgroundParams): void {
 // 依赖层的折线路径与绘制已迁到 DependencyLayer.ts（T-S3-06）：
 // 这里只留背景层与交互层，避免两套依赖线类型并存。
 
+/**
+ * 拖拽预览形状（T-S3-07）。
+ *
+ * <p>三种拖拽画法不同，所以不能只给一个矩形：
+ * <ul>
+ *   <li>TIME：虚线占位框，框的位置就是松手后条会变成的样子；</li>
+ *   <li>STRUCTURE：高亮落点行，不画框——结构变更不动时间，画时间框会让人
+ *       以为时间也变了；</li>
+ *   <li>LINK：从依赖点拉出来的一条橡皮筋线。</li>
+ * </ul>
+ */
+export interface DragPreviewShape {
+  kind: 'TIME' | 'STRUCTURE' | 'LINK'
+  /** 时间类：预览框横向位置与宽度（相对布局原点，未加 offsetX）。 */
+  x: number
+  width: number
+  /** 时间类：行号。 */
+  rowIndex: number
+  /** 被拒时为真：画成灰色并带上原因。 */
+  blocked?: boolean
+  /** LINK：起点（布局坐标，不含 offsetX / scrollTop）。 */
+  from?: { x: number; y: number }
+  /** LINK：终点（画布坐标）。 */
+  to?: { x: number; y: number }
+  /** STRUCTURE：落点行号。 */
+  dropRowIndex?: number | null
+  /** 预览文字（如「工期 4 小时 → 6 小时」）。 */
+  label?: string | null
+}
+
 /** 交互层参数。 */
 export interface InteractionParams {
   width: number
@@ -124,8 +154,8 @@ export interface InteractionParams {
   selectedPk: number | null
   /** 悬停条（pk）。 */
   hoverPk: number | null
-  /** 拖拽预览框。 */
-  dragPreview: { x: number; width: number; rowIndex: number } | null
+  /** 拖拽预览。 */
+  dragPreview: DragPreviewShape | null
   scrollTop: number
   rowHeight: number
   offsetX: number
@@ -157,10 +187,67 @@ export function drawInteraction(ctx: Canvas2D, params: InteractionParams): void 
   }
 
   if (dragPreview) {
-    ctx.strokeStyle = PALETTE.selection
-    ctx.setLineDash?.([4, 3])
-    ctx.strokeRect(dragPreview.x + offsetX, dragPreview.rowIndex * rowHeight - scrollTop,
-      dragPreview.width, rowHeight)
-    ctx.setLineDash?.([])
+    drawDragPreview(ctx, dragPreview, { width, height, scrollTop, rowHeight, offsetX })
   }
+}
+
+/** 拖拽预览的三种画法（T-S3-07）。 */
+function drawDragPreview(ctx: Canvas2D, preview: DragPreviewShape,
+                         geo: { width: number; height: number; scrollTop: number;
+                                rowHeight: number; offsetX: number }): void {
+  const color = preview.blocked ? PALETTE.blocked : PALETTE.selection
+
+  if (preview.kind === 'LINK') {
+    if (!preview.from || !preview.to) {
+      return
+    }
+    ctx.save()
+    ctx.strokeStyle = color
+    ctx.lineWidth = 1.5
+    ctx.setLineDash?.([4, 3])
+    ctx.beginPath()
+    ctx.moveTo(preview.from.x + geo.offsetX, preview.from.y - geo.scrollTop)
+    ctx.lineTo(preview.to.x, preview.to.y)
+    ctx.stroke()
+    ctx.setLineDash?.([])
+    // 终点小圆点：告诉用户「松在这里就建立了」
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.arc(preview.to.x, preview.to.y, 3, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+    return
+  }
+
+  if (preview.kind === 'STRUCTURE') {
+    if (preview.dropRowIndex === null || preview.dropRowIndex === undefined) {
+      return
+    }
+    // 落点行整行高亮：结构拖拽改的是层级，不是时间
+    ctx.save()
+    ctx.fillStyle = preview.blocked ? PALETTE.blockedFill : PALETTE.dropFill
+    ctx.fillRect(geo.offsetX, preview.dropRowIndex * geo.rowHeight - geo.scrollTop,
+      geo.width, geo.rowHeight)
+    ctx.strokeStyle = color
+    ctx.lineWidth = 1
+    ctx.strokeRect(geo.offsetX, preview.dropRowIndex * geo.rowHeight - geo.scrollTop,
+      geo.width, geo.rowHeight)
+    ctx.restore()
+    return
+  }
+
+  // TIME：虚线占位框——松手后条就是长这样
+  ctx.save()
+  ctx.strokeStyle = color
+  ctx.lineWidth = 1.5
+  ctx.setLineDash?.([4, 3])
+  ctx.strokeRect(preview.x + geo.offsetX, preview.rowIndex * geo.rowHeight - geo.scrollTop,
+    Math.max(2, preview.width), geo.rowHeight)
+  ctx.setLineDash?.([])
+  if (preview.blocked) {
+    ctx.fillStyle = PALETTE.blockedFill
+    ctx.fillRect(preview.x + geo.offsetX, preview.rowIndex * geo.rowHeight - geo.scrollTop,
+      Math.max(2, preview.width), geo.rowHeight)
+  }
+  ctx.restore()
 }

@@ -3,8 +3,13 @@ import { computed, onMounted, ref } from 'vue'
 import GanttCanvas from '@/components/gantt/GanttCanvas.vue'
 import TaskTree from '@/components/tree/TaskTree.vue'
 import VirtualList from '@/components/common/VirtualList.vue'
+import ImpactDialog from '@/components/gantt/ImpactDialog.vue'
 import { useGanttStore } from '@/stores/ganttStore'
 import { useTaskStore } from '@/stores/taskStore'
+import type { DragCommand } from '@/components/gantt/useDrag'
+import { applyReschedule, createDependency, previewReschedule } from '@/api/schedule'
+import type { PreviewResultVO } from '@/types'
+import { moveTask } from '@/api/task'
 
 /**
  * 甘特视图（T-S3-01 ~ T-S3-03）。
@@ -39,6 +44,83 @@ onMounted(async () => {
 function onScrollSync(offset: number): void {
   treeList.value?.scrollTo(offset)
 }
+
+// ------------------------------------------------------------------
+// 拖拽命令分派（T-S3-07）
+// ------------------------------------------------------------------
+
+/** 影响面板：有值就弹窗。 */
+const impact = ref<PreviewResultVO | null>(null)
+/** 当前待确认的种子（应用时要用）。 */
+const pendingSeed = ref<{ taskPk: number; planStart?: string; planFinish?: string;
+                          durationMinutes?: number } | null>(null)
+const committing = ref(false)
+const commandError = ref('')
+
+/**
+ * 松手后的命令分派。
+ *
+ * <p>三类改时间走预览（用户必须先看到“会动哪些条”才落库），
+ * 结构拖拽直接发（不动时间，不触发重算），建依赖直接发（服务端判环）。
+ */
+async function onDragCommand(command: DragCommand): Promise<void> {
+  commandError.value = ''
+  try {
+    if (command.kind === 'MOVE') {
+      committing.value = true
+      await moveTask(command.pk, command.newParentPk, command.newSortNo, command.expectedVersion)
+      await taskStore.loadPlan(planId.value)
+      return
+    }
+    if (command.kind === 'LINK') {
+      committing.value = true
+      await createDependency(command.successorPk, command.predecessorPk)
+      await taskStore.loadGantt(planId.value,
+        new Date(ganttStore.viewStart).toISOString(),
+        new Date(ganttStore.viewEnd).toISOString())
+      return
+    }
+    // RESCHEDULE：先预览，拿到影响面板再让用户确认
+    const seed = {
+      taskPk: command.pk,
+      planStart: new Date(command.planStart).toISOString(),
+      planFinish: new Date(command.planFinish).toISOString(),
+    }
+    committing.value = true
+    pendingSeed.value = seed
+    impact.value = await previewReschedule(planId.value, [seed])
+  } catch (e) {
+    commandError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    committing.value = false
+  }
+}
+
+/** 确认应用：预览令牌换落库。 */
+async function confirmImpact(acceptConflicts: boolean): Promise<void> {
+  const current = impact.value
+  if (!current) {
+    return
+  }
+  committing.value = true
+  commandError.value = ''
+  try {
+    await applyReschedule(planId.value, current.previewToken, acceptConflicts)
+    impact.value = null
+    pendingSeed.value = null
+    await taskStore.loadPlan(planId.value)
+  } catch (e) {
+    commandError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    committing.value = false
+  }
+}
+
+/** 放弃：不发应用请求，预览令牌自然过期。 */
+function cancelImpact(): void {
+  impact.value = null
+  pendingSeed.value = null
+}
 </script>
 
 <template>
@@ -51,7 +133,10 @@ function onScrollSync(offset: number): void {
       <span class="muted">当前档位 {{ ganttStore.scale }}
         （{{ ganttStore.scaleSpec.pixelsPerHour }} 像素/小时）</span>
       <span class="muted">共 {{ taskStore.total }} 个任务，展开后 {{ taskStore.flatRows.length }} 行</span>
+      <span v-if="committing" class="muted">处理中…</span>
     </div>
+
+    <p v-if="commandError" class="error">{{ commandError }}</p>
 
     <p v-if="loading" class="muted">加载中…</p>
     <p v-else-if="error" class="error">{{ error }}</p>
@@ -61,9 +146,18 @@ function onScrollSync(offset: number): void {
         <TaskTree :plan-id="planId" />
       </aside>
       <div class="gantt-layout__body">
-        <GanttCanvas :plan-id="planId" @scroll-sync="onScrollSync" />
+        <GanttCanvas :plan-id="planId" @scroll-sync="onScrollSync"
+          @drag-command="onDragCommand" />
       </div>
     </div>
+
+    <ImpactDialog
+      v-if="impact"
+      :preview="impact"
+      :busy="committing"
+      @confirm="confirmImpact"
+      @cancel="cancelImpact"
+    />
   </section>
 </template>
 

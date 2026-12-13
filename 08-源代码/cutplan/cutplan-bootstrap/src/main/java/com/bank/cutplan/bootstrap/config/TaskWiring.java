@@ -1,5 +1,6 @@
 package com.bank.cutplan.bootstrap.config;
 
+import com.bank.cutplan.application.task.DependencyCommandService;
 import com.bank.cutplan.application.task.TaskCommandService;
 import com.bank.cutplan.application.task.TaskQueryService;
 import com.bank.cutplan.application.task.TaskStructureService;
@@ -7,6 +8,8 @@ import com.bank.cutplan.infrastructure.plan.persistence.MyBatisPlanRepository;
 import com.bank.cutplan.infrastructure.plan.persistence.PlanMapper;
 import com.bank.cutplan.infrastructure.task.persistence.TaskIdMapper;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
+import com.bank.cutplan.shared.audit.AuditLogRepository;
+import com.bank.cutplan.task.domain.repository.DependencyRepository;
 import com.bank.cutplan.task.domain.repository.TaskIdSequenceRepository;
 import com.bank.cutplan.task.domain.repository.TaskIdVoidRepository;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
@@ -87,5 +90,13 @@ public class TaskWiring {
                                                      HierarchyValidator validator,
                                                      WbsOrchestrator orchestrator) {
         return new TaskStructureService(taskRepo, planRepo, validator, orchestrator);
+    }
+
+    @Bean
+    public DependencyCommandService dependencyCommandService(TaskRepository taskRepo,
+                                                             DependencyRepository depRepo,
+                                                             PlanRepository planRepo,
+                                                             AuditLogRepository auditLog) {
+        return new DependencyCommandService(taskRepo, depRepo, planRepo, auditLog);
     }
 }

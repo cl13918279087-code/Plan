@@ -51,3 +51,25 @@ export function executeUndo(planId: number, previewToken: string, changeSetId: n
     data: { previewToken, changeSetId, confirmed },
   })
 }
+
+/** 建依赖结果。 */
+export interface CreateDependencyResultVO {
+  predecessorPk: number
+  successorPk: number
+  lagMinutes: number
+}
+
+/**
+ * 建依赖：successor 在路径、predecessor 在体里。
+ *
+ * <p>自环/成环/重复全部由服务端判定（E30301/E30302/E30303）：
+ * 前端再预判一套，两套判定迟早会不一致，而用户只会相信报错少的那套。
+ */
+export function createDependency(successorPk: number, predecessorPk: number,
+                                lagMinutes = 0): Promise<CreateDependencyResultVO> {
+  return request<CreateDependencyResultVO>({
+    url: `/tasks/${successorPk}/dependencies`,
+    method: 'POST',
+    data: { predecessorPk, lagMinutes },
+  })
+}

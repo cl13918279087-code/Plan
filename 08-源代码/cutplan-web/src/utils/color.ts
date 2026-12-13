@@ -46,6 +46,12 @@ export const PALETTE = {
   hover: '#dbe6f7',
   /** 锁定标记。 */
   lockMark: '#7a4f06',
+  /** 拖拽被拒（锁定/非法落点）。 */
+  blocked: '#b3261e',
+  /** 拖拽被拒的底纹。 */
+  blockedFill: 'rgba(179, 38, 30, 0.12)',
+  /** 结构拖拽落点行高亮。 */
+  dropFill: 'rgba(46, 84, 150, 0.14)',
 } as const
 
 /** 任务条的视觉状态。 */
