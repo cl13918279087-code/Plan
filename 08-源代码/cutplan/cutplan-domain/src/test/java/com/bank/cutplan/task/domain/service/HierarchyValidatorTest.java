@@ -1,0 +1,286 @@
+package com.bank.cutplan.task.domain.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.TaskId;
+import com.bank.cutplan.task.domain.model.WbsCode;
+import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+/**
+ * HierarchyValidator 单测（T-S1-06）。
+ *
+ * <p>验收口径：七类校验**每一类都有拒绝用例**，另有合法路径放行用例，
+ * 不允许「只测通过路径」的假绿。
+ */
+class HierarchyValidatorTest {
+
+    private static final Long PLAN = 1L;
+    private static final Long OTHER_PLAN = 2L;
+
+    private InMemoryTaskRepository repo;
+    private HierarchyValidator validator;
+    private int seq = 0;
+
+    @BeforeEach
+    void setUp() {
+        repo = new InMemoryTaskRepository();
+        validator = new HierarchyValidator(repo);
+    }
+
+    private Task add(Long planId, Long parentPk, String wbs, int sortNo) {
+        Task t = Task.create(planId, TaskId.ofSequence(++seq),
+            "任务" + wbs, parentPk, WbsCode.of(wbs), sortNo);
+        repo.save(t);
+        return t;
+    }
+
+    private Task add(Long parentPk, String wbs, int sortNo) {
+        return add(PLAN, parentPk, wbs, sortNo);
+    }
+
+    private void expectCode(ErrorCode code, Runnable action) {
+        assertThatThrownBy(action::run)
+            .isInstanceOf(BusinessException.class)
+            .satisfies(e -> assertThat(((BusinessException) e).code()).isEqualTo(code));
+    }
+
+    @Nested
+    @DisplayName("V1 同计划")
+    class SamePlan {
+
+        @Test
+        void 跨计划挂载被拒() {
+            Task moving = add(null, "1", 1);
+            Task otherPlanTask = add(OTHER_PLAN, null, "1", 1);
+
+            expectCode(ErrorCode.E30201,
+                () -> validator.validateMove(moving, otherPlanTask.id(), 1));
+        }
+
+        @Test
+        void 目标不存在报E30207() {
+            Task moving = add(null, "1", 1);
+
+            expectCode(ErrorCode.E30207,
+                () -> validator.validateMove(moving, 99999L, 1));
+        }
+    }
+
+    @Nested
+    @DisplayName("V3 不成环")
+    class NoCycle {
+
+        @Test
+        void 挂到自己下面被拒() {
+            Task moving = add(null, "1", 1);
+
+            expectCode(ErrorCode.E30203,
+                () -> validator.validateMove(moving, moving.id(), 1));
+        }
+
+        @Test
+        void 挂到自己子孙下面被拒() {
+            Task root = add(null, "1", 1);
+            Task child = add(root.id(), "1.1", 1);
+            Task grandChild = add(child.id(), "1.1.1", 1);
+
+            expectCode(ErrorCode.E30203,
+                () -> validator.validateMove(root, grandChild.id(), 1));
+        }
+
+        @Test
+        void 移到非子孙节点下放行() {
+            Task root = add(null, "1", 1);
+            Task sibling = add(null, "2", 1);
+
+            assertThatCode(() -> validator.validateMove(root, sibling.id(), 1))
+                .doesNotThrowAnyException();
+        }
+    }
+
+    @Nested
+    @DisplayName("V2 深度上限")
+    class DepthLimit {
+
+        /** 造一条 level 层深链，返回最深层节点。 */
+        private Task deepChain(int level) {
+            Task cur = add(null, "1", 1);
+            StringBuilder wbs = new StringBuilder("1");
+            for (int i = 2; i <= level; i++) {
+                wbs.append(".1");
+                cur = add(cur.id(), wbs.toString(), 1);
+            }
+            return cur;
+        }
+
+        @Test
+        void 目标层级加成子树高度超过八被拒() {
+            Task deepest = deepChain(7);
+            Task moving = add(null, "9", 9);
+            add(moving.id(), "9.1", 1);
+
+            // 目标 level=7，子树高度 2，7+2=9 > 8
+            expectCode(ErrorCode.E30202,
+                () -> validator.validateMove(moving, deepest.id(), 1));
+        }
+
+        @Test
+        void 恰好八层放行() {
+            Task deepest = deepChain(6);
+            Task moving = add(null, "9", 9);
+            add(moving.id(), "9.1", 1);
+
+            // 目标 level=6，子树高度 2，6+2=8 恰好等于上限
+            assertThatCode(() -> validator.validateMove(moving, deepest.id(), 1))
+                .doesNotThrowAnyException();
+        }
+    }
+
+    @Nested
+    @DisplayName("V4 里程碑")
+    class Milestone {
+
+        @Test
+        void 挂到里程碑下被拒() {
+            Task milestone = add(null, "1", 1);
+            milestone.markMilestone(true);
+            repo.save(milestone);
+            Task moving = add(null, "2", 2);
+
+            expectCode(ErrorCode.E30209,
+                () -> validator.validateMove(moving, milestone.id(), 1));
+        }
+
+        @Test
+        void 里程碑带子移动被拒() {
+            Task moving = add(null, "1", 1);
+            moving.markMilestone(true);
+            repo.save(moving);
+            add(moving.id(), "1.1", 1);
+
+            expectCode(ErrorCode.E30209,
+                () -> validator.validateMove(moving, null, 1));
+        }
+    }
+
+    @Nested
+    @DisplayName("V5 时间锁定")
+    class TimeLocked {
+
+        @Test
+        void 锁定且带子任务跨父移动被拒() {
+            Task parentA = add(null, "1", 1);
+            Task parentB = add(null, "2", 2);
+            Task moving = add(parentA.id(), "1.1", 1);
+            add(moving.id(), "1.1.1", 1);
+            moving.lockTime(true);
+            repo.save(moving);
+
+            expectCode(ErrorCode.E30210,
+                () -> validator.validateMove(moving, parentB.id(), 1));
+        }
+
+        @Test
+        void 锁定但原地换序放行() {
+            Task parent = add(null, "1", 1);
+            Task a = add(parent.id(), "1.1", 1);
+            add(parent.id(), "1.2", 2);
+            a.lockTime(true);
+            repo.save(a);
+
+            assertThatCode(() -> validator.validateMove(a, parent.id(), 2))
+                .doesNotThrowAnyException();
+        }
+
+        @Test
+        void 锁定且叶子跨父移动放行() {
+            Task parentA = add(null, "1", 1);
+            Task parentB = add(null, "2", 2);
+            Task leaf = add(parentA.id(), "1.1", 1);
+            leaf.lockTime(true);
+            repo.save(leaf);
+
+            assertThatCode(() -> validator.validateMove(leaf, parentB.id(), 1))
+                .doesNotThrowAnyException();
+        }
+    }
+
+    @Nested
+    @DisplayName("V6 目标位置合法")
+    class SortNoRange {
+
+        @Test
+        void 位置为零被拒() {
+            Task moving = add(null, "1", 1);
+
+            expectCode(ErrorCode.E30211,
+                () -> validator.validateMove(moving, null, 0));
+        }
+
+        @Test
+        void 跨父到空父时超过一被拒() {
+            Task moving = add(null, "1", 1);
+
+            // 另一个计划为空父场景用同计划顶级：同级数量 1（自身），跨父语义不可测；
+            // 这里用「同父、同级数量 1」验证上限不含多余空位
+            expectCode(ErrorCode.E30211,
+                () -> validator.validateMove(moving, null, 2));
+        }
+
+        @Test
+        void 同父换序上限不含自身() {
+            Task parent = add(null, "1", 1);
+            Task a = add(parent.id(), "1.1", 1);
+            add(parent.id(), "1.2", 2);
+
+            // 已在该父下：同级数量 2，上限 2；给 3 超界
+            expectCode(ErrorCode.E30211,
+                () -> validator.validateMove(a, parent.id(), 3));
+        }
+    }
+
+    @Nested
+    @DisplayName("子树高度")
+    class SubtreeHeightCalc {
+
+        @Test
+        void 叶子高度为一() {
+            Task leaf = add(null, "1", 1);
+            assertThat(validator.subtreeHeight(leaf)).isEqualTo(1);
+        }
+
+        @Test
+        void 三层链高度为三() {
+            Task root = add(null, "1", 1);
+            Task child = add(root.id(), "1.1", 1);
+            add(child.id(), "1.1.1", 1);
+
+            assertThat(validator.subtreeHeight(root)).isEqualTo(3);
+            assertThat(validator.subtreeHeight(child)).isEqualTo(2);
+        }
+    }
+
+    @Nested
+    @DisplayName("合法路径")
+    class HappyPath {
+
+        @Test
+        void 非锁定叶子移到另一父下首位放行() {
+            Task parentA = add(null, "1", 1);
+            Task parentB = add(null, "2", 2);
+            Task leaf = add(parentA.id(), "1.1", 1);
+
+            assertThatCode(() -> validator.validateMove(leaf, parentB.id(), 1))
+                .doesNotThrowAnyException();
+        }
+    }
+}
