@@ -151,6 +151,11 @@ public final class DependencyGraph {
         return nodePks[index];
     }
 
+    /** 全部节点主键的快照，下标即图内索引。 */
+    public long[] pksSnapshot() {
+        return nodePks.clone();
+    }
+
     /** 主键是否存在图中。 */
     public boolean contains(long pk) {
         return indexOfPk.containsKey(pk);
@@ -319,6 +324,41 @@ public final class DependencyGraph {
     /** 便捷重载：单种子闭包。 */
     public BitSet closure(long seed) {
         return closure(List.of(seed));
+    }
+
+    // ------------------------------------------------------------------
+    // 包内只读视图：给拓扑排序等同类算法用，避免为每条边装箱成 List<Long>。
+    // 对外仍然只暴露主键语义的 API，外部模块拿不到索引，也就不会依赖索引稳定。
+    // ------------------------------------------------------------------
+
+    /** 节点 {@code i} 的出边区间起点（含）。 */
+    int outBegin(int i) {
+        return offset[i];
+    }
+
+    /** 节点 {@code i} 的出边区间终点（不含）。 */
+    int outEnd(int i) {
+        return offset[i + 1];
+    }
+
+    /** 出边槽位 {@code e} 指向的目标节点索引。 */
+    int outTargetAt(int e) {
+        return adjTarget[e];
+    }
+
+    /** 节点 {@code i} 的入边区间起点（含）。 */
+    int inBegin(int i) {
+        return revOffset[i];
+    }
+
+    /** 节点 {@code i} 的入边区间终点（不含）。 */
+    int inEnd(int i) {
+        return revOffset[i + 1];
+    }
+
+    /** 入边槽位 {@code e} 的来源节点索引。 */
+    int inSourceAt(int e) {
+        return revTarget[e];
     }
 
     /** 闭包标记转主键列表（按索引序，即入参任务序）。 */
