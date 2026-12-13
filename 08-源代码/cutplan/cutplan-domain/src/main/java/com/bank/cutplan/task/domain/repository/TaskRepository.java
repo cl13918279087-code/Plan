@@ -63,6 +63,18 @@ public interface TaskRepository {
     /** 同级子任务数量（校验目标位置合法用）。 */
     int countChildren(Long planId, Long parentId);
 
+    /**
+     * 批量判断哪些父节点还有子任务（树懒加载算 {@code hasChildren} 用）。
+     *
+     * <p>为什么不在循环里逐个 {@code countChildren}：一层 200 个节点就是 200 次往返，
+     * 正好坐在首屏关键路径上。一次 IN 查询拿到全部「有孩子」的父主键，
+     * 调用方再本地判存在性。
+     *
+     * @param parentPks 待判断的父主键集合
+     * @return 其中确实有在册子任务的主键（不含 null）
+     */
+    java.util.Set<Long> findParentIdsWithChildren(Long planId, java.util.Collection<Long> parentPks);
+
     /** 该任务的最新 WBS，用于判断前缀是否需要重写。 */
     Optional<WbsCode> findWbsCode(Long taskPk);
 }

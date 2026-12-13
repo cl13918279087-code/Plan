@@ -33,7 +33,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 任务结构接口（T-S1-09：A-01 树查询 / A-02 新建 / A-03 更新 / A-04 删除）。
+ * 任务结构接口（T-S1-09：A-01 树查询 / A-02 新建 / A-03 更新 / A-04 删除；
+ * T-S1-10：A-05 移动 / A-06 批量排序；T-S1-11：列表查询）。
  *
  * <p>控制器只做三件事：接参数、转命令、包响应。任何业务判断都不写在这里——
  * 一旦控制器里出现 if，同一规则就会在别的入口再写一遍，然后两边慢慢不一致。
@@ -59,6 +60,16 @@ public class TaskController {
         @PathVariable Long planId,
         @RequestParam(required = false) Long parentPk) {
         return ApiResponse.ok(queryService.children(planId, parentPk), TraceIdFilter.current());
+    }
+
+    /**
+     * 列表查询：整棵树的扇平视图，按 WBS 顺序。
+     *
+     * <p>甘特取数与导出都走这里：它们要的是一排完整的行，不是一个点一次。
+     */
+    @GetMapping("/plans/{planId}/tasks")
+    public ApiResponse<TaskQueryService.TaskList> list(@PathVariable Long planId) {
+        return ApiResponse.ok(queryService.list(planId), TraceIdFilter.current());
     }
 
     /** A-02：新建任务。 */

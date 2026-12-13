@@ -86,6 +86,16 @@
     WHERE plan_id = #{planId} AND parent_id = #{parentId} AND deleted_at IS NULL
   </select>
 
+  <!-- 批量判断哪些父节点还有子：一次 IN 查询代替 N 次 countChildren（首屏关键路径） -->
+  <select id="findParentIdsWithChildren" resultType="long">
+    SELECT DISTINCT parent_id FROM task
+    WHERE plan_id = #{planId} AND deleted_at IS NULL AND parent_id IS NOT NULL
+      AND parent_id IN
+      <foreach collection="parentPks" item="pk" open="(" separator="," close=")">
+        #{pk}
+      </foreach>
+  </select>
+
   <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
     INSERT INTO task (
       task_id, plan_id, parent_id, wbs_code, sort_no, level, is_summary, name,

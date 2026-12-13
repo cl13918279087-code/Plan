@@ -14,8 +14,8 @@ import org.apache.ibatis.annotations.Param;
 /**
  * task 表的 MyBatis 映射接口。
  *
- * <p>行对象用扁平的 {@link TaskRow} 承接，再在仓储里转成 {@link TaskSnapshot}：
- * 领域模型不暴露构造细节，转换只发生在这一层。
+ * <p>行对象用扁平的 {@link TaskRow} 承接,再在仓储里转成 {@link TaskSnapshot}:
+ * 领域模型不暴露构造细节,转换只发生在这一层。
  */
 public interface TaskMapper {
 
@@ -24,7 +24,7 @@ public interface TaskMapper {
         + " calendar_id, is_milestone, time_locked, constraint_type, constraint_date, status,"
         + " progress, owner_id, executor_ids, version, deleted_at";
 
-    /** 查一行（不含已软删）。 */
+    /** 查一行(不含已软删)。 */
     TaskRow findById(@Param("id") Long id);
 
     TaskRow findByTaskId(@Param("taskId") String taskId);
@@ -41,19 +41,19 @@ public interface TaskMapper {
 
     int countChildren(@Param("planId") Long planId, @Param("parentId") Long parentId);
 
-    /** 新增，回填自增主键。 */
+    /** 新增,回填自增主键。 */
     int insert(TaskRow row);
 
-    /** 全字段更新，带 version 条件；返回 0 表示版本冲突。 */
+    /** 全字段更新,带 version 条件;返回 0 表示版本冲突。 */
     int updateWithVersion(TaskRow row);
 
-    /** WBS 专用批量更新：只改 wbs_code / sort_no / level，不动 version。 */
+    /** WBS 专用批量更新:只改 wbs_code / sort_no / level,不动 version。 */
     int updateWbs(@Param("id") Long id,
                   @Param("wbsCode") String wbsCode,
                   @Param("sortNo") int sortNo,
                   @Param("level") int level);
 
-    /** 子树前缀重写：把 oldPrefix 开头的 wbs 换成 newPrefix。 */
+    /** 子树前缀重写:把 oldPrefix 开头的 wbs 换成 newPrefix。 */
     int rewriteSubtreePrefix(@Param("planId") Long planId,
                              @Param("oldPrefix") String oldPrefix,
                              @Param("newPrefix") String newPrefix,
@@ -61,10 +61,13 @@ public interface TaskMapper {
 
     int markSummary(@Param("id") Long id, @Param("summary") boolean summary);
 
-    /** 软删子树。已删的不重复计时，返回受影响行数。 */
+    /** 软删子树。已删的不重复计时,返回受影响行数。 */
     int markDeletedSubtree(@Param("planId") Long planId, @Param("prefix") String prefix);
 
-    /** 一行 task 的扁平载体。字段用可空包装类型，便于识别库里缺值。 */
+    /** 批量判断哪些父节点还有子任务（树懒加载算 hasChildren）。 */
+    List<Long> findParentIdsWithChildren(@Param("planId") Long planId,
+                                         @Param("parentPks") java.util.Collection<Long> parentPks);
+    /** 一行 task 的扁平载体。字段用可空包装类型,便于识别库里缺值。 */
     class TaskRow {
         public Long id;
         public String taskId;

@@ -141,6 +141,14 @@ public class MyBatisTaskRepository implements TaskRepository {
     }
 
     @Override
+    public java.util.Set<Long> findParentIdsWithChildren(Long planId, java.util.Collection<Long> parentPks) {
+        if (parentPks == null || parentPks.isEmpty()) {
+            return java.util.Set.of();
+        }
+        return new java.util.HashSet<>(mapper.findParentIdsWithChildren(planId, parentPks));
+    }
+
+    @Override
     public Optional<WbsCode> findWbsCode(Long taskPk) {
         String raw = mapper.findWbsCode(taskPk);
         return raw == null ? Optional.empty() : Optional.of(WbsCode.of(raw));

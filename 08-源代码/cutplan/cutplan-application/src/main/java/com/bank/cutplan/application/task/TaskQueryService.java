@@ -1,21 +1,29 @@
 package com.bank.cutplan.application.task;
 
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
- * 任务树查询（A-01 懒加载）。
+ * 任务树与列表查询（A-01 懒加载；甘特取数前置）。
  *
  * <p>一次只取一层的子节点，并顺带算出 {@code hasChildren}：
- * 前端据此决定是否渲染展开箭头，避免"点了才发现在没孩子"的白闪。
+ * 前端据此决定是否渲染展开箭头，避免"点了才发现没孩子"的白闪。
  *
  * <p>为什么不做整棵树：5000 任务的整树一次返回会把首屏拖到秒级，
  * 而且用户绝大多数时候只看两三层。
+ *
+ * <p>{@code hasChildren} 走**一次批量 IN 查询**而不是逐节点 count：
+ * 一层 200 个节点就是 200 次往返，正好坐在首屏关键路径上。
+ * 这是 T-S1-11 的 P95 ≤400ms 指标能否达成的关键。
  */
 public class TaskQueryService {
 
@@ -28,28 +36,69 @@ public class TaskQueryService {
     }
 
     /**
-     * 取某父节点下的一层子任务；{@code parentPk} 为 null 时取顶级。
+     * A-01：取某父节点下的一层子任务；{@code parentPk} 为 null 时取顶级。
      */
     public List<TaskNode> children(Long planId, Long parentPk) {
-        planRepo.findById(planId)
-            .orElseThrow(() -> new com.bank.cutplan.shared.BusinessException(
-                com.bank.cutplan.shared.ErrorCode.E20002));
+        requirePlan(planId);
         List<Task> tasks = taskRepo.findByParent(planId, parentPk);
+        if (tasks.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> parentIds = new HashSet<>(tasks.size());
+        for (Task t : tasks) {
+            parentIds.add(t.id());
+        }
+        Set<Long> withChildren = taskRepo.findParentIdsWithChildren(planId, parentIds);
         List<TaskNode> nodes = new ArrayList<>(tasks.size());
         for (Task t : tasks) {
-            nodes.add(new TaskNode(
-                t.id(), t.taskId().value(), t.parentId(),
-                t.wbsCode() == null ? null : t.wbsCode().value(), t.sortNo(),
-                t.name(), t.stageId(), t.systemId(),
-                t.planTime() == null ? null : t.planTime().start(),
-                t.planTime() == null ? null : t.planTime().finish(),
-                t.duration() == null ? 0 : t.duration().minutes(), t.durationUnit() == null ? "MINUTE" : t.durationUnit().name(),
-                t.isMilestone(), t.isTimeLocked(), t.status().name(), t.progress(),
-                t.ownerId(), t.executorIds(), t.version(),
-                t.isSummary() && taskRepo.countChildren(planId, t.id()) > 0
-            ));
+            nodes.add(toNode(t, withChildren.contains(t.id())));
         }
         return nodes;
+    }
+
+    /**
+     * 列表查询：整棵树的扁平视图，按 WBS 顺序。
+     *
+     * <p>甘特与导出都从这里取数：它们需要的是「一排完整的行」，
+     * 而不是点一次要一次的树。5000 行的量级下，一次返回比逐层拉取更快，
+     * 也避免了展开状态与数据不同步。
+     */
+    public TaskList list(Long planId) {
+        requirePlan(planId);
+        List<Task> tasks = taskRepo.findByPlan(planId);
+        Set<Long> parentIds = new HashSet<>(tasks.size());
+        for (Task t : tasks) {
+            parentIds.add(t.id());
+        }
+        Set<Long> withChildren = taskRepo.findParentIdsWithChildren(planId, parentIds);
+        List<TaskNode> rows = new ArrayList<>(tasks.size());
+        for (Task t : tasks) {
+            rows.add(toNode(t, withChildren.contains(t.id())));
+        }
+        return new TaskList(rows.size(), rows);
+    }
+
+    // ------------------------------------------------------------------
+
+    private void requirePlan(Long planId) {
+        if (planId == null) {
+            throw new BusinessException(ErrorCode.E20002);
+        }
+        planRepo.findById(planId)
+            .orElseThrow(() -> new BusinessException(ErrorCode.E20002));
+    }
+
+    private TaskNode toNode(Task t, boolean hasChildren) {
+        return new TaskNode(
+            t.id(), t.taskId().value(), t.parentId(),
+            t.wbsCode() == null ? null : t.wbsCode().value(), t.sortNo(),
+            t.name(), t.stageId(), t.systemId(),
+            t.planTime() == null ? null : t.planTime().start(),
+            t.planTime() == null ? null : t.planTime().finish(),
+            t.duration() == null ? 0 : t.duration().minutes(),
+            t.durationUnit() == null ? "MINUTE" : t.durationUnit().name(),
+            t.isMilestone(), t.isTimeLocked(), t.status().name(), t.progress(),
+            t.ownerId(), t.executorIds(), t.version(), hasChildren);
     }
 
     /**
@@ -66,5 +115,9 @@ public class TaskQueryService {
         boolean milestone, boolean timeLocked, String status, int progress,
         Long ownerId, List<Long> executorIds, int version, boolean hasChildren
     ) {
+    }
+
+    /** 扁平列表视图。 */
+    public record TaskList(int total, List<TaskNode> items) {
     }
 }
