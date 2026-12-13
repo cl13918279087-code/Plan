@@ -5,8 +5,8 @@
 import re
 from pathlib import Path
 
-DOC = Path("/Users/clzxr/研究室/cework/投产分时计划项目/06-详细设计/投产分时计划系统_详细设计说明书_V1.3.md")
-OUT = Path("/Users/clzxr/研究室/cework/投产分时计划项目/08-源代码/cutplan/"
+DOC = Path("/Users/clzxr/Cework/MyWorkspace/投产分时计划/06-详细设计/投产分时计划系统_详细设计说明书_V1.3.md")
+OUT = Path("/Users/clzxr/Cework/MyWorkspace/投产分时计划/08-源代码/cutplan/"
            "cutplan-domain/src/main/java/com/bank/cutplan/shared/ErrorCode.java")
 
 rows = []

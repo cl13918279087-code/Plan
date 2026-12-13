@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-PROJECT = Path("/Users/clzxr/研究室/cework/投产分时计划项目")
+PROJECT = Path("/Users/clzxr/Cework/MyWorkspace/投产分时计划")
 CHECKLIST = PROJECT / "07-实施计划/投产分时计划系统_实施任务清单_V1.0.md"
 
 PHASES = [

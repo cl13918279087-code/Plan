@@ -22,7 +22,7 @@
 ## 2. 目录与仓库
 
 ```
-/Users/clzxr/研究室/cework/投产分时计划项目      ← 项目根（git 仓）
+/Users/clzxr/Cework/MyWorkspace/投产分时计划      ← 项目根（git 仓）
 ├── README.md                                   ← 项目总览（对外）
 ├── PROJECT_MEMORY.md                           ← 本文件（对内记忆）
 ├── 01-需求文档/      投产分时计划系统_需求说明书_V1.3.md/.html
@@ -115,15 +115,20 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 ├── shared/                 ErrorCode(58码,生成物) / BusinessException / ClockSupport
 ├── task/domain/
 │   ├── model/              TaskId WbsCode Duration DurationUnit TimeRange DepType
-│   │                       ConstraintType TaskStatus ChangeCause Task
+│   │                       ConstraintType TaskStatus ChangeCause Task TaskSnapshot
 │   ├── event/              DomainEvent TaskTimeChangedEvent TaskMovedEvent TaskDurationChangedEvent
 │   ├── repository/         TaskRepository WbsUpdate TaskIdSequenceRepository TaskIdVoidRepository
-│   └── service/            TaskIdGenerator WbsOrchestrator HierarchyValidator
+│   └── service/            TaskIdGenerator WbsOrchestrator HierarchyValidator DurationAggregator
 ├── plan/domain/            Plan PlanCalendar PlanMember WorkPeriod PlanStatus PlanRole
 ├── schedule/domain/{model,service,repository}/   （空，S2 填）
 ├── meta/domain/            （空）
 └── io/domain/              （空）
 ```
+
+`cutplan-infrastructure/src/main/java/com/bank/cutplan/infrastructure/task/persistence/`：
+`TaskMapper`(+`resources/mapper/TaskMapper.xml`) / `TaskMapper$TaskRow` / `LongListArrayTypeHandler`(bigint[]) /
+`MyBatisTaskRepository`(implements TaskRepository) / `TaskPersistenceConfig`(@MapperScan + @Bean)。
+集成测试 `MyBatisTaskRepositoryIT`(12 例，`*IT` 后缀 → 默认不随 `mvn install` 跑，需 `-DskipITs=false`)。
 
 其他模块：`cutplan-application` / `cutplan-infrastructure`（含 `db/migration/V2026121201__init.sql`）/ `cutplan-adapter-web`（ApiResponse / TraceIdFilter / GlobalExceptionHandler）/ `cutplan-adapter-job` / `cutplan-bootstrap`（CutPlanApplication + application.yml + ArchitectureTest）。
 
@@ -132,6 +137,15 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 - 领域层时间一律 `java.time.Instant`，取 `ClockSupport.instant()`；`ClockSupport.now()` 返回 `OffsetDateTime`，不要在领域层用。时区解释只允许在展示层格式化与导入解析两处。
 - `ErrorCode.java` 是**生成物**：`scripts/gen_errorcode.py` 从详细设计 §10.2 重新生成，**禁止手抄**。
 - ArchUnit `@AnalyzeClasses(packages="com.bank.cutplan", importOptions={DoNotIncludeTests})` —— **禁止加 `DoNotIncludeJars`**（会排掉本项目其他模块的 jar，导致规则 0 类可校验却报绿，即"空转假绿"）。
+
+---
+
+### 5.1 本轮新增硬约束（2026-12-13）
+- **仓储还原聚合根只有一个入口**：`Task.restore(TaskSnapshot)`。还原时不重放校验、不产事件（库里是已校验状态，重放会在历史数据上误炸）；业务代码永远不能 new 出带主键的 Task。
+- **`remark` 列暂不映射**：DDL 有 `task.remark`，领域模型无该字段；mapper 不映射，以领域模型为唯一事实。要用时须先改设计与模型，再补 mapper。
+- **`findSubtree` 不做前缀归一化**：调用方必须传 `WbsCode.prefix()`（带结尾点）；传裸 `1` 会连 `1.x` 一起命中，这是契约。
+- **集成测试用本地真实 PG**（`cutplan_test`），不用 Testcontainers（Docker daemon 未运行）。测试前 `TRUNCATE task CASCADE`，且 **必须 `@AfterEach` 关 session**——只读事务握着 ACCESS SHARE 锁会让下一次 TRUNCATE 永久等锁，表现为构建挂死。
+- **Checkstyle 已绑到 `validate` 阶段**：此前只声明插件未绑执行，导致 `HierarchyValidator` 圈复杂度 17 长期漏检；现任何违规在编译前失败。
 
 ---
 
@@ -163,22 +177,22 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 - T-S1-01 值对象 —— ✅ 完成，单测 43 条
 - T-S1-02 Task 聚合根 12 条不变式 —— ✅ 完成（含 I-3 同计划校验 E30201），单测 22+ 条
 - T-S1-03 Plan / PlanCalendar / PlanMember —— ✅ 已提交 `f11b6eb`，含 PlanTest / PlanCalendarTest
-- T-S1-04 TaskIdGenerator + task_id_void —— **代码与测试已落盘，未提交**；98 条单测全绿（含修掉的手工指定 off-by-one）
-- T-S1-05 WbsOrchestrator —— **已落盘，未提交，未验证**
-- T-S1-06 HierarchyValidator —— **已落盘，未提交，未验证**（承接 I-5：新父不能是自身子孙，需全树信息，聚合内不判）
-- T-S1-07 ~ T-S1-12 —— 未开始
+- T-S1-04 TaskIdGenerator + task_id_void —— ✅ `65641db`，10 例
+- T-S1-05 WbsOrchestrator —— ✅ `7d7960a`，13 例（时延待压测复核）
+- T-S1-06 HierarchyValidator —— ✅ `8353c50`，18 例
+- T-S1-07 DurationAggregator —— ✅ `5d1fe34`，13 例
+- T-S1-08 TaskRepository 持久化 —— ✅ `295d4ce`，IT 12 例连真实 PG；DependencyRepository 留到 S2 依赖实体
+- T-S1-09 ~ T-S1-12 —— 未开始（**当前进度 7/12**）
 
 ### 提交链（新→旧）
-`f11b6eb` T-S1-03 → `fc4fd14` T-S1-02 补 I-3 → `adce4a8` T-S1-02 Task 聚合根 → `1ea6608` 包结构对齐+ArchUnit 修复 → `6eff5fd` T-S1-01 值对象 → `c7bf224` S0 骨架 → `08d90db` DD-2/6/7 → `d818778` 确认单 002 V1.0
+`295d4ce` T-S1-08 → `5d1fe34` T-S1-07 → `b20c412` 回填清单+记忆 → `8353c50` T-S1-06 → `7d7960a` T-S1-05 → `65641db` T-S1-04 → `f11b6eb` T-S1-03 → `fc4fd14` T-S1-02 补 I-3 → `adce4a8` T-S1-02 Task 聚合根 → `1ea6608` 包结构对齐+ArchUnit 修复 → `6eff5fd` T-S1-01 值对象 → `c7bf224` S0 骨架 → `08d90db` DD-2/6/7 → `d818778` 确认单 002 V1.0
 
 ---
 
 ## 8. 下一步（按序执行）
 
-1. 验证并提交 T-S1-04/T-S1-05/T-S1-06 未提交产物：`mvn -B -pl cutplan-domain test` → 全量 `mvn -B clean install`（Checkstyle / SpotBugs / ArchUnit 三闸）→ 分别提交。
-2. 清单补勾 T-S0-05 / T-S1-01 / T-S1-02 / T-S1-03 / T-S1-04（行尾 `（完成 2026-12-13）`），并补 S1 实施记录表。
-3. 继续 S1：T-S1-07 DurationAggregator → T-S1-08 仓储实现（MyBatis + 乐观锁）→ T-S1-09 CRUD 接口 → T-S1-10 移动排序 → T-S1-11 查询 → T-S1-12 回归。
-4. 回写详细设计 §3.3：修 Infrastructure 层访问规则与 bootstrap 装配的矛盾，与 `ArchitectureTest` 对齐。
+1. 继续 S1：T-S1-09 任务 CRUD 接口（A-01~A-04）→ T-S1-10 移动与排序（A-05/A-06）→ T-S1-11 任务树/列表查询 → T-S1-12 S1 回归与 M2 验收（含 1000 节点跨父移动时延实测）。
+2. 回写详细设计 §3.3：修 Infrastructure 层访问规则与 bootstrap 装配的矛盾，与 `ArchitectureTest` 对齐。
 5. 补 CONTRIBUTING.md + PR 模板，收尾 T-S0-02。
 6. 持久化 `JAVA_HOME` + `mvn` PATH（`~/.zshrc` 或项目 `env.sh`）。
 

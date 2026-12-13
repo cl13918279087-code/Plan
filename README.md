@@ -13,11 +13,11 @@
 | 当前阶段 | 需求编制与评审 / 总体架构设计 |
 | 项目负责人 | 陈黎 |
 | 立项日期 | 2026-12-12 |
-| 工作目录 | `/Users/clzxr/研究室/cework/投产分时计划项目`（对应 Windows 侧 `D:\研究室\cework\投产分时计划项目`，见下方说明） |
+| 工作目录 | `/Users/clzxr/Cework/MyWorkspace/投产分时计划`（对应 Windows 侧 `D:\研究室\cework\投产分时计划项目`，见下方说明） |
 
 ## 工作目录说明
 
-本项目工作目录建立在本机（macOS）的 `/Users/clzxr/研究室/cework/投产分时计划项目`。
+本项目工作目录建立在本机（macOS）的 `/Users/clzxr/Cework/MyWorkspace/投产分时计划`。
 
 业务方指定的路径 `D:\研究室\cework\投产分时计划项目` 位于 Windows 环境，本机为 macOS，不存在 D 盘，两者通过相同的目录命名（研究室 / cework / 投产分时计划项目）保持一一对应。
 
