@@ -2,6 +2,8 @@ package com.bank.cutplan.schedule.domain.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.bank.cutplan.plan.domain.PlanCalendar;
+import com.bank.cutplan.plan.domain.WorkPeriod;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult.TaskShift;
 import com.bank.cutplan.task.domain.model.ChangeCause;
@@ -14,6 +16,8 @@ import com.bank.cutplan.task.domain.model.TaskId;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import com.bank.cutplan.task.domain.model.WbsCode;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -62,6 +66,32 @@ class SchedulerTest {
             .map(TaskShift::after)
             .findFirst()
             .orElseThrow(() -> new AssertionError("任务 " + pk + " 没有产生变更"));
+    }
+
+    /** 用指定的日历跑一次正推（日历与时间口径不同的用例走这个）。 */
+    private static ScheduleResult runWith(PlanCalendar calendar, List<Task> tasks,
+                                          List<Dependency> deps, List<Long> seeds) {
+        List<Long> pks = new ArrayList<>();
+        Map<Long, Task> byPk = new LinkedHashMap<>();
+        for (Task t : tasks) {
+            pks.add(t.id());
+            byPk.put(t.id(), t);
+        }
+        DependencyGraph graph = DependencyGraph.build(pks, deps);
+        Scheduler scheduler = new Scheduler(CalendarCalculator.of(calendar), ConstraintPolicy.none());
+        return scheduler.forwardPass(
+            TopoSort.of(graph), graph, byPk, deps, seeds, PROJECT_START);
+    }
+
+    /** 5×8 日历：周一至周五 09:00–12:00 + 13:00–18:00。 */
+    private static PlanCalendar workCalendar(List<LocalDate> holidays) {
+        PlanCalendar cal = PlanCalendar.create(PLAN_ID, "5×8 工作日", 480,
+            List.of(1, 2, 3, 4, 5),
+            List.of(new WorkPeriod(LocalTime.of(9, 0), LocalTime.of(12, 0)),
+                new WorkPeriod(LocalTime.of(13, 0), LocalTime.of(18, 0))),
+            holidays);
+        cal.restoreIdentity(77L);
+        return cal;
     }
 
     private static ScheduleResult chainPush() {
@@ -210,6 +240,33 @@ class SchedulerTest {
         TimeRange shifted = after(result, 5);
         assertThat(shifted.start()).isEqualTo(PROJECT_START);
         assertThat(shifted.durationMinutes()).isEqualTo(90);
+    }
+
+    @Test
+    @DisplayName("接入真实日历：周五 17:00 完成后继顺延到周一 09:00（跨周末）")
+    void forwardPassRespectsCalendar() {
+        Task a = task(1, "2026-12-25T16:00:00+08:00", "2026-12-25T18:00:00+08:00");
+        Task b = task(2, "2026-12-25T17:00:00+08:00", "2026-12-25T18:00:00+08:00");
+        ScheduleResult result = runWith(workCalendar(List.of()), List.of(a, b),
+            List.of(fs(1, 2, 0)), List.of(1L));
+
+        assertThat(after(result, 2).start())
+            .isEqualTo(Instant.parse("2026-12-28T01:00:00Z"));   // 周一 09:00 +08:00
+        assertThat(after(result, 2).finish())
+            .isEqualTo(Instant.parse("2026-12-28T02:00:00Z"));
+    }
+
+    @Test
+    @DisplayName("接入真实日历：节假日整天跳过，后续任务顺延到节后首个工作日")
+    void forwardPassSkipsHoliday() {
+        Task a = task(1, "2026-12-25T16:00:00+08:00", "2026-12-25T18:00:00+08:00");
+        Task b = task(2, "2026-12-25T17:00:00+08:00", "2026-12-25T18:00:00+08:00");
+        ScheduleResult result = runWith(
+            workCalendar(List.of(LocalDate.of(2026, 12, 28))),
+            List.of(a, b), List.of(fs(1, 2, 0)), List.of(1L));
+
+        assertThat(after(result, 2).start())
+            .isEqualTo(Instant.parse("2026-12-29T01:00:00Z"));   // 周二 09:00 +08:00
     }
 
     @Test
