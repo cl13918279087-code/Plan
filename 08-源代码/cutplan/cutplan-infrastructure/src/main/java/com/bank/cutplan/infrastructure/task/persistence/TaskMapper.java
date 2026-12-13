@@ -35,6 +35,18 @@ public interface TaskMapper {
 
     List<TaskRow> findByPlan(@Param("planId") Long planId);
 
+    /** 甘特视窗取数（A-14）：视窗时间范围 + 分页。 */
+    List<TaskRow> findByPlanWindow(@Param("planId") Long planId,
+                                   @Param("windowStart") java.time.Instant windowStart,
+                                   @Param("windowEnd") java.time.Instant windowEnd,
+                                   @Param("limit") int limit,
+                                   @Param("offset") int offset);
+
+    /** 甘特视窗内的任务总数。 */
+    int countByPlanWindow(@Param("planId") Long planId,
+                          @Param("windowStart") java.time.Instant windowStart,
+                          @Param("windowEnd") java.time.Instant windowEnd);
+
     /** 按主键批量取（重算应用前做版本校验）。 */
     List<TaskRow> findByIds(@Param("ids") java.util.Collection<Long> ids);
 

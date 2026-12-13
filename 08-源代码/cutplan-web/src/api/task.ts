@@ -1,5 +1,5 @@
 import { request } from './client'
-import type { TaskVO } from '@/types'
+import type { GanttWindowVO, TaskVO } from '@/types'
 
 /**
  * 任务接口封装（A-01 ~ A-06）。
@@ -43,5 +43,20 @@ export function reorderTasks(planId: number, parentPk: number | null,
     url: `/plans/${planId}/tasks/reorder`,
     method: 'POST',
     data: { parentPk, orderedTaskPks },
+  })
+}
+
+/**
+ * A-14：甘特视窗数据。
+ *
+ * <p>甘特不一次性全量加载：按视窗时间范围 + 分页取，横向滚动时按新视窗重新取数，
+ * 已加载的留在前端 Map 里不重复请求。
+ */
+export function fetchGantt(planId: number, viewStart: string, viewEnd: string,
+                           page = 1, size = 500): Promise<GanttWindowVO> {
+  return request<GanttWindowVO>({
+    url: `/plans/${planId}/gantt`,
+    method: 'GET',
+    params: { viewStart, viewEnd, page, size },
   })
 }

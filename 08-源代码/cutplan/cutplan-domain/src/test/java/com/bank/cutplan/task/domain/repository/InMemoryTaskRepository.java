@@ -101,6 +101,41 @@ public class InMemoryTaskRepository implements TaskRepository {
     }
 
     @Override
+    public List<Task> findByPlanWindow(Long planId, java.time.Instant windowStart,
+                                       java.time.Instant windowEnd, int limit, int offset) {
+        List<Task> matching = windowTasks(planId, windowStart, windowEnd);
+        int from = Math.min(Math.max(0, offset), matching.size());
+        int to = Math.min(from + Math.max(0, limit), matching.size());
+        return new ArrayList<>(matching.subList(from, to));
+    }
+
+    @Override
+    public int countByPlanWindow(Long planId, java.time.Instant windowStart,
+                                 java.time.Instant windowEnd) {
+        return windowTasks(planId, windowStart, windowEnd).size();
+    }
+
+    /** 视窗内的任务：与视窗有交集的（跨边界的也要，用户最想看的就是它）。 */
+    private List<Task> windowTasks(Long planId, java.time.Instant windowStart,
+                                   java.time.Instant windowEnd) {
+        List<Task> matching = new ArrayList<>();
+        for (Task task : store.values()) {
+            if (!planId.equals(task.planId()) || task.isDeleted() || task.planTime() == null) {
+                continue;
+            }
+            boolean overlaps = !task.planTime().finish().isBefore(windowStart)
+                && !task.planTime().start().isAfter(windowEnd);
+            if (overlaps) {
+                matching.add(task);
+            }
+        }
+        matching.sort(java.util.Comparator
+            .comparing((Task t) -> t.planTime().start())
+            .thenComparing(t -> t.wbsCode().value()));
+        return matching;
+    }
+
+    @Override
     public int updateScheduleBatch(List<ScheduleUpdate> updates, long operatorId) {
         int affected = 0;
         for (ScheduleUpdate update : updates) {

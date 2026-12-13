@@ -113,51 +113,8 @@ export function drawBackground(ctx: Canvas2D, params: BackgroundParams): void {
   }
 }
 
-/** 依赖线的折线路径。 */
-export interface DependencyPath {
-  fromPk: number
-  toPk: number
-  /** 起点横坐标。 */
-  x1: number
-  y1: number
-  /** 终点横坐标。 */
-  x2: number
-  y2: number
-}
-
-/** 依赖层参数。 */
-export interface DependenciesParams {
-  width: number
-  height: number
-  scrollTop: number
-  offsetX: number
-}
-
-/**
- * 依赖层：折线 + 箭头。
- *
- * <p>路径形态在 T-S3-06 细化（四类折线），这里先给通用的「出端水平 → 竖直 → 入端水平」。
- */
-export function drawDependencies(ctx: Canvas2D, paths: DependencyPath[],
-                                 params: DependenciesParams): void {
-  const { width, height, scrollTop, offsetX } = params
-  ctx.clearRect(offsetX, 0, width, height)
-  ctx.strokeStyle = PALETTE.dependency
-  ctx.lineWidth = 1
-  ctx.beginPath()
-  for (const path of paths) {
-    const x1 = path.x1 + offsetX
-    const y1 = path.y1 - scrollTop
-    const x2 = path.x2 + offsetX
-    const y2 = path.y2 - scrollTop
-    const midX = Math.max(x1 + 8, x2 - 8)
-    ctx.moveTo(x1, y1)
-    ctx.lineTo(midX, y1)
-    ctx.lineTo(midX, y2)
-    ctx.lineTo(x2, y2)
-  }
-  ctx.stroke()
-}
+// 依赖层的折线路径与绘制已迁到 DependencyLayer.ts（T-S3-06）：
+// 这里只留背景层与交互层，避免两套依赖线类型并存。
 
 /** 交互层参数。 */
 export interface InteractionParams {

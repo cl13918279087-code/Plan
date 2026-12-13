@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { fetchChildren, fetchPlanTasks } from '@/api/task'
-import type { TaskVO } from '@/types'
+import { fetchChildren, fetchGantt, fetchPlanTasks } from '@/api/task'
+import type { GanttDependencyVO, TaskVO } from '@/types'
 
 /**
  * 任务数据仓（设计 §9.2）。
@@ -24,6 +24,8 @@ export const useTaskStore = defineStore('task', () => {
   const dirtyIds = ref(new Set<number>())
   /** 有未处理冲突的任务主键（重算预览返回的 conflicts）。 */
   const conflictPks = ref(new Set<number>())
+  /** 依赖：前置 pk → 后继 pk 列表（依赖线按它画）。 */
+  const dependencies = ref(new Map<number, number[]>())
   /** 全部已加载任务的主键顺序（按 WBS）。 */
   const orderedPks = ref<number[]>([])
 
@@ -135,6 +137,57 @@ export const useTaskStore = defineStore('task', () => {
     dirtyIds.value = next
   }
 
+  /**
+   * 记录依赖。
+   *
+   * <p>按前置分组：画依赖线时要从前置的出端出发找后继，分好组就不用每次遍历全表。
+   */
+  function setDependencies(list: GanttDependencyVO[]): void {
+    const map = new Map<number, number[]>()
+    for (const dependency of list) {
+      const bucket = map.get(dependency.predecessorId)
+      if (bucket) {
+        bucket.push(dependency.successorId)
+      } else {
+        map.set(dependency.predecessorId, [dependency.successorId])
+      }
+    }
+    dependencies.value = map
+  }
+
+  /**
+   * 取甘特视窗数据（A-14）。
+   *
+   * <p>甘特不一次性全量加载：按视窗取数，横向滚动时按新视窗重新取，
+   * 已加载的留在 Map 里不重复请求。
+   *
+   * <p><b>只更新排程相关字段</b>：甘特视窗返回的字段比任务列表少（没有负责人、
+   * 执行人、成本等），如果整条覆盖，树里已经加载出来的这些字段就被抹成空了——
+   * 而空值和「真的没有」在界面上长得一模一样，现场没法分辨。
+   * 视窗里出现、但树里还没有的任务也<b>不入树</b>：行模型归任务树管，
+   * 树没展开的行不该出现在甘特上（否则左右两栏的行就对不上了）。
+   */
+  async function loadGantt(planId: number, viewStart: string, viewEnd: string,
+                            page = 1, size = 500): Promise<void> {
+    const window = await fetchGantt(planId, viewStart, viewEnd, page, size)
+    for (const task of window.tasks) {
+      const existing = byId.value.get(task.taskPk)
+      if (!existing) {
+        continue
+      }
+      byId.value.set(task.taskPk, {
+        ...existing,
+        planStart: task.planStart,
+        planFinish: task.planFinish,
+        durationMinutes: task.durationMinutes,
+        progress: task.progress,
+        status: task.status,
+        version: task.version,
+      })
+    }
+    setDependencies(window.dependencies)
+  }
+
   /** 清空（切换计划时调用）。 */
   function reset(): void {
     byId.value = new Map()
@@ -142,13 +195,14 @@ export const useTaskStore = defineStore('task', () => {
     collapsed.value = new Set()
     dirtyIds.value = new Set()
     conflictPks.value = new Set()
+    dependencies.value = new Map()
     orderedPks.value = []
   }
 
   return {
-    byId, childrenIndex, collapsed, dirtyIds, conflictPks, orderedPks,
+    byId, childrenIndex, collapsed, dirtyIds, conflictPks, dependencies, orderedPks,
     flatRows, total,
-    get, merge, rebuildIndex, loadPlan, loadChildren, toggle, markDirty, clearDirty,
-    setConflicts, reset,
+    get, merge, rebuildIndex, loadPlan, loadGantt, loadChildren, toggle, markDirty, clearDirty,
+    setConflicts, setDependencies, reset,
   }
 })

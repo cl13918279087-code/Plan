@@ -3,6 +3,7 @@ package com.bank.cutplan.adapter.web.common;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolationException;
 import java.util.HashMap;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -11,8 +12,11 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
  * 全局异常处理器。
@@ -59,6 +63,64 @@ public class GlobalExceptionHandler {
         log.error("未捕获异常 traceId={} path={}", traceId, req.getRequestURI(), ex);
         return ResponseEntity.status(code.httpStatus())
             .body(ApiResponse.fail(code.name(), code.message(), null, traceId));
+    }
+
+    /**
+     * 参数绑定与校验失败：一律 400，不许掉到 500。
+     *
+     * <p>这几个异常如果不接住，就会被 {@code handleUnknown} 兜成 500：
+     * <ul>
+     *   <li>{@code MissingServletRequestParameterException}：必填的 {@code @RequestParam} 没传；</li>
+     *   <li>{@code MethodArgumentTypeMismatchException}：参数类型对不上（比如时间串写错）；</li>
+     *   <li>{@code HandlerMethodValidationException}：Spring 6.1 起控制器方法参数的
+     *       {@code @Min/@Max/@NotNull} 校验失败走这个异常；</li>
+     *   <li>{@code ConstraintViolationException}：类上有 {@code @Validated} 时的同一类校验。</li>
+     * </ul>
+     *
+     * <p>为什么这条要较真：客户端传错参数是**调用方的问题**，回 5xx 会让前端
+     * 误判成「服务端坏了」而重试，越重试越打；回 400 + E10001 才能让前端
+     * 明确知道是「参数不合法」。
+     */
+    @ExceptionHandler({
+        MissingServletRequestParameterException.class,
+        MethodArgumentTypeMismatchException.class,
+        HandlerMethodValidationException.class,
+        ConstraintViolationException.class
+    })
+    public ResponseEntity<ApiResponse<Object>> handleBadRequest(Exception ex) {
+        String traceId = TraceIdFilter.current();
+        ErrorCode code = ErrorCode.E10001;
+        String detail = describeBindingFailure(ex);
+        String message = code.message().replace("{0}", detail);
+        log.warn("参数校验失败 traceId={} detail={}", traceId, detail);
+        return ResponseEntity.status(code.httpStatus())
+            .body(ApiResponse.fail(code.name(), message, null, traceId));
+    }
+
+    private static String describeBindingFailure(Exception ex) {
+        if (ex instanceof MissingServletRequestParameterException m) {
+            return "缺少必填参数 " + m.getParameterName();
+        }
+        if (ex instanceof MethodArgumentTypeMismatchException m) {
+            return "参数 " + m.getName() + " 取值不合法：" + m.getValue();
+        }
+        if (ex instanceof HandlerMethodValidationException m) {
+            StringBuilder sb = new StringBuilder();
+            m.getAllValidationResults().forEach(result -> result.getResolvableErrors().forEach(error -> {
+                if (sb.length() > 0) {
+                    sb.append('；');
+                }
+                sb.append(error.getDefaultMessage());
+            }));
+            return sb.length() == 0 ? "请求参数不合法" : sb.toString();
+        }
+        if (ex instanceof ConstraintViolationException m) {
+            return m.getConstraintViolations().stream()
+                .map(v -> v.getPropertyPath() + " " + v.getMessage())
+                .reduce((a, b) -> a + "；" + b)
+                .orElse("请求参数不合法");
+        }
+        return "请求参数不合法";
     }
 
     private static String extractFieldErrors(Exception ex) {

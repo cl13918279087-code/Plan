@@ -95,6 +95,21 @@ public class MyBatisTaskRepository implements TaskRepository {
     }
 
     @Override
+    public List<Task> findByPlanWindow(Long planId, java.time.Instant windowStart,
+                                       java.time.Instant windowEnd, int limit, int offset) {
+        if (limit <= 0) {
+            return List.of();
+        }
+        return toTasks(mapper.findByPlanWindow(planId, windowStart, windowEnd, limit, offset));
+    }
+
+    @Override
+    public int countByPlanWindow(Long planId, java.time.Instant windowStart,
+                                 java.time.Instant windowEnd) {
+        return mapper.countByPlanWindow(planId, windowStart, windowEnd);
+    }
+
+    @Override
     public int updateScheduleBatch(List<ScheduleUpdate> updates, long operatorId) {
         if (updates == null || updates.isEmpty()) {
             return 0;

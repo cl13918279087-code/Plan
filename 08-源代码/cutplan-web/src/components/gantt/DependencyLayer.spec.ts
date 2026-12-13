@@ -1,0 +1,145 @@
+import { describe, expect, it } from 'vitest'
+import { buildDependencyPath, drawDependencies, MIN_GAP, type DependencyPath } from './DependencyLayer'
+import type { Canvas2D } from './draw'
+
+/**
+ * 依赖线渲染验证（T-S3-06，验收：跨行跨列路径无重叠错位）。
+ *
+ * <p>「无重叠错位」拆成三条可断言的：
+ * 竖直段必须落在出端与入端之间（线不能往回折）、
+ * 水平段必须正好落在后继条的左边缘（不能差几个像素错位）、
+ * 绕行时不能压在后继条上。
+ */
+
+/** 记录操作序列的假画布。 */
+function recordingContext(): { ctx: Canvas2D; ops: Array<{ op: string; args: number[] }> } {
+  const ops: Array<{ op: string; args: number[] }> = []
+  const ctx = {
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    font: '',
+    textBaseline: 'middle',
+    save() { /* 忽略 */ },
+    restore() { /* 忽略 */ },
+    beginPath() { ops.push({ op: 'beginPath', args: [] }) },
+    closePath() { ops.push({ op: 'closePath', args: [] }) },
+    moveTo(x: number, y: number) { ops.push({ op: 'moveTo', args: [x, y] }) },
+    lineTo(x: number, y: number) { ops.push({ op: 'lineTo', args: [x, y] }) },
+    stroke() { ops.push({ op: 'stroke', args: [] }) },
+    fill() { ops.push({ op: 'fill', args: [] }) },
+    fillRect() { /* 忽略 */ },
+    clearRect() { ops.push({ op: 'clearRect', args: [] }) },
+    fillText() { /* 忽略 */ },
+    strokeRect() { /* 忽略 */ },
+    measureText(text: string) { return { width: text.length * 6 } },
+    setLineDash() { /* 忽略 */ },
+    translate() { /* 忽略 */ },
+    setTransform() { /* 忽略 */ },
+    arc() { /* 忽略 */ },
+  }
+  return { ctx: ctx as unknown as Canvas2D, ops }
+}
+
+const ROW_HEIGHT = 28
+
+describe('依赖线四类几何形态', () => {
+  it('forward：后继在前置之后，标准 Z 形，箭头向右进后继左边', () => {
+    const path = buildDependencyPath(
+      { x: 0, width: 100, y: 14 },
+      { x: 200, width: 100, y: 42 },
+      ROW_HEIGHT)
+
+    expect(path.shape).toBe('forward')
+    expect(path.arrow).toBe('right')
+    // 起点在前置条的右边缘
+    expect(path.points[0][0]).toBe(100)
+    // 终点正好落在后继条的左边缘（不差一个像素）
+    expect(path.points[path.points.length - 1][0]).toBe(200)
+    expect(path.points[path.points.length - 1][1]).toBe(42)
+  })
+
+  it('tight：空隙小于最小间距时竖直段贴着后继左边，不压在后继条上', () => {
+    const path = buildDependencyPath(
+      { x: 0, width: 100, y: 14 },
+      { x: 104, width: 100, y: 42 },
+      ROW_HEIGHT)
+
+    expect(path.shape).toBe('tight')
+    // 竖直段的 x 在出端与入端之间
+    const verticalX = path.points[1][0]
+    expect(verticalX).toBeGreaterThan(100)
+    expect(verticalX).toBeLessThan(104)
+    expect(path.arrow).toBe('right')
+  })
+
+  it('sameRow：同一行画直线，不画折线', () => {
+    const path = buildDependencyPath(
+      { x: 0, width: 100, y: 14 },
+      { x: 200, width: 100, y: 14 },
+      ROW_HEIGHT)
+
+    expect(path.shape).toBe('sameRow')
+    expect(path.points).toHaveLength(2)
+    expect(path.arrow).toBe('right')
+  })
+
+  it('detour：后继开始早于前置完成（倒挂）时绕行，从下方进入', () => {
+    const path = buildDependencyPath(
+      { x: 200, width: 100, y: 42 },
+      { x: 0, width: 100, y: 14 },
+      ROW_HEIGHT)
+
+    expect(path.shape).toBe('detour')
+    expect(path.arrow).toBe('down')
+    // 绕行点在后继的另一侧，不与条重叠
+    const detourY = path.points[2][1]
+    expect(detourY).toBeLessThan(14)
+    expect(path.points[path.points.length - 1][1]).toBe(14)
+  })
+
+  it('forward：竖直段严格落在出端与入端之间，线不往回折', () => {
+    const path = buildDependencyPath(
+      { x: 0, width: 100, y: 14 },
+      { x: 300, width: 100, y: 98 },
+      ROW_HEIGHT)
+
+    const xs = path.points.map((p) => p[0])
+    for (let i = 1; i < xs.length; i++) {
+      expect(xs[i]).toBeGreaterThanOrEqual(xs[i - 1])
+    }
+    // 竖直段的 x 与后继左边缘之间留够空隙（不压在后继条上）
+    const verticalX = path.points[1][0]
+    expect(300 - verticalX).toBeGreaterThanOrEqual(MIN_GAP)
+  })
+})
+
+describe('依赖层绘制', () => {
+  it('折线与箭头都画出来：一条 stroke + 每条依赖一个箭头填充', () => {
+    const paths: DependencyPath[] = [
+      buildDependencyPath({ x: 0, width: 100, y: 14 }, { x: 200, width: 100, y: 42 }, ROW_HEIGHT),
+      buildDependencyPath({ x: 0, width: 100, y: 42 }, { x: 200, width: 100, y: 70 }, ROW_HEIGHT),
+    ]
+    const { ctx, ops } = recordingContext()
+
+    drawDependencies(ctx, paths, { width: 800, height: 400, scrollTop: 0, offsetX: 0 })
+
+    expect(ops.filter((o) => o.op === 'stroke').length).toBe(1)
+    expect(ops.filter((o) => o.op === 'fill').length).toBe(2)
+    // 两条依赖共 14 个绘图点：每条 = 折线（1 起点 + 3 折点）+ 箭头（1 起点 + 2 折点）
+    expect(ops.filter((o) => o.op === 'moveTo' || o.op === 'lineTo').length).toBe(14)
+  })
+
+  it('滚动偏移与横向偏移都作用到画出的坐标上', () => {
+    const path = buildDependencyPath(
+      { x: 0, width: 100, y: 14 }, { x: 200, width: 100, y: 42 }, ROW_HEIGHT)
+    const { ctx, ops } = recordingContext()
+
+    drawDependencies(ctx, [path], { width: 800, height: 400, scrollTop: 10, offsetX: 320 })
+
+    const move = ops.find((o) => o.op === 'moveTo')
+    // 出端 x = 100 + 横向偏移 320；y = 14 - 滚动 10
+    expect(move?.args[0]).toBe(420)
+    expect(move?.args[1]).toBe(4)
+  })
+})

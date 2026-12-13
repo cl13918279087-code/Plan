@@ -54,6 +54,44 @@ export interface PlanVO {
   planVersion: number
 }
 
+/** 甘特视窗数据（A-14）。 */
+export interface GanttWindowVO {
+  planId: number
+  tasks: GanttTaskVO[]
+  dependencies: GanttDependencyVO[]
+  total: number
+  page: number
+  size: number
+}
+
+/** 视窗内的一个任务。 */
+export interface GanttTaskVO {
+  taskPk: number
+  taskId: string
+  parentPk: number | null
+  wbsCode: string
+  level: number
+  isSummary: boolean
+  isMilestone: boolean
+  timeLocked: boolean
+  name: string
+  planStart: string | null
+  planFinish: string | null
+  durationMinutes: number
+  progress: number
+  status: string
+  version: number
+}
+
+/** 视窗内的一条依赖。 */
+export interface GanttDependencyVO {
+  depId: number
+  predecessorId: number
+  successorId: number
+  depType: string
+  lagMinutes: number
+}
+
 /** 重算预览（A-10）。 */
 export interface PreviewItemVO {
   taskPk: number

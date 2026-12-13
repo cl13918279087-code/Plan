@@ -5,8 +5,9 @@ import { useTaskStore } from '@/stores/taskStore'
 import { computeLayout, hitTest, type LayoutResult, type LayoutTask } from '@/utils/layout'
 import { parseTime } from '@/utils/time'
 import TimeAxis from './TimeAxis.vue'
-import { drawBackground, drawDependencies, drawInteraction } from './draw'
+import { drawBackground, drawInteraction } from './draw'
 import { drawBars } from './BarRenderer'
+import { buildDependencyPath, drawDependencies, type DependencyPath } from './DependencyLayer'
 
 /**
  * 甘特画布（T-S3-03，设计 §9.3）。
@@ -168,12 +169,40 @@ function drawDependencyLayer(): void {
   if (!ctx) {
     return
   }
-  drawDependencies(ctx, [], {
+  drawDependencies(ctx, buildPaths(), {
     width: width.value,
     height: height.value,
     scrollTop: scrollTop.value,
     offsetX: offsetX.value,
   })
+}
+
+/**
+ * 由布局与依赖关系生成折线路径。
+ *
+ * <p>只有两端都在当前布局里的依赖才画得出来（另一端不在视窗里，
+ * 前端拿不到它的条）。跨视窗的依赖由后端按视窗裁剪后自然排除。
+ */
+function buildPaths(): DependencyPath[] {
+  const paths: DependencyPath[] = []
+  for (const [predecessorPk, successors] of taskStore.dependencies) {
+    const from = layout.value.byPk.get(predecessorPk)
+    if (!from) {
+      continue
+    }
+    for (const successorPk of successors) {
+      const to = layout.value.byPk.get(successorPk)
+      if (!to) {
+        continue
+      }
+      const path = buildDependencyPath(
+        { x: from.x, width: from.width, y: from.y + props.rowHeight / 2 },
+        { x: to.x, width: to.width, y: to.y + props.rowHeight / 2 },
+        props.rowHeight)
+      paths.push({ ...path, fromPk: predecessorPk, toPk: successorPk })
+    }
+  }
+  return paths
 }
 
 /** 交互层：鼠标移动只重绘这一层（约 1ms），其余三层不动。 */
@@ -193,6 +222,37 @@ function drawInteractionLayer(): void {
     offsetX: offsetX.value,
     byPk: layout.value.byPk,
   })
+}
+
+// ------------------------------------------------------------------
+// 视窗取数（A-14）
+// ------------------------------------------------------------------
+
+/**
+ * 按当前视窗取甘特数据（任务排程字段 + 依赖）。
+ *
+ * <p>依赖不跟任务走：任务树是懒加载的，依赖要从视窗里取才完整。
+ * 横向滚动改变视窗 → 重新取一次 → 依赖层重画。
+ *
+ * <p>防抖：拖动滚动条会连续触发视窗变化，每次都发请求会把库打满。
+ * 300ms 内只发最后一次。
+ */
+let windowTimer: ReturnType<typeof setTimeout> | null = null
+
+function scheduleWindowLoad(): void {
+  if (windowTimer) {
+    clearTimeout(windowTimer)
+  }
+  windowTimer = setTimeout(() => {
+    windowTimer = null
+    void taskStore.loadGantt(props.planId,
+      new Date(ganttStore.viewStart).toISOString(),
+      new Date(ganttStore.viewEnd).toISOString())
+      .then(() => drawDependencyLayer())
+      .catch(() => {
+        // 取数失败不打断界面：依赖线留着上一次的画布内容，只是不更新
+      })
+  }, 300)
 }
 
 // ------------------------------------------------------------------
@@ -241,6 +301,7 @@ let observer: ResizeObserver | null = null
 onMounted(() => {
   measure()
   recomputeLayout()
+  scheduleWindowLoad()
   if (typeof ResizeObserver !== 'undefined' && root.value) {
     observer = new ResizeObserver(measure)
     observer.observe(root.value)
@@ -250,10 +311,15 @@ onMounted(() => {
 onBeforeUnmount(() => {
   observer?.disconnect()
   observer = null
+  if (windowTimer) {
+    clearTimeout(windowTimer)
+    windowTimer = null
+  }
 })
 
 // 数据或缩放变了才重算布局；纵向滚动不重算（只重画）
 watch(() => taskStore.flatRows.length, recomputeLayout)
+watch(() => taskStore.dependencies, recomputeLayout)
 watch(() => ganttStore.scale, () => {
   recomputeLayout()
   drawBackgroundLayer()
@@ -264,6 +330,8 @@ watch(() => ganttStore.viewStart, () => {
   drawBarLayer()
   drawDependencyLayer()
   drawInteractionLayer()
+  // 视窗变了，按新视窗重取依赖
+  scheduleWindowLoad()
 })
 
 /** 对外暴露：测试与父组件可触发重绘与滚动。 */

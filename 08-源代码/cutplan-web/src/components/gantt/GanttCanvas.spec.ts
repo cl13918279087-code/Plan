@@ -35,13 +35,21 @@ vi.mock('./draw', async (importOriginal) => {
       calls.background++
       return actual.drawBackground(...args)
     },
-    drawDependencies: (...args: Parameters<typeof actual.drawDependencies>) => {
-      calls.dependencies++
-      return actual.drawDependencies(...args)
-    },
     drawInteraction: (...args: Parameters<typeof actual.drawInteraction>) => {
       calls.interaction++
       return actual.drawInteraction(...args)
+    },
+  }
+})
+
+// 依赖层在 T-S3-06 迁到了 DependencyLayer.ts，计数要挂在新模块上
+vi.mock('./DependencyLayer', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./DependencyLayer')>()
+  return {
+    ...actual,
+    drawDependencies: (...args: Parameters<typeof actual.drawDependencies>) => {
+      calls.dependencies++
+      return actual.drawDependencies(...args)
     },
   }
 })

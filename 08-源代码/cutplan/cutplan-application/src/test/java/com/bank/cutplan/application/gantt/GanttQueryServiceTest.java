@@ -1,0 +1,143 @@
+package com.bank.cutplan.application.gantt;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.bank.cutplan.plan.domain.Plan;
+import com.bank.cutplan.plan.domain.PlanStatus;
+import com.bank.cutplan.plan.domain.repository.PlanRepository;
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.task.domain.model.ChangeCause;
+import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.TaskId;
+import com.bank.cutplan.task.domain.model.TimeRange;
+import com.bank.cutplan.task.domain.model.WbsCode;
+import com.bank.cutplan.task.domain.repository.InMemoryDependencyRepository;
+import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * 甘特视窗取数（A-14）。
+ *
+ * <p>要守住三件事：视窗裁剪按「有交集」而不是「完全在内」（跨边界的任务
+ * 恰恰是用户最想看的）、分页不重不漏、依赖只回两端都在本页的。
+ */
+class GanttQueryServiceTest {
+
+    private static final Long PLAN_ID = 1L;
+    private static final Instant WINDOW_START = Instant.parse("2026-12-20T00:00:00Z");
+    private static final Instant WINDOW_END = Instant.parse("2026-12-21T00:00:00Z");
+
+    private InMemoryTaskRepository taskRepo;
+    private InMemoryDependencyRepository depRepo;
+    private GanttQueryService service;
+
+    @BeforeEach
+    void setUp() {
+        taskRepo = new InMemoryTaskRepository();
+        depRepo = new InMemoryDependencyRepository();
+        Plan plan = Plan.create("P-G", "甘特测试计划", "B-1",
+            TimeRange.of(WINDOW_START, WINDOW_END.plusSeconds(86400 * 3)), 1L);
+        plan.restoreIdentity(PLAN_ID, PlanStatus.DRAFT, 1L);
+        PlanRepository planRepo = id -> PLAN_ID.equals(id) ? Optional.of(plan) : Optional.empty();
+        service = new GanttQueryService(taskRepo, depRepo, planRepo);
+    }
+
+    @Test
+    @DisplayName("视窗取数：只回与视窗有交集的任务")
+    void onlyOverlappingTasks() {
+        taskRepo.save(task(1L, "2026-12-19T22:00:00Z", "2026-12-19T23:00:00Z"));
+        taskRepo.save(task(2L, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z"));
+        taskRepo.save(task(3L, "2026-12-21T22:00:00Z", "2026-12-21T23:00:00Z"));
+
+        GanttWindow window = service.load(PLAN_ID, WINDOW_START, WINDOW_END, 1, 100);
+
+        assertThat(window.tasks()).hasSize(1);
+        assertThat(window.tasks().get(0).taskPk()).isEqualTo(2L);
+        assertThat(window.total()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("跨边界的任务要算在内：它正是用户最想看到的那条")
+    void boundaryTasksAreIncluded() {
+        // 开始在视窗前、结束在视窗内
+        taskRepo.save(task(1L, "2026-12-19T23:00:00Z", "2026-12-20T01:00:00Z"));
+        // 开始在视窗内、结束在视窗后
+        taskRepo.save(task(2L, "2026-12-20T23:00:00Z", "2026-12-21T01:00:00Z"));
+
+        GanttWindow window = service.load(PLAN_ID, WINDOW_START, WINDOW_END, 1, 100);
+
+        assertThat(window.tasks()).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("分页：page/size 切片不重不漏")
+    void paginationCoversAll() {
+        for (long i = 1; i <= 5; i++) {
+            taskRepo.save(task(i, "2026-12-20T0" + i + ":00:00Z", "2026-12-20T0" + i + ":30:00Z"));
+        }
+
+        GanttWindow first = service.load(PLAN_ID, WINDOW_START, WINDOW_END, 1, 2);
+        GanttWindow second = service.load(PLAN_ID, WINDOW_START, WINDOW_END, 2, 2);
+        GanttWindow third = service.load(PLAN_ID, WINDOW_START, WINDOW_END, 3, 2);
+
+        assertThat(first.total()).isEqualTo(5);
+        assertThat(first.tasks()).hasSize(2);
+        assertThat(second.tasks()).hasSize(2);
+        assertThat(third.tasks()).hasSize(1);
+        // 三页拼起来正好 5 条，且不重复
+        long distinct = java.util.stream.Stream.of(first, second, third)
+            .flatMap(w -> w.tasks().stream())
+            .map(GanttWindow.GanttTask::taskPk)
+            .distinct()
+            .count();
+        assertThat(distinct).isEqualTo(5);
+    }
+
+    @Test
+    @DisplayName("依赖：只回两端都在本页的依赖")
+    void dependenciesAreFilteredByPage() {
+        taskRepo.save(task(1L, "2026-12-20T01:00:00Z", "2026-12-20T02:00:00Z"));
+        taskRepo.save(task(2L, "2026-12-20T03:00:00Z", "2026-12-20T04:00:00Z"));
+        taskRepo.save(task(3L, "2026-12-20T05:00:00Z", "2026-12-20T06:00:00Z"));
+        depRepo.seed(1L, PLAN_ID, 1L, 2L, 0);
+        depRepo.seed(2L, PLAN_ID, 2L, 3L, 0);
+
+        GanttWindow window = service.load(PLAN_ID, WINDOW_START, WINDOW_END, 1, 100);
+
+        assertThat(window.dependencies()).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("视窗边界反了：直接拒绝，不返回一个空窗口")
+    void invertedWindowIsRejected() {
+        assertThatThrownBy(() -> service.load(PLAN_ID, WINDOW_END, WINDOW_START, 1, 100))
+            .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    @DisplayName("单页条数有上限：不让前端一个 size 把库拖垮")
+    void pageSizeIsCapped() {
+        for (long i = 1; i <= 5; i++) {
+            taskRepo.save(task(i, "2026-12-20T0" + i + ":00:00Z", "2026-12-20T0" + i + ":30:00Z"));
+        }
+
+        GanttWindow window = service.load(PLAN_ID, WINDOW_START, WINDOW_END, 1, 999999);
+
+        assertThat(window.size()).isEqualTo(GanttQueryService.MAX_PAGE_SIZE);
+    }
+
+    private static Task task(long pk, String start, String finish) {
+        Task task = Task.create(PLAN_ID, TaskId.ofSequence(pk + 1), "任务" + pk, null,
+            WbsCode.root((int) pk), (int) pk);
+        task.restoreIdentity(pk, 0);
+        task.changeTime(TimeRange.of(Instant.parse(start), Instant.parse(finish)),
+            ChangeCause.MANUAL, true);
+        return task;
+    }
+}

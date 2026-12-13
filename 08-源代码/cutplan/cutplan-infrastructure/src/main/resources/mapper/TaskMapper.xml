@@ -78,6 +78,25 @@
   </select>
 
   <!--
+    甘特视窗取数（A-14，设计 §6.10.3）：视窗时间范围 + 分页。
+    裁剪条件是「与视窗有交集」：用「完全落在视窗内」会漏掉跨边界的任务，
+    而那正是用户最想看到的那条。
+  -->
+  <select id="findByPlanWindow" resultMap="TaskRowMap">
+    SELECT <include refid="cols"/> FROM task
+    WHERE plan_id = #{planId} AND deleted_at IS NULL
+    AND plan_finish >= #{windowStart} AND plan_start &lt;= #{windowEnd}
+    ORDER BY plan_start ASC, wbs_code ASC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="countByPlanWindow" resultType="int">
+    SELECT count(1) FROM task
+    WHERE plan_id = #{planId} AND deleted_at IS NULL
+    AND plan_finish >= #{windowStart} AND plan_start &lt;= #{windowEnd}
+  </select>
+
+  <!--
     重算结果批量写回（T-S2-10）：UNNEST 一次提交。
     每行带乐观锁条件，版本对不上的行更新不到，返回行数会少于入参条数。
     duration_minutes 传 null 表示该行工期不变（重算只挪时间）。

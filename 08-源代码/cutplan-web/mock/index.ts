@@ -82,6 +82,33 @@ function mockTasks(planId: number): MockTask[] {
   return tasks
 }
 
+/** 造一批示例依赖：相邻两两相连（形成一条链）。 */
+function mockDependencies(tasks: MockTask[]): Array<{
+  depId: number
+  predecessorId: number
+  successorId: number
+  depType: string
+  lagMinutes: number
+}> {
+  const deps: Array<{
+    depId: number
+    predecessorId: number
+    successorId: number
+    depType: string
+    lagMinutes: number
+  }> = []
+  for (let i = 1; i < tasks.length; i++) {
+    deps.push({
+      depId: i,
+      predecessorId: tasks[i - 1].taskPk,
+      successorId: tasks[i].taskPk,
+      depType: 'FS',
+      lagMinutes: 0,
+    })
+  }
+  return deps
+}
+
 function send(res: ServerResponse, status: number, body: string): void {
   res.statusCode = status
   res.setHeader('Content-Type', 'application/json; charset=utf-8')
@@ -118,6 +145,18 @@ function handle(res: ServerResponse, url: URL): boolean {
     const tasks = mockTasks(planId)
       .filter((t) => (parentPk ? t.parentPk === Number(parentPk) : t.parentPk === null))
     send(res, 200, envelope(tasks))
+    return true
+  }
+  if (/^\/plans\/\d+\/gantt$/.test(path)) {
+    const tasks = mockTasks(planId)
+    send(res, 200, envelope({
+      planId,
+      tasks,
+      dependencies: mockDependencies(tasks),
+      total: tasks.length,
+      page: Number(url.searchParams.get('page') ?? 1),
+      size: Number(url.searchParams.get('size') ?? 500),
+    }))
     return true
   }
   if (/^\/plans\/\d+\/reschedule\/preview$/.test(path)) {

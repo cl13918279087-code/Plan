@@ -2,6 +2,7 @@ package com.bank.cutplan.task.domain.repository;
 
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.WbsCode;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -36,6 +37,25 @@ public interface TaskRepository {
      * @param taskPks 任务主键集合；空集合直接返回空列表
      */
     List<Task> findByIds(Collection<Long> taskPks);
+
+    /**
+     * 取时间视窗内的任务（A-14 甘特视窗数据）。
+     *
+     * <p>甘特不用「一次性全量加载」：5000 任务全字段约 3MB JSON，首屏 2s 指标会破。
+     * 做法是「视窗时间范围 + 分页」，横向滚动时按新视窗重新取数，
+     * 已加载的保持在前端 Map 中不重复请求。
+     *
+     * <p>裁剪条件是「与视窗有交集」：{@code plan_finish >= viewStart 且 plan_start <= viewEnd}。
+     * 用「完全落在视窗内」会漏掉跨边界的任务——那正是用户最想看到的那条。
+     *
+     * @param limit  每页条数
+     * @param offset 偏移量
+     */
+    List<Task> findByPlanWindow(Long planId, Instant windowStart, Instant windowEnd,
+                                int limit, int offset);
+
+    /** 时间视窗内的任务总数（分页用）。 */
+    int countByPlanWindow(Long planId, Instant windowStart, Instant windowEnd);
 
     /**
      * 批量写回重算结果（T-S2-10，UNNEST 一次提交）。
