@@ -21,6 +21,17 @@ public interface ConstraintPolicy {
      */
     Instant adjustStart(Task task, Instant start);
 
+    /**
+     * 完成时刻是否违反约束，返回可读的告警文案；无违反返回空列表。
+     *
+     * <p>单独一个方法而不是在 {@link #adjustStart} 里前移，是因为 FNLT
+     * 只能告警：自动前移会沿着依赖链把一批任务整体拽前，现场看不懂结果。
+     */
+    default java.util.List<String> violations(Task task,
+                                              com.bank.cutplan.task.domain.model.TimeRange planned) {
+        return java.util.List.of();
+    }
+
     /** 不处理任何约束：仅用于 S2-05 的 FS 骨架与单元测试。 */
     static ConstraintPolicy none() {
         return (task, start) -> start;

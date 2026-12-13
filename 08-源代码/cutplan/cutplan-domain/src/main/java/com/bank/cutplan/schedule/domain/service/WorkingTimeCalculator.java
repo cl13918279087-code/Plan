@@ -32,6 +32,18 @@ public interface WorkingTimeCalculator {
      */
     Instant addWorking(Instant start, Duration working, Long calendarId);
 
+    /**
+     * 从 {@code finish} 往回推算「要在哪儿开工才能在此刻收工」。
+     *
+     * <p>只给 MFO（必须完成于）用：用户给的是完成时刻，排程需要的是开始时刻。
+     * 不能简单地 {@code finish - 工期}，因为区间里可能夹着午休、夜间和周末。
+     *
+     * @param finish    期望的完成时刻
+     * @param working   工期，必须非负
+     * @param calendarId 任务绑定的日历
+     */
+    Instant subtractWorking(Instant finish, Duration working, Long calendarId);
+
     /** 24×7 连续日历：不做顺延，工期按自然时间累加。用于无日历场景与算法基准。 */
     static WorkingTimeCalculator continuous() {
         return new WorkingTimeCalculator() {
@@ -43,6 +55,11 @@ public interface WorkingTimeCalculator {
             @Override
             public Instant addWorking(Instant start, Duration working, Long calendarId) {
                 return start.plus(working);
+            }
+
+            @Override
+            public Instant subtractWorking(Instant finish, Duration working, Long calendarId) {
+                return finish.minus(working);
             }
         };
     }

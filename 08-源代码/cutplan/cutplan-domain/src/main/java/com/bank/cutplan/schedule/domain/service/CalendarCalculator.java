@@ -103,6 +103,86 @@ public final class CalendarCalculator implements WorkingTimeCalculator {
         return cursor.toInstant();
     }
 
+    @Override
+    public Instant subtractWorking(Instant finish, Duration working, Long calendarId) {
+        Objects.requireNonNull(finish, "finish");
+        Objects.requireNonNull(working, "working");
+        if (working.isNegative() || working.isZero()) {
+            return alignStart(finish, calendarId);
+        }
+        PlanCalendar cal = resolve(calendarId);
+        if (isAlwaysOn(cal)) {
+            return finish.minus(working);
+        }
+
+        long remaining = working.toMinutes();
+        ZonedDateTime cursor = lastWorkingMoment(cal, finish.atZone(zone));
+        for (int guard = 0; remaining > 0; guard++) {
+            if (guard > MAX_DAYS * cal.workPeriods().size()) {
+                throw new BusinessException(ErrorCode.E10001,
+                    "日历无法容纳该工期，请检查工作日与工作时段配置");
+            }
+            WorkPeriod period = periodAtOrBefore(cal, cursor);
+            if (period == null) {
+                cursor = endOfPrevWorkingDay(cal, cursor.toLocalDate().minusDays(1));
+                continue;
+            }
+            ZonedDateTime periodStart = cursor.toLocalDate().atTime(period.start()).atZone(zone);
+            long available = Duration.between(periodStart, cursor).toMinutes();
+            if (available > 0 && remaining <= available) {
+                return cursor.minusMinutes(remaining).toInstant();
+            }
+            remaining -= Math.max(available, 0);
+            cursor = endOfPrevWorkingDay(cal, cursor.toLocalDate().minusDays(1));
+        }
+        return cursor.toInstant();
+    }
+
+    /** 不晚于 moment 的最近可工作时刻：已在上工时原样返回，否则退到上一段收工时刻。 */
+    private ZonedDateTime lastWorkingMoment(PlanCalendar cal, ZonedDateTime moment) {
+        LocalDate date = moment.toLocalDate();
+        LocalTime time = moment.toLocalTime();
+        for (int i = 0; i <= MAX_DAYS; i++) {
+            if (cal.isWorkingDay(date)) {
+                WorkPeriod period = periodAtOrBefore(cal, date.atTime(time).atZone(zone));
+                if (period != null) {
+                    return time.isAfter(period.end())
+                        ? date.atTime(period.end()).atZone(zone)
+                        : date.atTime(time).atZone(zone);
+                }
+            }
+            date = date.minusDays(1);
+            time = LocalTime.MAX;
+        }
+        throw new BusinessException(ErrorCode.E10001, "日历没有可用工作时段，排程无法推进");
+    }
+
+    /** 上一个工作日最后一段的收工时刻；找不到就抛（日历配错，不能静默兜底）。 */
+    private ZonedDateTime endOfPrevWorkingDay(PlanCalendar cal, LocalDate from) {
+        LocalDate date = from;
+        for (int i = 0; i <= MAX_DAYS; i++) {
+            if (cal.isWorkingDay(date)) {
+                List<WorkPeriod> periods = cal.workPeriods();
+                return date.atTime(periods.get(periods.size() - 1).end()).atZone(zone);
+            }
+            date = date.minusDays(1);
+        }
+        throw new BusinessException(ErrorCode.E10001, "日历没有可用工作日，排程无法推进");
+    }
+
+    /** cursor 所在或之前最近的工作时段；当天没有了返回 null。 */
+    private static WorkPeriod periodAtOrBefore(PlanCalendar cal, ZonedDateTime cursor) {
+        LocalTime time = cursor.toLocalTime();
+        WorkPeriod hit = null;
+        for (WorkPeriod p : cal.workPeriods()) {
+            if (time.isBefore(p.start())) {
+                break;
+            }
+            hit = p;
+        }
+        return hit;
+    }
+
     /** 时段结束后的下一个可开工时刻：同日下一段，否则下一个工作日首段。 */
     private ZonedDateTime nextMoment(PlanCalendar cal, ZonedDateTime periodEnd) {
         ZonedDateTime sameDay = nextPeriodStart(cal, periodEnd.toLocalDate(), periodEnd.toLocalTime());

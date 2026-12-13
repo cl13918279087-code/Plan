@@ -37,6 +37,9 @@ public final class Scheduler {
     /** 负 lag 被压到「前置开始」时产生的告警编号（前端/日志可识别）。 */
     public static final String WARN_NEGATIVE_LAG_CLAMPED = "SCHEDULE_NEGATIVE_LAG_CLAMPED";
 
+    /** 违反约束且不能自动修正时产生的告警编号（目前只有 FNLT 走这条）。 */
+    public static final String WARN_CONSTRAINT_VIOLATED = "SCHEDULE_CONSTRAINT_VIOLATED";
+
     private final WorkingTimeCalculator clock;
     private final ConstraintPolicy constraints;
 
@@ -127,6 +130,9 @@ public final class Scheduler {
         if (earliest.clampedByNegativeLag()) {
             warnings.add(new ScheduleWarning(pass.graph.pkAt(i), WARN_NEGATIVE_LAG_CLAMPED,
                 "负 lag 超过前置工期，开始时间被压到前置开始 " + start));
+        }
+        for (String detail : constraints.violations(task, after)) {
+            warnings.add(new ScheduleWarning(pass.graph.pkAt(i), WARN_CONSTRAINT_VIOLATED, detail));
         }
     }
 

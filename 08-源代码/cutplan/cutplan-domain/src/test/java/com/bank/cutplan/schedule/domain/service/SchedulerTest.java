@@ -7,6 +7,7 @@ import com.bank.cutplan.plan.domain.WorkPeriod;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult.TaskShift;
 import com.bank.cutplan.task.domain.model.ChangeCause;
+import com.bank.cutplan.task.domain.model.ConstraintType;
 import com.bank.cutplan.task.domain.model.DepType;
 import com.bank.cutplan.task.domain.model.Dependency;
 import com.bank.cutplan.task.domain.model.Duration;
@@ -79,6 +80,20 @@ class SchedulerTest {
         }
         DependencyGraph graph = DependencyGraph.build(pks, deps);
         Scheduler scheduler = new Scheduler(CalendarCalculator.of(calendar), ConstraintPolicy.none());
+        return scheduler.forwardPass(
+            TopoSort.of(graph), graph, byPk, deps, seeds, PROJECT_START);
+    }
+
+    /** 用指定的约束策略跑一次正推。 */
+    private static ScheduleResult runWithPolicy(ConstraintPolicy policy, Task a, Task b,
+                                                List<Long> seeds) {
+        List<Dependency> deps = List.of(fs(a.id(), b.id(), 0));
+        List<Long> pks = List.of(a.id(), b.id());
+        Map<Long, Task> byPk = new LinkedHashMap<>();
+        byPk.put(a.id(), a);
+        byPk.put(b.id(), b);
+        DependencyGraph graph = DependencyGraph.build(pks, deps);
+        Scheduler scheduler = new Scheduler(WorkingTimeCalculator.continuous(), policy);
         return scheduler.forwardPass(
             TopoSort.of(graph), graph, byPk, deps, seeds, PROJECT_START);
     }
@@ -267,6 +282,34 @@ class SchedulerTest {
 
         assertThat(after(result, 2).start())
             .isEqualTo(Instant.parse("2026-12-29T01:00:00Z"));   // 周二 09:00 +08:00
+    }
+
+    @Test
+    @DisplayName("SNET 在正推中抬高开始：后继按约束时刻开工")
+    void snetRaisesStartInsideForwardPass() {
+        Task a = task(1, "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z");
+        Task b = task(2, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        b.changeConstraint(ConstraintType.SNET, Instant.parse("2026-12-20T13:00:00Z"));
+        ScheduleResult resolved = runWithPolicy(
+            new ConstraintResolver(WorkingTimeCalculator.continuous()), a, b, List.of(1L));
+
+        // 无约束时 B 保持原值（不产生变更项），有 SNET 时被抬到 13:00
+        assertThat(resolved.changes()).extracting(TaskShift::taskPk).contains(2L);
+        assertThat(after(resolved, 2).start()).isEqualTo(Instant.parse("2026-12-20T13:00:00Z"));
+    }
+
+    @Test
+    @DisplayName("FNLT 被突破：正推只记告警，不把任务往前拽")
+    void fnltWarnsWithoutMoving() {
+        Task a = task(1, "2026-12-20T09:00:00Z", "2026-12-20T10:30:00Z");
+        Task b = task(2, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        b.changeConstraint(ConstraintType.FNLT, Instant.parse("2026-12-20T11:00:00Z"));
+        ScheduleResult result = runWithPolicy(
+            new ConstraintResolver(WorkingTimeCalculator.continuous()), a, b, List.of(1L));
+
+        assertThat(after(result, 2).start()).isEqualTo(Instant.parse("2026-12-20T10:30:00Z"));
+        assertThat(result.warnings()).hasSize(1);
+        assertThat(result.warnings().get(0).code()).isEqualTo(Scheduler.WARN_CONSTRAINT_VIOLATED);
     }
 
     @Test
