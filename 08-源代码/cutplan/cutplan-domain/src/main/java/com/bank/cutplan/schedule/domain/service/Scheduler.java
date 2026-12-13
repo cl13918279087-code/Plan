@@ -78,6 +78,7 @@ public final class Scheduler {
         long beginNs = System.nanoTime();
         int n = graph.size();
         BitSet closure = graph.closure(seeds);
+        long closureMs = (System.nanoTime() - beginNs) / 1_000_000;
         BitSet seedSet = seedIndexes(graph, seeds);
 
         Pass pass = new Pass(graph, tasksByPk, groupLags(deps), projectStart, n);
@@ -85,6 +86,7 @@ public final class Scheduler {
         List<ScheduleConflict> conflicts = new ArrayList<>();
         List<ScheduleWarning> warnings = new ArrayList<>();
 
+        long forwardBeginNs = System.nanoTime();
         for (int pos = 0; pos < order.size(); pos++) {
             int i = order.indexAt(pos);
             if (closure.get(i)) {
@@ -92,8 +94,9 @@ public final class Scheduler {
             }
         }
 
-        long costMs = (System.nanoTime() - beginNs) / 1_000_000;
-        return new ScheduleResult(changes, conflicts, warnings, closure.cardinality(), costMs);
+        long costMs = (System.nanoTime() - forwardBeginNs) / 1_000_000;
+        return new ScheduleResult(changes, conflicts, warnings, closure.cardinality(),
+            closureMs, costMs);
     }
 
     /** 处理一个闭包内节点：种子/锁定保持原值，其余按前置推导。 */

@@ -9,6 +9,7 @@ import com.bank.cutplan.schedule.domain.model.ChangeItem;
 import com.bank.cutplan.schedule.domain.model.ChangeSet;
 import com.bank.cutplan.schedule.domain.model.SchedulePreview;
 import com.bank.cutplan.schedule.domain.model.PreviewItem;
+import com.bank.cutplan.schedule.domain.model.ScheduleMetrics;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult.TaskShift;
 import com.bank.cutplan.schedule.domain.repository.ChangeSetRepository;
@@ -75,9 +76,11 @@ public class RescheduleService {
     private final AuditLogRepository auditLog;
     private final PreviewStore<SchedulePreview> previewStore;
     private final TopoOrderCache topoCache;
+    private final ScheduleMetricsRecorder metricsRecorder;
     private final java.time.Duration previewTtl;
 
     public RescheduleService(ReschedulePorts ports, TopoOrderCache topoCache,
+                              ScheduleMetricsRecorder metricsRecorder,
                               java.time.Duration previewTtl) {
         this.taskRepo = ports.taskRepo();
         this.depRepo = ports.depRepo();
@@ -87,6 +90,7 @@ public class RescheduleService {
         this.auditLog = ports.auditLog();
         this.previewStore = ports.previewStore();
         this.topoCache = Objects.requireNonNull(topoCache, "topoCache");
+        this.metricsRecorder = Objects.requireNonNull(metricsRecorder, "metricsRecorder");
         this.previewTtl = Objects.requireNonNull(previewTtl, "previewTtl");
     }
 
@@ -107,6 +111,7 @@ public class RescheduleService {
         if (seeds.isEmpty()) {
             throw new BusinessException(ErrorCode.E10001, "重算预览至少需要一个变更种子");
         }
+        long beginNs = System.nanoTime();
 
         Plan plan = loadEditablePlan(planId);
         Map<Long, Task> tasks = loadTasks(planId);
@@ -118,17 +123,26 @@ public class RescheduleService {
         List<SeedDiff> seedDiffs = applySeeds(tasks, seeds, cause, clock);
 
         DependencyGraph graph = DependencyGraph.build(tasks.keySet(), deps);
+        long topoBeginNs = System.nanoTime();
         TopoSort.TopoOrder order = topoCache.get(planId, plan.planVersion(),
             () -> TopoSort.of(graph));
+        long topoMs = (System.nanoTime() - topoBeginNs) / 1_000_000;
 
         Scheduler scheduler = new Scheduler(clock, constraints);
         ScheduleResult result = scheduler.forwardPass(order, graph, tasks, deps,
             seedPks(seedDiffs), plan.cutoverWindow().start());
 
+        long serializeBeginNs = System.nanoTime();
         SchedulePreview preview = buildPreview(planId, cause, seedDiffs, result, tasks);
         String token = newToken();
         previewStore.put(scopeOf(planId), token, preview, previewTtl);
-        return toResult(token, preview);
+        long serializeMs = (System.nanoTime() - serializeBeginNs) / 1_000_000;
+
+        ScheduleMetrics metrics = new ScheduleMetrics(result.closureMs(), topoMs,
+            result.forwardMs(), serializeMs, (System.nanoTime() - beginNs) / 1_000_000);
+        metricsRecorder.record(planId, metrics, result.closureSize(),
+            preview.changedTaskCount());
+        return toResult(token, preview, metrics);
     }
 
     /**
@@ -379,12 +393,13 @@ public class RescheduleService {
         return instant == null ? null : instant.toString();
     }
 
-    private PreviewResult toResult(String token, SchedulePreview preview) {
+    private PreviewResult toResult(String token, SchedulePreview preview,
+                                   ScheduleMetrics metrics) {
         PreviewResult.PreviewSummary summary = new PreviewResult.PreviewSummary(
             preview.changedTaskCount(), preview.conflicts().size(),
             preview.totalDurationDeltaMinutes());
         return new PreviewResult(token, (int) previewTtl.toSeconds(), summary,
-            preview.items(), preview.conflicts(), preview.warnings());
+            preview.items(), preview.conflicts(), preview.warnings(), metrics);
     }
 
     // ------------------------------------------------------------------

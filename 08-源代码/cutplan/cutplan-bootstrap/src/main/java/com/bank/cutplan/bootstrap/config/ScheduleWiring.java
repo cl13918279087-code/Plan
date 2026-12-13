@@ -2,6 +2,7 @@ package com.bank.cutplan.bootstrap.config;
 
 import com.bank.cutplan.application.schedule.ReschedulePorts;
 import com.bank.cutplan.application.schedule.RescheduleService;
+import com.bank.cutplan.application.schedule.ScheduleMetricsRecorder;
 import com.bank.cutplan.application.schedule.UndoService;
 import com.bank.cutplan.application.schedule.TopoOrderCache;
 import com.bank.cutplan.infrastructure.audit.persistence.AuditLogMapper;
@@ -91,11 +92,18 @@ public class ScheduleWiring {
     }
 
     @Bean
+    public ScheduleMetricsRecorder scheduleMetricsRecorder() {
+        return new ScheduleMetricsRecorder();
+    }
+
+    @Bean
     public RescheduleService rescheduleService(ReschedulePorts ports,
                                                TopoOrderCache topoCache,
+                                               ScheduleMetricsRecorder metricsRecorder,
                                                @Value("${cutplan.schedule.preview-ttl-seconds:300}")
                                                long previewTtlSeconds) {
-        return new RescheduleService(ports, topoCache, Duration.ofSeconds(previewTtlSeconds));
+        return new RescheduleService(ports, topoCache, metricsRecorder,
+            Duration.ofSeconds(previewTtlSeconds));
     }
 
     @Bean

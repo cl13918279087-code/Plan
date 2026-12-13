@@ -20,7 +20,7 @@ class ChangeSetTest {
     private static final long PLAN_ID = 1L;
 
     private static ScheduleResult resultWith(List<ScheduleResult.TaskShift> shifts) {
-        return new ScheduleResult(shifts, List.of(), List.of(), shifts.size(), 1L);
+        return new ScheduleResult(shifts, List.of(), List.of(), shifts.size(), 0L, 1L);
     }
 
     private static TimeRange range(String startIso, String finishIso) {

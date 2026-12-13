@@ -24,6 +24,11 @@
       <groupId>org.springframework</groupId>
       <artifactId>spring-tx</artifactId>
     </dependency>
+    <!-- 排程四段耗时的日志输出（设计 §2.7：排程必须打四段耗时） -->
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
+    </dependency>
     <dependency>
       <groupId>com.bank.cutplan</groupId>
       <artifactId>cutplan-domain</artifactId>

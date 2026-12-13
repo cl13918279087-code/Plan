@@ -10,6 +10,7 @@ import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.schedule.domain.model.ChangeField;
 import com.bank.cutplan.schedule.domain.model.PreviewItem;
+import com.bank.cutplan.schedule.domain.model.ScheduleMetrics;
 import com.bank.cutplan.schedule.domain.model.SchedulePreview;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult.ConflictType;
 import com.bank.cutplan.schedule.domain.repository.InMemoryChangeSetRepository;
@@ -73,7 +74,7 @@ class RescheduleServiceTest {
         plan = buildPlan();
         service = new RescheduleService(new ReschedulePorts(taskRepo, depRepo, planRepo(plan),
             calendarRepo(buildCalendar()), changeSetRepo, auditLog, previewStore),
-            new TopoOrderCache(), PREVIEW_TTL);
+            new TopoOrderCache(), new ScheduleMetricsRecorder(), PREVIEW_TTL);
     }
 
     @AfterEach
@@ -234,6 +235,29 @@ class RescheduleServiceTest {
 
         assertThatThrownBy(() -> service.preview(PLAN_ID, List.of(), ChangeCause.MANUAL, 9L))
             .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    @DisplayName("四段耗时齐全：每次重算都带 closure/topo/forward/serialize")
+    void everyRecomputeReportsFourSegments() {
+        seedChain();
+
+        PreviewResult result = service.preview(PLAN_ID,
+            List.of(SeedChange.withTime(1L, Instant.parse("2026-12-20T10:30:00Z"),
+                Instant.parse("2026-12-20T11:30:00Z"))),
+            ChangeCause.MANUAL, 9L);
+
+        ScheduleMetrics metrics = result.metrics();
+        assertThat(metrics).isNotNull();
+        assertThat(metrics.closureMs()).isNotNegative();
+        assertThat(metrics.topoMs()).isNotNegative();
+        assertThat(metrics.forwardMs()).isNotNegative();
+        assertThat(metrics.serializeMs()).isNotNegative();
+        assertThat(metrics.totalMs()).isNotNegative();
+        // 日志行必须是 key=value，采集侧要按字段切分出直方图
+        assertThat(metrics.describe())
+            .contains("closureMs=").contains("topoMs=")
+            .contains("forwardMs=").contains("serializeMs=").contains("totalMs=");
     }
 
     // ------------------------------------------------------------------

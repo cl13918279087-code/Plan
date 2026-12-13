@@ -15,12 +15,17 @@ import java.util.List;
  *
  * <p>为什么不直接在 Task 上改时间：正推是纯计算，落库由 T-S2-09/T-S2-10 的预览与应用负责。
  * 让计算顺手写库，会让「预览」这个功能根本没法实现。
+ *
+ * <p>{@code closureMs} 与 {@code forwardMs} 分开报：闭包是位图 BFS，
+ * 正推是逐节点推算，两者的耗时特征完全不同，混在一起就看不出是「图太大」
+ * 还是「日历算得慢」。
  */
 public record ScheduleResult(
     List<TaskShift> changes,
     List<ScheduleConflict> conflicts,
     List<ScheduleWarning> warnings,
     int closureSize,
+    long closureMs,
     long forwardMs
 ) {
 
