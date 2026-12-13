@@ -256,6 +256,9 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
 - **预览不落库**：`preview()` 只算不写；写库只在 `apply()`，单事务。
 - **审计逐条记**：before_data/after_data 存 jsonb，记「哪个任务的哪个字段、旧值新值」，不写概括句。
 - **审计与业务同事务**：审计写失败必须让业务回滚，不允许「业务成功但审计丢了」。
+- **父 pom 必须开编译器的 `-parameters`**：Spring MVC 的 `@PathVariable` / `@RequestParam` 不写参数名时靠反射取参数名，取不到则**每个带路径变量的请求运行时全挂**（D13）。本项目用自有 parent 而非 spring-boot-starter-parent，这个开关得自己开。
+- **控制器要有 HTTP 契约测试**：路径变量、错误码→状态码映射、请求体形状，这些只有真打一次 HTTP 才验得出来；编译与单测都发现不了。
+- **MockMvc standaloneSetup 要显式给消息转换器**：默认转换器不注册 JavaTimeModule，`Instant` 字段解析失败会被当成 500。
 - **审计表只追加**：DDL 挂了触发器拦 UPDATE/DELETE，测试清表只能用 `TRUNCATE`。
 - **拓扑序缓存按 `plan_version` 比对**，且**失败结果绝不缓存**（否则「修好依赖仍报环」）。
 - **7×24 日历特判**：`isAlwaysOn` → 纯加减。`PlanCalendar.continuous()` 的时段只能写 `00:00–23:59`，按半开区间算每天少 1 分钟，几百天累计偏 1 小时。

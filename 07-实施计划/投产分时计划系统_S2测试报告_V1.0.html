@@ -98,7 +98,7 @@ td.num { text-align: right; white-space: nowrap; }
 
 <h2>3. 用例总览</h2>
 <div class="kpi">
-<div><b>344</b><span>用例总数</span></div>
+<div><b>353</b><span>用例总数</span></div>
 <div><b>0</b><span>失败 / 错误</span></div>
 <div><b>38ms</b><span>重算预览 P95（预算 3000ms）</span></div>
 <div><b>≤15ms</b><span>内存计算（预算 100ms）</span></div>
@@ -109,9 +109,10 @@ td.num { text-align: right; white-space: nowrap; }
 <tbody>
 <tr><td>cutplan-domain</td><td class="num">228</td><td class="num ok">0</td><td>值对象、Task 不变式、依赖/环/图/拓扑、正推、日历、约束、变更集、黄金用例</td></tr>
 <tr><td>cutplan-application</td><td class="num">63</td><td class="num ok">0</td><td>任务命令、结构变更、重算预览、重算应用、多级撤销</td></tr>
+<tr><td>cutplan-adapter-web</td><td class="num">9</td><td class="num ok">0</td><td>排程/撤销 HTTP 契约（MockMvc）、任务接口路径变量冒烟</td></tr>
 <tr><td>cutplan-bootstrap</td><td class="num">5</td><td class="num ok">0</td><td>ArchUnit 分层规则（L1–L6）</td></tr>
 <tr><td>cutplan-infrastructure</td><td class="num">48</td><td class="num ok">0</td><td>仓储真库 IT（含 UNNEST 批量写、审计只追加、Redis 令牌）、性能 IT</td></tr>
-<tr><td><b>合计</b></td><td class="num"><b>344</b></td><td class="num ok"><b>0</b></td><td>—</td></tr>
+<tr><td><b>合计</b></td><td class="num"><b>353</b></td><td class="num ok"><b>0</b></td><td>—</td></tr>
 </tbody>
 </table>
 </div>
@@ -233,6 +234,7 @@ td.num { text-align: right; white-space: nowrap; }
 <tr><td>D10</td><td><code>DependencyGraph</code> / <code>TopoSort</code> 落在 <code>task.domain.service</code>，与设计 §3.1 不符</td><td>T-S2-04 自查</td><td>归位到 <code>schedule.domain.service</code></td><td><span class="warn">低</span>（架构一致性）</td></tr>
 <tr><td>D11</td><td>撤销时「这一项没出现在变更集里」与「这一项的值是 null」被混为一谈，会误清空计划时间</td><td>T-S2-11 自查</td><td>用 <code>FieldValue(present, value)</code> 严格区分</td><td><span class="bad">高</span>（误删时间）</td></tr>
 <tr><td>D12</td><td>应用层依赖过多导致构造函数超 Checkstyle 参数上限（9 &gt; 7）</td><td>构建门禁</td><td>引入参数对象 <code>ReschedulePorts</code></td><td><span class="warn">低</span>（工程规范）</td></tr>
+<tr><td>D13</td><td><b>父 pom 未开编译器的 <code>-parameters</code> 开关</b>，Spring MVC 的 <code>@PathVariable</code> 反射取不到参数名，运行时<b>每个带路径变量的请求全挂</b>（IllegalArgumentException）</td><td>补控制器的 HTTP 契约测试时暴露</td><td>父 pom 的 maven-compiler-plugin 开启 <code>&lt;parameters&gt;true&lt;/parameters&gt;</code></td><td><span class="bad">高</span>（所有接口不可用），且编译与单测均发现不了——此前控制器零测试</td></tr>
 </tbody>
 </table>
 </div>
@@ -248,7 +250,7 @@ td.num { text-align: right; white-space: nowrap; }
 <tr><td>内存计算耗时</td><td>≤ 100ms</td><td>≤ 15ms</td><td><span class="ok">✅</span></td></tr>
 <tr><td>架构约束</td><td>ArchUnit L1–L6 全绿</td><td>5 条规则全绿</td><td><span class="ok">✅</span></td></tr>
 <tr><td>代码风格</td><td>Checkstyle 0 违规</td><td>0 违规</td><td><span class="ok">✅</span></td></tr>
-<tr><td>全量用例</td><td>无失败</td><td>344 例 0 失败</td><td><span class="ok">✅</span></td></tr>
+<tr><td>全量用例</td><td>无失败</td><td>353 例 0 失败</td><td><span class="ok">✅</span></td></tr>
 </tbody>
 </table>
 </div>
@@ -265,14 +267,14 @@ td.num { text-align: right; white-space: nowrap; }
 <tr><td>R4</td><td>目标环境 Redis 未就绪</td><td>预览令牌无法落 Redis</td><td>依赖 T-S0-01 环境审批；本机已装 Redis 8.12.2 并跑通 IT</td><td>实施组 / 运维</td></tr>
 <tr><td>R5</td><td>Micrometer 指标未接入</td><td>只有日志与响应体里的耗时，无直方图</td><td>S5 接入观测栈时替换 <code>ScheduleMetricsRecorder</code></td><td>实施组</td></tr>
 <tr><td>R6</td><td>撤销预览「之后还有 N 次修订」按「之后的非撤销变更数」计</td><td>与设计文字略有出入（撤销记录不计入）</td><td>已在实现与本报告中明确口径；若业务要求含撤销记录，改一处 SQL</td><td>项目组</td></tr>
-<tr><td>R7</td><td>前端（A-10/A-11/A-12 控制器）尚未实现</td><td>预览与应用目前只能由服务层调用</td><td>S3 阶段补 adapter 层控制器</td><td>实施组</td></tr>
+<tr><td>R7</td><td>前端界面（S3）尚未开工</td><td>排程与撤销目前只能用 HTTP 接口驱动</td><td>后端接口（A-10/A-11/A-12/A-12b）已就绪，S3 阶段做前端</td><td>实施组</td></tr>
 <tr><td>R8</td><td>本地消息表（<code>msg_outbox</code>）尚未写入</td><td>WebSocket 广播暂不可用</td><td>S3-11 协同刷新阶段实现</td><td>实施组</td></tr>
 </tbody>
 </table>
 </div>
 
 <h2>10. 结论</h2>
-<p>S2 的 14 个任务全部完成，<b>344 条用例全绿、Checkstyle 0 违规、ArchUnit 5 条规则全绿</b>；5000 任务 / 15000 依赖规模下重算预览 P95 <b>38ms</b>（预算 3000ms），内存计算 <b>≤15ms</b>（预算 100ms）；设计 §5.4.9 的 9 条必测用例逐条通过。</p>
+<p>S2 的 14 个任务全部完成，<b>353 条用例全绿、Checkstyle 0 违规、ArchUnit 5 条规则全绿</b>；5000 任务 / 15000 依赖规模下重算预览 P95 <b>38ms</b>（预算 3000ms），内存计算 <b>≤15ms</b>（预算 100ms）；设计 §5.4.9 的 9 条必测用例逐条通过。</p>
 <p>技术侧 M3 门禁全部达成。<b>唯一未闭合项是流程性的「业务方签字确认排程口径」</b>，黄金用例数据已就绪（<code>cutplan-domain/src/test/resources/golden/</code>），建议提交业务方逐条确认，确认后即可关闭 M3 并进入 S3「甘特与协同」。</p>
 
 <h2>附录 A：构建与验证命令</h2>

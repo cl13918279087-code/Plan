@@ -110,6 +110,20 @@
 
   <build>
     <plugins>
+      <!--
+        -parameters：保留方法参数名。
+        Spring MVC 的 @PathVariable / @RequestParam 在不写参数名时靠反射取参数名，
+        编译期不开这个开关就取不到，运行时每个带路径变量的请求都会抛
+        IllegalArgumentException。Jackson 反序列化普通 POJO 也依赖它。
+        （本项目用自有 parent 而不是 spring-boot-starter-parent，这个开关必须自己开。）
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <configuration>
+          <parameters>true</parameters>
+        </configuration>
+      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-checkstyle-plugin</artifactId>
@@ -136,6 +150,11 @@
     </plugins>
     <pluginManagement>
       <plugins>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <version>3.13.0</version>
+        </plugin>
         <plugin>
           <groupId>org.springframework.boot</groupId>
           <artifactId>spring-boot-maven-plugin</artifactId>
