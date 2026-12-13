@@ -4,6 +4,7 @@ import { useGanttStore } from '@/stores/ganttStore'
 import { useTaskStore } from '@/stores/taskStore'
 import { computeLayout, hitTest, type LayoutResult, type LayoutTask } from '@/utils/layout'
 import { parseTime } from '@/utils/time'
+import TimeAxis from './TimeAxis.vue'
 import { drawBackground, drawBars, drawDependencies, drawInteraction } from './draw'
 
 /**
@@ -38,6 +39,9 @@ const emit = defineEmits<{
   (e: 'scroll-sync', offset: number): void
   (e: 'hit', result: ReturnType<typeof hitTest>): void
 }>()
+
+/** 时间轴高度（两档刻度各 18px）。画布区要从它下面开始。 */
+const AXIS_HEIGHT = 36
 
 const ganttStore = useGanttStore()
 const taskStore = useTaskStore()
@@ -223,7 +227,7 @@ function measure(): void {
     return
   }
   width.value = el.clientWidth
-  height.value = el.clientHeight
+  height.value = Math.max(0, el.clientHeight - AXIS_HEIGHT)
   drawBackgroundLayer()
   drawBarLayer()
   drawDependencyLayer()
@@ -273,6 +277,13 @@ defineExpose({
 
 <template>
   <div ref="root" class="gantt" @mousemove="onMouseMove">
+    <div class="gantt__axis">
+      <TimeAxis
+        :view-start="ganttStore.viewStart"
+        :view-end="ganttStore.viewEnd"
+        :scale="ganttStore.scale"
+      />
+    </div>
     <canvas ref="bgCanvas" class="gantt__layer gantt__layer--bg"></canvas>
     <canvas ref="barCanvas" class="gantt__layer gantt__layer--bar"></canvas>
     <canvas ref="depCanvas" class="gantt__layer gantt__layer--dep"></canvas>
@@ -292,9 +303,21 @@ defineExpose({
   background: #fff;
 }
 
+.gantt__axis {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 36px;
+  z-index: 2;
+}
+
 .gantt__layer {
   position: absolute;
-  inset: 0;
+  top: 36px;
+  left: 0;
+  right: 0;
+  bottom: 0;
   pointer-events: none;
 }
 
@@ -305,7 +328,10 @@ defineExpose({
 
 .gantt__scroll {
   position: absolute;
-  inset: 0;
+  top: 36px;
+  left: 0;
+  right: 0;
+  bottom: 0;
   overflow: auto;
 }
 
