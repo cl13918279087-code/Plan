@@ -219,29 +219,30 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 - T-S2-08 变更集模型与持久化 —— ✅ `18958bc`
 - T-S2-09 重算预览（previewToken + Redis）—— ✅ `f9b3fb0`
 - T-S2-10 重算应用（版本校验 + UNNEST + 审计）—— ✅ `de0ca64`
-- T-S2-11 多级撤销 —— ⏳ **下一个**
-- T-S2-12 四段耗时埋点 —— ⏳
-- T-S2-13 黄金用例集 —— ⏳
-- T-S2-14 S2 回归与 M3 验收 —— ⏳
+- T-S2-11 多级撤销 —— ✅ `70e5433`
+- T-S2-12 四段耗时埋点 —— ✅ `91dc196`
+- T-S2-13 黄金用例集 —— ✅ `1d4e2fe`
+- T-S2-14 S2 回归与 M3 验收 —— ✅ 见 S2 测试报告 V1.0
 
-当前测试基线：**domain 221 例 + application 53 例 + bootstrap ArchUnit 5 例 + infrastructure IT 44 例**（含真 Redis 4 例、真 PG 44 例），Checkstyle 0 违规。
+**S2 已关闭（14/14）**。M3 **有条件通过**：技术门禁全部达成，硬条件「业务方签字确认排程口径」待外部确认（黄金用例数据已就绪）。
+
+当前测试基线：**domain 228 例 + application 63 例 + bootstrap ArchUnit 5 例 + infrastructure IT 48 例 = 344 例**，Checkstyle 0 违规。
+重算性能（5000 任务 / 14997 依赖，真库）：**P95 = 38ms**（预算 3000ms），内存计算 **≤15ms**（预算 100ms）。
 
 ### 提交链（新→旧）
-S2：`de0ca64` T-S2-10 → `f9b3fb0` T-S2-09 → `18958bc` T-S2-08 → `976cae6` T-S2-07 → `8c9f851` T-S2-06 → `1581ad9` T-S2-04/05 → `ad9e078` T-S2-04 → `b94cbd7` T-S2-02/03 → `516611e` T-S2-01
+S2：`1d4e2fe` T-S2-13 → `91dc196` T-S2-12 → `70e5433` T-S2-11 → `de0ca64` T-S2-10 → `f9b3fb0` T-S2-09 → `18958bc` T-S2-08 → `976cae6` T-S2-07 → `8c9f851` T-S2-06 → `1581ad9` T-S2-04/05 → `ad9e078` T-S2-04 → `b94cbd7` T-S2-02/03 → `516611e` T-S2-01
 S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工作空间迁移 → `295d4ce` T-S1-08 → `5d1fe34` T-S1-07 → `b20c412` 回填清单+记忆 → `8353c50` T-S1-06 → `7d7960a` T-S1-05 → `65641db` T-S1-04 → `f11b6eb` T-S1-03 → `fc4fd14` T-S1-02 补 I-3 → `adce4a8` T-S1-02 Task 聚合根 → `1ea6608` 包结构对齐+ArchUnit 修复 → `6eff5fd` T-S1-01 值对象 → `c7bf224` S0 骨架 → `08d90db` DD-2/6/7 → `d818778` 确认单 002 V1.0
 
 ---
 
 ## 8. 下一步（按序执行）
 
-1. **T-S2-11 多级撤销**（A-12 预览 + A-12b 提交）：`undo.max_steps=20`、跨他人变更提示、乐观锁校验、回退生成新变更集；验收：连续回退 3 步、超出步数拒绝、跨越他人变更可回退并提示、版本冲突整次失败、预览过期重取（覆盖 AC-21）。
-2. **T-S2-12 四段耗时埋点**（closureMs/topoMs/forwardMs/serializeMs）。
-3. **T-S2-13 黄金用例集**（6 组：链式/菱形/夜间日历/中段锁定/强制开始/5000 基准），需业务方签字。
-4. **T-S2-14 S2 回归与 M3 验收**（5000 任务 P95 ≤3s）。
-5. M3 门禁前需补的两项（S1 报告 §8 已登记）：IT 容器化（T-S0-02 流水线落地后改 Testcontainers/CI 起 PG）、性能在 M2 联调环境复测。
-6. 回写详细设计 §3.3：修 Infrastructure 层访问规则与 bootstrap 装配的矛盾，与 `ArchitectureTest` 对齐。
-7. 补 CONTRIBUTING.md + PR 模板，收尾 T-S0-02。
-8. 持久化 `JAVA_HOME` + `mvn` PATH（`~/.zshrc` 或项目 `env.sh`）。
+1. **业务方签字确认排程口径**（M3 硬条件）：黄金用例数据在 `08-源代码/cutplan/cutplan-domain/src/test/resources/golden/`，逐条确认后归档；签字前 M3 不关闭。
+2. **进入 S3「甘特与协同」**：读清单 §S3 从 T-S3-01 起连续实施（前端工程 → 任务树 → 甘特画布 → 拖拽 → 协同刷新）。
+3. M3 门禁前需补的两项（S1 报告 §8 已登记）：IT 容器化（T-S0-02 流水线落地后改 Testcontainers/CI 起 PG）、性能在 M2 联调环境复测。
+4. 回写详细设计 §3.3：修 Infrastructure 层访问规则与 bootstrap 装配的矛盾，与 `ArchitectureTest` 对齐。
+5. 补 CONTRIBUTING.md + PR 模板，收尾 T-S0-02。
+6. 持久化 `JAVA_HOME` + `mvn` PATH（`~/.zshrc` 或项目 `env.sh`）。
 
 ---
 
@@ -254,13 +255,19 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
 - **预览结果放服务端**：令牌 `preview:{planId}:{token}`，TTL 5 分钟（`cutplan.schedule.preview-ttl-seconds`），`GETDEL` 原子取删防重放；撤销预览 TTL 3 分钟（`cutplan.undo.preview-ttl-seconds`）。
 - **预览不落库**：`preview()` 只算不写；写库只在 `apply()`，单事务。
 - **审计逐条记**：before_data/after_data 存 jsonb，记「哪个任务的哪个字段、旧值新值」，不写概括句。
+- **审计与业务同事务**：审计写失败必须让业务回滚，不允许「业务成功但审计丢了」。
 - **审计表只追加**：DDL 挂了触发器拦 UPDATE/DELETE，测试清表只能用 `TRUNCATE`。
 - **拓扑序缓存按 `plan_version` 比对**，且**失败结果绝不缓存**（否则「修好依赖仍报环」）。
 - **7×24 日历特判**：`isAlwaysOn` → 纯加减。`PlanCalendar.continuous()` 的时段只能写 `00:00–23:59`，按半开区间算每天少 1 分钟，几百天累计偏 1 小时。
 - **全程 `ZonedDateTime` 在计划时区推进**，不用 `Instant.plus` 加片（跨零点/时区会把日历边界算错）。
 - **FNLT 只告警绝不自动前移**（业务确认 2026-12-12）：自动前移会沿依赖链把一批任务整体拽前，现场无法解释。
 - **Checkstyle 参数上限 7**：依赖多时用参数对象（`ReschedulePorts`），不要拆成多个互相搭配的构造函数。
-- **审计与业务同事务**：审计写失败必须让业务回滚，不允许「业务成功但审计丢了」。
+- **撤销窗口按「原始变更集（cause≠UNDO）的倒数第 N 个」算**，不按「还没被撤销的有几个」算——后者随回退滑动，永远触发不了 `undo.max_steps` 上限。
+- **撤销时区分「这一项没出现」与「这一项的值是 null」**：后者是首次排程的任务，回退要清空计划时间；用 `FieldValue(present, value)` 表达。
+- **预览载荷按用途分型**：`PreviewStore<T>` 泛型化，重算预览装 `SchedulePreview`，撤销预览装 `UndoTicket`；两者语义不同，硬塞进一个类型只会得到一堆可空字段。
+- **黄金用例以 JSON 数据文件交付**（`cutplan-domain/src/test/resources/golden/`）：签的是数据文件不是代码；规则变更必须先改数据再改实现。
+- **5000 基准用例的输入用「生成规则」描述**（第 i 个任务顺延 i 个工期），不用 5000 行 JSON。
+- **性能 IT 必断言「影响任务数」**：否则图没建对时耗时数字仍然漂亮，指标失去意义。
 
 ---
 

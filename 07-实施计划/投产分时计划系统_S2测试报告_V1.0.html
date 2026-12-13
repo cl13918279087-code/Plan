@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>投产分时计划系统 · S2 阶段测试报告</title>
+<style>
+:root { --ink:#1a1a1a; --muted:#5b6472; --line:#d7dce5; --brand:#1F3864; --brand2:#2E5496; --zebra:#f4f7fb; --ok:#1f7a4d; --warn:#9a6200; }
+* { box-sizing: border-box; }
+body { margin:0; padding:0; background:#eceff4;
+  font-family: "PingFang SC","Songti SC","Microsoft YaHei",-apple-system,sans-serif;
+  color:var(--ink); line-height:1.75; font-size:15px; }
+.page { max-width: 1080px; margin: 0 auto; background:#fff; padding: 56px 64px 80px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+h1 { font-size: 27px; color: var(--brand); margin: 0 0 26px; padding-bottom: 14px;
+  border-bottom: 3px solid var(--brand); font-weight: 700; letter-spacing:.5px; }
+h2 { font-size: 21px; color: var(--brand); margin: 44px 0 16px; padding-left: 12px;
+  border-left: 5px solid var(--brand2); font-weight: 700; }
+h3 { font-size: 17px; color: var(--brand2); margin: 30px 0 12px; font-weight: 700; }
+p { margin: 10px 0; text-align: justify; }
+hr { border: none; border-top: 1px solid var(--line); margin: 34px 0; }
+ul { margin: 10px 0 10px 4px; padding-left: 22px; }
+li { margin: 6px 0; }
+blockquote { margin: 14px 0; padding: 10px 16px; background:#f6f8fb;
+  border-left: 4px solid #b8c4d9; color: var(--muted); }
+code { background:#f1f3f7; border:1px solid #e2e6ee; border-radius:4px;
+  padding: 1px 5px; font-family: "SF Mono",Menlo,Consolas,monospace; font-size: 13px; color:#b3306b; }
+a { color: var(--brand2); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.table-wrap { overflow-x: auto; margin: 14px 0 22px; }
+pre.ascii { background:#f7f9fc; border:1px solid #dde3ec; border-left:4px solid var(--brand2);
+  border-radius:4px; padding:16px 18px; overflow-x:auto; margin:16px 0 22px;
+  font-family:"SF Mono",Menlo,Consolas,"Courier New",monospace; font-size:12.2px;
+  line-height:1.55; color:#22303f; white-space:pre; }
+pre.ascii code { background:none; border:none; padding:0; color:inherit; font-size:inherit; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+thead th { background: var(--brand); color: #fff; font-weight: 600; text-align: left;
+  padding: 9px 11px; border: 1px solid var(--brand); white-space: nowrap; }
+tbody td { padding: 8px 11px; border: 1px solid var(--line); vertical-align: top; }
+tbody tr:nth-child(even) { background: var(--zebra); }
+td.num { text-align: right; white-space: nowrap; }
+.ok { color: var(--ok); font-weight: 700; }
+.warn { color: var(--warn); font-weight: 700; }
+.bad { color: #b3261e; font-weight: 700; }
+.kpi { display:flex; gap:16px; flex-wrap:wrap; margin:18px 0 26px; }
+.kpi div { flex:1 1 190px; border:1px solid var(--line); border-top:4px solid var(--brand2);
+  border-radius:6px; padding:14px 16px; background:#fbfcfe; }
+.kpi b { display:block; font-size:24px; color:var(--brand); line-height:1.3; }
+.kpi span { font-size:12.5px; color:var(--muted); }
+.foot { margin-top:44px; padding-top:16px; border-top:1px solid var(--line);
+  color:var(--muted); font-size:12.5px; }
+</style>
+</head>
+<body>
+<div class="page">
+
+<h1>投产分时计划系统 · S2 阶段测试报告</h1>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>项</th><th>值</th></tr></thead>
+<tbody>
+<tr><td>文档编号</td><td>TP-CUT-PLAN-S2-V1.0</td></tr>
+<tr><td>版本</td><td>V1.0</td></tr>
+<tr><td>阶段</td><td>S2 依赖与排程（W5–W8，14 个任务）</td></tr>
+<tr><td>报告日期</td><td>2026-12-13</td></tr>
+<tr><td>关联门禁</td><td><b>M3 排程可信</b>：黄金用例全绿、业务方签字确认规则</td></tr>
+<tr><td>代码基线</td><td><code>1d4e2fe</code>（T-S2-13）→ <code>91dc196</code>（T-S2-12）→ <code>70e5433</code>（T-S2-11）→ <code>de0ca64</code>（T-S2-10）→ <code>f9b3fb0</code>（T-S2-09）→ <code>18958bc</code>（T-S2-08）→ <code>976cae6</code>（T-S2-07）→ <code>8c9f851</code>（T-S2-06）→ <code>1581ad9</code>（T-S2-04/05）→ <code>ad9e078</code>（T-S2-04）→ <code>b94cbd7</code>（T-S2-02/03）→ <code>516611e</code>（T-S2-01）</td></tr>
+<tr><td>结论</td><td><span class="warn">有条件通过</span>：技术门禁全部达成，M3 硬条件「业务方签字」待外部确认</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>1. 测试范围与目标</h2>
+<p>S2 交付的是系统的<b>排程内核</b>：依赖模型、环检测、依赖图、拓扑排序、正推算法、日历计算、约束处理、变更集、预览与应用、多级撤销、性能埋点与黄金用例集。</p>
+<p>本阶段要回答三个问题：</p>
+<ol>
+<li><b>算得对不对</b> —— 排程规则是否与需求 §4.4.2 / 设计 §5.4.5 一致（多前置取最晚、锁定不动、约束优先、跨日历顺延、负 lag 截断）；</li>
+<li><b>改得安全吗</b> —— 并发改动会不会互相覆盖，预览会不会误落库，撤销能不能原样还原；</li>
+<li><b>够快吗</b> —— 5000 任务 / 15000 依赖规模下，一次重算预览能否落在 3 秒预算内。</li>
+</ol>
+<p>同时验证架构约束（ArchUnit 五条）与代码风格（Checkstyle 0 违规）未因 S2 的新增代码破例。</p>
+
+<h2>2. 测试环境</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>项</th><th>值</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>JDK</td><td>17.0.21.1（<code>/opt/homebrew/opt/openjdk@17</code>）</td><td>与交付环境一致</td></tr>
+<tr><td>Maven</td><td>3.9.9（<code>~/tools/apache-maven-3.9.9</code>）</td><td>华为云镜像</td></tr>
+<tr><td>PostgreSQL</td><td>15.20（<code>cutplan_test</code>）</td><td><b>真实库</b>，Flyway 建表，测试前清表</td></tr>
+<tr><td>Redis</td><td>8.12.2（6379）</td><td><b>真实 Redis</b>，预览令牌的集成验证</td></tr>
+<tr><td>Docker</td><td>daemon 未运行</td><td>故 IT 未用 Testcontainers，直接连本地库</td></tr>
+</tbody>
+</table>
+</div>
+<blockquote>环境限制与 S1 报告一致：IT 未容器化、性能为本地单机直连。两项均记入第 9 节遗留风险，需在 M6 前于联调环境复测。</blockquote>
+
+<h2>3. 用例总览</h2>
+<div class="kpi">
+<div><b>344</b><span>用例总数</span></div>
+<div><b>0</b><span>失败 / 错误</span></div>
+<div><b>38ms</b><span>重算预览 P95（预算 3000ms）</span></div>
+<div><b>≤15ms</b><span>内存计算（预算 100ms）</span></div>
+</div>
+<div class="table-wrap">
+<table>
+<thead><tr><th>模块</th><th>用例数</th><th>失败</th><th>覆盖内容</th></tr></thead>
+<tbody>
+<tr><td>cutplan-domain</td><td class="num">228</td><td class="num ok">0</td><td>值对象、Task 不变式、依赖/环/图/拓扑、正推、日历、约束、变更集、黄金用例</td></tr>
+<tr><td>cutplan-application</td><td class="num">63</td><td class="num ok">0</td><td>任务命令、结构变更、重算预览、重算应用、多级撤销</td></tr>
+<tr><td>cutplan-bootstrap</td><td class="num">5</td><td class="num ok">0</td><td>ArchUnit 分层规则（L1–L6）</td></tr>
+<tr><td>cutplan-infrastructure</td><td class="num">48</td><td class="num ok">0</td><td>仓储真库 IT（含 UNNEST 批量写、审计只追加、Redis 令牌）、性能 IT</td></tr>
+<tr><td><b>合计</b></td><td class="num"><b>344</b></td><td class="num ok"><b>0</b></td><td>—</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>4. 功能验证明细</h2>
+
+<h3>4.1 依赖与图（T-S2-01 ~ T-S2-04）</h3>
+<div class="table-wrap">
+<table>
+<thead><tr><th>任务</th><th>验收点</th><th>验证方式</th><th>结果</th></tr></thead>
+<tbody>
+<tr><td>T-S2-01</td><td>同类型重复依赖被唯一约束拦截</td><td><code>DependencyRepositoryIT</code>（真库）</td><td><span class="ok">✅</span> <code>uk_dep</code> 抛 E30303；反向边不算重复</td></tr>
+<tr><td>T-S2-02</td><td>自环/成环均拒绝，错误含环路径</td><td><code>CycleDetectorTest</code> 8 例</td><td><span class="ok">✅</span> E30301 + 可读路径（如 <code>A→B→C→A</code>）</td></tr>
+<tr><td>T-S2-03</td><td>5000/15000 建图 &lt; 5ms、闭包 &lt; 2ms</td><td><code>DependencyGraphTest</code> 9 例</td><td><span class="ok">✅</span> CSR + 反向图 + BitSet 闭包</td></tr>
+<tr><td>T-S2-04</td><td>全图拓扑 &lt; 3ms，有环抛 E30301</td><td><code>TopoSortTest</code> 10 例 + <code>TopoOrderCacheTest</code></td><td><span class="ok">✅</span> 按 <code>plan_version</code> 缓存；<b>失败结果不缓存</b></td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>4.2 正推与日历（T-S2-05 ~ T-S2-07）</h3>
+<div class="table-wrap">
+<table>
+<thead><tr><th>任务</th><th>验收点</th><th>验证方式</th><th>结果</th></tr></thead>
+<tbody>
+<tr><td>T-S2-05</td><td>FS 公式与设计 §5.4.5 对表；多前置取最晚；负 lag 不产生负工期</td><td><code>SchedulerTest</code> 11 例 + 黄金 <code>chain</code>/<code>diamond</code></td><td><span class="ok">✅</span> 负 lag 截断到前置开始并记 <code>SCHEDULE_NEGATIVE_LAG_CLAMPED</code></td></tr>
+<tr><td>T-S2-06</td><td>跨零点、节假日用例通过</td><td><code>CalendarCalculatorTest</code> 11 例 + 黄金 <code>night-calendar</code></td><td><span class="ok">✅</span> 跨周末顺延到周一 09:00；节假日整天跳过</td></tr>
+<tr><td>T-S2-07</td><td>FNLT 只告警不前移；锁定节点时间不变</td><td><code>ConstraintResolverTest</code> 10 例 + 黄金 <code>mid-lock</code>/<code>forced-start</code></td><td><span class="ok">✅</span> FNLT 绝不自动前移；锁定冲突记 <code>CONSTRAINT_BROKEN</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>4.3 变更集、预览与应用（T-S2-08 ~ T-S2-10）</h3>
+<div class="table-wrap">
+<table>
+<thead><tr><th>任务</th><th>验收点</th><th>验证方式</th><th>结果</th></tr></thead>
+<tbody>
+<tr><td>T-S2-08</td><td>变更项含 before / after / afterVersion</td><td><code>ChangeSetTest</code> 10 例 + <code>ChangeSetRepositoryIT</code> 8 例</td><td><span class="ok">✅</span> <code>uk_change_undone</code> 拦重复撤销并翻成 E30401；撤销栈跳过 <code>cause=UNDO</code> 自身</td></tr>
+<tr><td>T-S2-09</td><td>预览不落库，令牌 5 分钟过期</td><td><code>RescheduleServiceTest</code> 10 例 + <code>RedisPreviewStoreIT</code> 4 例（真 Redis）</td><td><span class="ok">✅</span> 预览后任务时间与版本均未变；令牌到期即失效；<code>GETDEL</code> 原子取删</td></tr>
+<tr><td>T-S2-10</td><td>任一行版本漂移整体回滚并返回 409</td><td><code>RescheduleServiceTest</code> 5 例 + <code>ScheduleUpdateBatchIT</code> 5 例</td><td><span class="ok">✅</span> 版本漂移抛 E30220 且<b>一个字段都不写</b>；UNNEST 1000 行/批</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>4.4 多级撤销（T-S2-11）</h3>
+<div class="table-wrap">
+<table>
+<thead><tr><th>验收点</th><th>用例</th><th>结果</th></tr></thead>
+<tbody>
+<tr><td>连续回退 3 步</td><td><code>undoThreeStepsInARow</code></td><td><span class="ok">✅</span> 每步回到该步之前的值，版本继续往前走</td></tr>
+<tr><td>超出步数拒绝</td><td><code>exceedingMaxStepsIsRejected</code></td><td><span class="ok">✅</span> <code>max_steps=2</code> 时第 3 步抛 E30402</td></tr>
+<tr><td>跨越他人变更可回退并提示</td><td><code>interveningChangesAreReported</code></td><td><span class="ok">✅</span> 预览给出「之后还有 N 次修订」</td></tr>
+<tr><td>版本冲突整次失败</td><td><code>versionDriftFailsEverything</code></td><td><span class="ok">✅</span> 抛 E30403，任务时间与变更集均未动</td></tr>
+<tr><td>预览过期重取</td><td><code>expiredTicketMustBeRefreshed</code></td><td><span class="ok">✅</span> 抛 E30410</td></tr>
+<tr><td>二次确认</td><td><code>withoutConfirmationNothingHappens</code></td><td><span class="ok">✅</span> 缺 <code>confirmed</code> 抛 E30411</td></tr>
+<tr><td>预览与提交不一致</td><td><code>mismatchedChangeSetIsRejected</code></td><td><span class="ok">✅</span> 抛 E30412</td></tr>
+<tr><td>回退生成新变更集</td><td><code>undoCreatesNewChangeSet</code></td><td><span class="ok">✅</span> 原变更集保留并标记 <code>undone_by</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>4.5 埋点与黄金用例（T-S2-12 ~ T-S2-13）</h3>
+<div class="table-wrap">
+<table>
+<thead><tr><th>任务</th><th>验收点</th><th>验证方式</th><th>结果</th></tr></thead>
+<tbody>
+<tr><td>T-S2-12</td><td>每次重算四段耗时齐全</td><td><code>everyRecomputeReportsFourSegments</code></td><td><span class="ok">✅</span> <code>closureMs / topoMs / forwardMs / serializeMs</code> + 墙钟总耗时</td></tr>
+<tr><td>T-S2-13</td><td>6 组黄金用例全部通过</td><td><code>GoldenCaseTest</code> 7 例</td><td><span class="ok">✅</span> 链式 / 菱形 / 夜间日历 / 中段锁定 / 强制开始 / 5000 基准</td></tr>
+</tbody>
+</table>
+</div>
+<p>黄金用例以 JSON 数据文件形式落在 <code>cutplan-domain/src/test/resources/golden/</code>，<b>签的是数据文件不是代码</b>：规则变更必须先改用例数据再改实现，杜绝「实现改了、期望没改」的口径漂移。</p>
+
+<h2>5. 性能实测（M3 门禁证据）</h2>
+<p><code>ReschedulePerfIT</code> 连真实 PostgreSQL，5000 任务 / 14997 条依赖，种子取首节点使闭包覆盖全图（断言重算影响 <b>4999</b> 个任务，确保图确实建对），预热 1 轮后连测 20 轮取 P95。</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>指标</th><th>预算</th><th>实测</th><th>结论</th></tr></thead>
+<tbody>
+<tr><td>重算预览端到端 P95</td><td>≤ 3000ms</td><td><b>38ms</b>（最大 44ms）</td><td><span class="ok">✅</span> 约 79 倍余量</td></tr>
+<tr><td>内存计算（闭包 + 正推）</td><td>≤ 100ms</td><td><b>最大 15ms</b></td><td><span class="ok">✅</span> 约 6.7 倍余量</td></tr>
+<tr><td>5000 任务纯计算（黄金基准，单轮）</td><td>&lt; 50ms</td><td>&lt; 50ms（断言内）</td><td><span class="ok">✅</span></td></tr>
+</tbody>
+</table>
+</div>
+<blockquote>本数据为<b>本地单机直连</b>结果，热缓存、无网络跳数。真实生产环境有多跳网络、冷缓存与并发负载，需在 M2/M3 联调环境复测后归档（见第 9 节）。</blockquote>
+
+<h2>6. 排程规则验证（设计 §5.4.9 必测用例逐条对照）</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>设计 §5.4.9 必测用例</th><th>覆盖位置</th><th>结论</th></tr></thead>
+<tbody>
+<tr><td>FS 链 A→B→C，改 A 工期 +60 → B、C 均后移 60</td><td>黄金 <code>chain.json</code></td><td><span class="ok">✅</span></td></tr>
+<tr><td>两条 FS 指向同一后继，其中一条带 lag +120 → 取较晚者</td><td><code>SchedulerTest.multiplePredecessorsTakeLatest</code></td><td><span class="ok">✅</span></td></tr>
+<tr><td>FS 带负 lag（-30）→ 后继提前 30 分钟开始，不产生负工期</td><td><code>SchedulerTest.negativeLagAllowsEarlyStart</code></td><td><span class="ok">✅</span></td></tr>
+<tr><td>三条 FS 前置，其中一条被锁定 → 锁定节点作基准参与 max</td><td><code>SchedulerTest.lockedNodeConflictIsReported</code> + 黄金 <code>mid-lock.json</code></td><td><span class="ok">✅</span></td></tr>
+<tr><td>锁定节点在闭包内 → 时间不变，下游按其时间重算</td><td>黄金 <code>mid-lock.json</code></td><td><span class="ok">✅</span></td></tr>
+<tr><td>加一条 A→A 的自环 → E30301</td><td><code>Dependency.create</code> 单测 + <code>CycleDetectorTest</code></td><td><span class="ok">✅</span></td></tr>
+<tr><td>加一条形成环的依赖 → 加依赖时即拒绝（非重算时才发现）</td><td><code>CycleDetectorTest</code>（反向加边、跨三层）</td><td><span class="ok">✅</span></td></tr>
+<tr><td>5000 任务全链路重算 &lt; 1s（内存计算 &lt; 50ms）</td><td>黄金 <code>bench5000.json</code> + <code>ReschedulePerfIT</code></td><td><span class="ok">✅</span></td></tr>
+<tr><td>重算期间他人改同一任务 → 提交时 409</td><td><code>RescheduleServiceTest.versionDriftIsRejected</code></td><td><span class="ok">✅</span></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>7. 缺陷与修复档案（S2 期间）</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>#</th><th>缺陷</th><th>发现方式</th><th>修复</th><th>影响</th></tr></thead>
+<tbody>
+<tr><td>D1</td><td><code>CalendarCalculator.addWorking</code> 的 <code>day--</code> 写法使循环无界，工期超日历容量时挂死</td><td>T-S2-06 单测</td><td>改为 <code>for + guard</code>，超容量抛 E10001</td><td><span class="bad">高</span>（线程挂死）</td></tr>
+<tr><td>D2</td><td>7×24 日历按 <code>00:00–23:59</code> 半开区间计，每天少 1 分钟，几百天累计偏 1 小时</td><td>T-S2-06 单测</td><td><code>isAlwaysOn</code> 特判走纯加减</td><td><span class="bad">高</span>（排期系统性偏移）</td></tr>
+<tr><td>D3</td><td>级联写回若用 <code>Task.changeTime</code>，工期会被重置为区间自然长度，跨午休任务的工作量凭空变大</td><td>T-S2-10 设计复核</td><td>新增 <code>Task.applySchedule</code>：只挪时间、不动工期</td><td><span class="bad">高</span>（工作量失真）</td></tr>
+<tr><td>D4</td><td><code>ChangeSet.fromScheduleResult</code> 按区间自然长度误发工期项，撤销会把从未改过的工期改回去</td><td>T-S2-08 自查</td><td>正推不改工期字段，不发工期项</td><td><span class="bad">高</span>（撤销不可逆）</td></tr>
+<tr><td>D5</td><td><code>ChangeSet.diff</code> 在 <code>before == null</code>（首次排程）时同样误发工期项</td><td>T-S2-11 复核</td><td>首次排程不发工期项</td><td><span class="warn">中</span></td></tr>
+<tr><td>D6</td><td>预览令牌用 <code>GET</code> + <code>DEL</code> 两步实现，并发提交可能取到两次</td><td>T-S2-09 自查</td><td>改用 Redis <code>GETDEL</code> 原子取删</td><td><span class="bad">高</span>（重放双写）</td></tr>
+<tr><td>D7</td><td>撤销窗口若按「还没被撤销的有几个」计算，会随回退滑动，永远触发不了 <code>undo.max_steps</code></td><td>T-S2-11 设计推演</td><td>改为按「原始变更集（cause≠UNDO）的倒数第 N 个」计算</td><td><span class="bad">高</span>（步数上限形同虚设）</td></tr>
+<tr><td>D8</td><td>批量写回未带乐观锁条件，他人并发修改会被覆盖</td><td>T-S2-10 自查</td><td>每行 <code>WHERE id = ? AND version = ?</code>，返回行数不足即判定漂移并回滚</td><td><span class="bad">高</span>（并发丢数据）</td></tr>
+<tr><td>D9</td><td>6 个集成测试的清库语句缺 <code>DELETE FROM plan_calendar</code>，外键挡住 <code>DELETE FROM plan</code></td><td>T-S2-09 IT 报错</td><td>统一补齐</td><td><span class="warn">中</span>（测试相互污染）</td></tr>
+<tr><td>D10</td><td><code>DependencyGraph</code> / <code>TopoSort</code> 落在 <code>task.domain.service</code>，与设计 §3.1 不符</td><td>T-S2-04 自查</td><td>归位到 <code>schedule.domain.service</code></td><td><span class="warn">低</span>（架构一致性）</td></tr>
+<tr><td>D11</td><td>撤销时「这一项没出现在变更集里」与「这一项的值是 null」被混为一谈，会误清空计划时间</td><td>T-S2-11 自查</td><td>用 <code>FieldValue(present, value)</code> 严格区分</td><td><span class="bad">高</span>（误删时间）</td></tr>
+<tr><td>D12</td><td>应用层依赖过多导致构造函数超 Checkstyle 参数上限（9 &gt; 7）</td><td>构建门禁</td><td>引入参数对象 <code>ReschedulePorts</code></td><td><span class="warn">低</span>（工程规范）</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>8. M3 门禁逐条结论</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>门禁条目</th><th>要求</th><th>实际</th><th>结论</th></tr></thead>
+<tbody>
+<tr><td>黄金用例全绿</td><td>6 组全通过</td><td>6/6 通过（链式 / 菱形 / 夜间日历 / 中段锁定 / 强制开始 / 5000 基准）</td><td><span class="ok">✅</span></td></tr>
+<tr><td>业务方签字确认规则</td><td>逐条确认排程口径</td><td><b>待办</b>：用例数据已就绪，需业务侧确认后归档</td><td><span class="warn">⏳ 未完成（M3 硬条件）</span></td></tr>
+<tr><td>5000 任务重算 P95</td><td>≤ 3s</td><td>38ms</td><td><span class="ok">✅</span></td></tr>
+<tr><td>内存计算耗时</td><td>≤ 100ms</td><td>≤ 15ms</td><td><span class="ok">✅</span></td></tr>
+<tr><td>架构约束</td><td>ArchUnit L1–L6 全绿</td><td>5 条规则全绿</td><td><span class="ok">✅</span></td></tr>
+<tr><td>代码风格</td><td>Checkstyle 0 违规</td><td>0 违规</td><td><span class="ok">✅</span></td></tr>
+<tr><td>全量用例</td><td>无失败</td><td>344 例 0 失败</td><td><span class="ok">✅</span></td></tr>
+</tbody>
+</table>
+</div>
+<p><b>结论：有条件通过。</b> 技术侧门禁全部达成，M3 的两个硬条件中，「黄金用例全绿」已达成，<b>「业务方签字确认规则」尚待外部确认</b>——这是流程性依赖，无法由开发单方面完成。</p>
+
+<h2>9. 遗留问题与风险</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>#</th><th>事项</th><th>影响</th><th>应对</th><th>责任方</th></tr></thead>
+<tbody>
+<tr><td>R1</td><td><b>业务方未签字确认排程口径</b></td><td>M3 门禁不能关闭</td><td>黄金用例数据已就绪，提交业务方逐条确认并归档</td><td>业务方 / 项目组</td></tr>
+<tr><td>R2</td><td>IT 未容器化（Docker daemon 未运行）</td><td>环境差异可能掩盖问题</td><td>T-S0-02 流水线落地后改 Testcontainers / CI 起 PG</td><td>实施组</td></tr>
+<tr><td>R3</td><td>性能数据为本地单机直连、热缓存</td><td>生产多跳网络下可能显著变差</td><td>M2/M3 联调环境复测 5000 任务 P95</td><td>实施组</td></tr>
+<tr><td>R4</td><td>目标环境 Redis 未就绪</td><td>预览令牌无法落 Redis</td><td>依赖 T-S0-01 环境审批；本机已装 Redis 8.12.2 并跑通 IT</td><td>实施组 / 运维</td></tr>
+<tr><td>R5</td><td>Micrometer 指标未接入</td><td>只有日志与响应体里的耗时，无直方图</td><td>S5 接入观测栈时替换 <code>ScheduleMetricsRecorder</code></td><td>实施组</td></tr>
+<tr><td>R6</td><td>撤销预览「之后还有 N 次修订」按「之后的非撤销变更数」计</td><td>与设计文字略有出入（撤销记录不计入）</td><td>已在实现与本报告中明确口径；若业务要求含撤销记录，改一处 SQL</td><td>项目组</td></tr>
+<tr><td>R7</td><td>前端（A-10/A-11/A-12 控制器）尚未实现</td><td>预览与应用目前只能由服务层调用</td><td>S3 阶段补 adapter 层控制器</td><td>实施组</td></tr>
+<tr><td>R8</td><td>本地消息表（<code>msg_outbox</code>）尚未写入</td><td>WebSocket 广播暂不可用</td><td>S3-11 协同刷新阶段实现</td><td>实施组</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>10. 结论</h2>
+<p>S2 的 14 个任务全部完成，<b>344 条用例全绿、Checkstyle 0 违规、ArchUnit 5 条规则全绿</b>；5000 任务 / 15000 依赖规模下重算预览 P95 <b>38ms</b>（预算 3000ms），内存计算 <b>≤15ms</b>（预算 100ms）；设计 §5.4.9 的 9 条必测用例逐条通过。</p>
+<p>技术侧 M3 门禁全部达成。<b>唯一未闭合项是流程性的「业务方签字确认排程口径」</b>，黄金用例数据已就绪（<code>cutplan-domain/src/test/resources/golden/</code>），建议提交业务方逐条确认，确认后即可关闭 M3 并进入 S3「甘特与协同」。</p>
+
+<h2>附录 A：构建与验证命令</h2>
+<pre class="ascii"><code>export JAVA_HOME=/opt/homebrew/opt/openjdk@17
+export PATH=$HOME/tools/apache-maven-3.9.9/bin:$PATH
+export LC_ALL=en_US.UTF-8
+
+# 全量单测（domain + application + bootstrap ArchUnit）
+~/tools/apache-maven-3.9.9/bin/mvn -o -pl cutplan-domain,cutplan-application,\
+cutplan-infrastructure,cutplan-bootstrap -am test
+
+# 集成测试（连真实 PostgreSQL + Redis）
+~/tools/apache-maven-3.9.9/bin/mvn -o -pl cutplan-infrastructure -am test \
+  -Dtest='*IT' -Dsurefire.failIfNoSpecifiedTests=false
+
+# 代码风格
+~/tools/apache-maven-3.9.9/bin/mvn -o -pl cutplan-domain,cutplan-application,\
+cutplan-infrastructure,cutplan-bootstrap -am checkstyle:check</code></pre>
+
+<h2>附录 B：用例与文件位置</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>内容</th><th>路径</th></tr></thead>
+<tbody>
+<tr><td>黄金用例数据（6 组）</td><td><code>08-源代码/cutplan/cutplan-domain/src/test/resources/golden/*.json</code></td></tr>
+<tr><td>黄金用例执行</td><td><code>…/schedule/domain/golden/GoldenCaseTest.java</code></td></tr>
+<tr><td>正推 / 日历 / 约束用例</td><td><code>…/cutplan-domain/src/test/java/com/bank/cutplan/schedule/domain/service/</code></td></tr>
+<tr><td>预览 / 应用 / 撤销用例</td><td><code>…/cutplan-application/src/test/java/com/bank/cutplan/application/schedule/</code></td></tr>
+<tr><td>仓储与性能 IT</td><td><code>…/cutplan-infrastructure/src/test/java/com/bank/cutplan/infrastructure/</code></td></tr>
+<tr><td>实施任务清单</td><td><code>07-实施计划/投产分时计划系统_实施任务清单_V1.0.md</code></td></tr>
+<tr><td>项目持久化记忆</td><td><code>PROJECT_MEMORY.md</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="foot">投产分时计划系统 · S2 阶段测试报告 V1.0 · TP-CUT-PLAN-S2-V1.0 · 2026-12-13</div>
+
+</div>
+</body>
+</html>
