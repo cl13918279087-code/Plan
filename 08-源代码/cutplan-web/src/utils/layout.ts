@@ -20,6 +20,8 @@ export interface LayoutTask {
   /** 进度 0~100。 */
   progress: number
   timeLocked: boolean
+  /** 是否有未处理的冲突（锁定节点被上游挤掉等）：画红色角标。 */
+  hasConflict: boolean
 }
 
 /** 一根任务条的位置与尺寸。 */
@@ -38,6 +40,7 @@ export interface BarLayout {
   isMilestone: boolean
   progress: number
   timeLocked: boolean
+  hasConflict: boolean
 }
 
 /** 布局输入。 */
@@ -107,6 +110,7 @@ export function computeLayout(input: LayoutInput): LayoutResult {
       isMilestone: task.isMilestone,
       progress: task.progress,
       timeLocked: task.timeLocked,
+      hasConflict: task.hasConflict,
     }
     bars.push(bar)
     byPk.set(task.pk, bar)

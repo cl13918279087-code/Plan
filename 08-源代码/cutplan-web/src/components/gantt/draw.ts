@@ -1,4 +1,5 @@
-import { MILESTONE_SIZE, type BarLayout } from '@/utils/layout'
+import { PALETTE } from '@/utils/color'
+import type { BarLayout } from '@/utils/layout'
 
 /**
  * 画布绘制（T-S3-03，设计 §9.3.1）。
@@ -9,6 +10,8 @@ import { MILESTONE_SIZE, type BarLayout } from '@/utils/layout'
  * <p>绘制函数只依赖一个窄接口 {@link Canvas2D}，不依赖真实的
  * {@code CanvasRenderingContext2D}：这样单测能塞一个计数用的假上下文，
  * 断言「某一层确实没被重绘」，而不是靠肉眼看截图。
+ *
+ * <p>条层的绘制在 {@code BarRenderer.ts}（六种视觉状态单独一个模块）。
  */
 
 /** 绘制用到的画布上下文最小接口。 */
@@ -29,27 +32,16 @@ export interface Canvas2D {
   setLineDash?(segments: number[]): void
   translate?(x: number, y: number): void
   setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void
+  arc(x: number, y: number, radius: number, startAngle: number, endAngle: number): void
   fillStyle: string | CanvasGradient | CanvasPattern
   strokeStyle: string | CanvasGradient | CanvasPattern
   lineWidth: number
   font: string
   textBaseline: string
 }
-/** 配色（设计 §9.1 的 color.ts 尚未拆分，先集中在此）。 */
-export const PALETTE = {
-  bar: '#2e5496',
-  barSummary: '#1f3864',
-  barProgress: '#7aa2d6',
-  barLocked: '#9a6200',
-  barMilestone: '#b3261e',
-  grid: '#e4e8ef',
-  gridMajor: '#cfd6e2',
-  nonWorking: '#f4f7fb',
-  today: '#b3261e',
-  dependency: '#8a93a5',
-  selection: '#f0a020',
-  hover: '#dbe6f7',
-}
+
+/** 配色集中在 color.ts：甘特上颜色的业务含义不能散在各处。 */
+export { PALETTE } from '@/utils/color'
 
 /** 背景层参数。 */
 export interface BackgroundParams {
@@ -119,66 +111,6 @@ export function drawBackground(ctx: Canvas2D, params: BackgroundParams): void {
     ctx.lineTo(x, height)
     ctx.stroke()
   }
-}
-
-/** 条层参数。 */
-export interface BarsParams {
-  /** 画布宽高。 */
-  width: number
-  height: number
-  /** 纵向滚动偏移（像素）：可见行在整表里的起点。 */
-  scrollTop: number
-  rowHeight: number
-  /** 可见区的起始行索引（含预渲染）。 */
-  startRow: number
-  /** 可见区的结束行索引（含预渲染）。 */
-  endRow: number
-  /** 条层横向偏移（左侧行号列宽度）。 */
-  offsetX: number
-}
-
-/**
- * 条层：任务条、进度、里程碑菱形。
- *
- * <p>只画可见区间内的行：5000 行全量重绘是 12ms，而可见的三十几行不到 1ms。
- */
-export function drawBars(ctx: Canvas2D, bars: BarLayout[], params: BarsParams): void {
-  const { width, height, scrollTop, rowHeight, startRow, endRow, offsetX } = params
-  ctx.clearRect(offsetX, 0, width, height)
-  ctx.textBaseline = 'middle'
-
-  for (const bar of bars) {
-    if (bar.rowIndex < startRow || bar.rowIndex > endRow) {
-      continue
-    }
-    const y = bar.y - scrollTop
-    if (bar.isMilestone) {
-      drawMilestone(ctx, bar.x + offsetX, y + rowHeight / 2)
-      continue
-    }
-    const height = Math.max(6, Math.min(14, rowHeight - 12))
-    const top = y + (rowHeight - height) / 2
-    ctx.fillStyle = bar.timeLocked ? PALETTE.barLocked
-      : (bar.isSummary ? PALETTE.barSummary : PALETTE.bar)
-    ctx.fillRect(bar.x + offsetX, top, bar.width, height)
-
-    if (bar.progress > 0 && bar.progress < 100) {
-      ctx.fillStyle = PALETTE.barProgress
-      ctx.fillRect(bar.x + offsetX, top, (bar.width * bar.progress) / 100, height)
-    }
-  }
-}
-
-/** 里程碑画成菱形：一眼能和普通条区分开。 */
-function drawMilestone(ctx: Canvas2D, centerX: number, centerY: number): void {
-  ctx.fillStyle = PALETTE.barMilestone
-  ctx.beginPath()
-  ctx.moveTo(centerX, centerY - MILESTONE_SIZE)
-  ctx.lineTo(centerX + MILESTONE_SIZE, centerY)
-  ctx.lineTo(centerX, centerY + MILESTONE_SIZE)
-  ctx.lineTo(centerX - MILESTONE_SIZE, centerY)
-  ctx.closePath()
-  ctx.fill()
 }
 
 /** 依赖线的折线路径。 */

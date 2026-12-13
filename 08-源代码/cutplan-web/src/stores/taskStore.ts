@@ -22,6 +22,8 @@ export const useTaskStore = defineStore('task', () => {
   const collapsed = ref(new Set<number>())
   /** 本地未提交的编辑。 */
   const dirtyIds = ref(new Set<number>())
+  /** 有未处理冲突的任务主键（重算预览返回的 conflicts）。 */
+  const conflictPks = ref(new Set<number>())
   /** 全部已加载任务的主键顺序（按 WBS）。 */
   const orderedPks = ref<number[]>([])
 
@@ -116,6 +118,16 @@ export const useTaskStore = defineStore('task', () => {
     dirtyIds.value = next
   }
 
+  /**
+   * 记录冲突任务。
+   *
+   * <p>冲突来自重算预览的返回（锁定节点被上游挤掉等）：
+   * 任务本身没坏，但需要人看一眼，所以画红色角标而不改颜色。
+   */
+  function setConflicts(pks: number[]): void {
+    conflictPks.value = new Set(pks)
+  }
+
   /** 清掉已提交的脏标记。 */
   function clearDirty(pk: number): void {
     const next = new Set(dirtyIds.value)
@@ -129,12 +141,14 @@ export const useTaskStore = defineStore('task', () => {
     childrenIndex.value = new Map()
     collapsed.value = new Set()
     dirtyIds.value = new Set()
+    conflictPks.value = new Set()
     orderedPks.value = []
   }
 
   return {
-    byId, childrenIndex, collapsed, dirtyIds, orderedPks,
+    byId, childrenIndex, collapsed, dirtyIds, conflictPks, orderedPks,
     flatRows, total,
-    get, merge, rebuildIndex, loadPlan, loadChildren, toggle, markDirty, clearDirty, reset,
+    get, merge, rebuildIndex, loadPlan, loadChildren, toggle, markDirty, clearDirty,
+    setConflicts, reset,
   }
 })

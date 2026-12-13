@@ -5,7 +5,8 @@ import GanttCanvas from '@/components/gantt/GanttCanvas.vue'
 import { useGanttStore } from '@/stores/ganttStore'
 import { useTaskStore } from '@/stores/taskStore'
 import { computeLayout, hitTest, type LayoutTask } from '@/utils/layout'
-import { drawBars, drawInteraction, type Canvas2D } from './draw'
+import { drawInteraction, type Canvas2D } from './draw'
+import { drawBars } from './BarRenderer'
 
 /**
  * 甘特画布验证（T-S3-03，验收：1000 任务渲染 <3s，仅重绘交互层 <1ms）。
@@ -34,10 +35,6 @@ vi.mock('./draw', async (importOriginal) => {
       calls.background++
       return actual.drawBackground(...args)
     },
-    drawBars: (...args: Parameters<typeof actual.drawBars>) => {
-      calls.bars++
-      return actual.drawBars(...args)
-    },
     drawDependencies: (...args: Parameters<typeof actual.drawDependencies>) => {
       calls.dependencies++
       return actual.drawDependencies(...args)
@@ -45,6 +42,17 @@ vi.mock('./draw', async (importOriginal) => {
     drawInteraction: (...args: Parameters<typeof actual.drawInteraction>) => {
       calls.interaction++
       return actual.drawInteraction(...args)
+    },
+  }
+})
+
+vi.mock('./BarRenderer', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./BarRenderer')>()
+  return {
+    ...actual,
+    drawBars: (...args: Parameters<typeof actual.drawBars>) => {
+      calls.bars++
+      return actual.drawBars(...args)
     },
   }
 })
@@ -65,6 +73,7 @@ function fakeContext(): Canvas2D & { calls: number } {
     fillText() { ctx.calls++ },
     strokeRect() { ctx.calls++ },
     measureText(text: string) { return { width: text.length * 6 } },
+    arc() { ctx.calls++ },
     setLineDash() { ctx.calls++ },
     translate() { ctx.calls++ },
     setTransform() { ctx.calls++ },
@@ -89,6 +98,7 @@ function makeTasks(count: number): LayoutTask[] {
       isMilestone: i % 20 === 0,
       progress: i % 3 === 0 ? 50 : 0,
       timeLocked: i % 7 === 0,
+      hasConflict: i % 11 === 0,
     })
   }
   return tasks
@@ -165,8 +175,8 @@ describe('甘特布局与绘制', () => {
       offsetX: 0,
     })
 
-    // 40 行 × 最多 2 次绘制（条 + 进度）+ 1 次 clearRect
-    expect(ctx.calls).toBeLessThan(100)
+    // 41 行 × 最多 3 次绘制（条 + 进度 + 角标/锁标记）
+    expect(ctx.calls).toBeLessThan(200)
   })
 
   it('交互层重绘 < 1ms（鼠标移动只重绘这一层的前提）', () => {

@@ -5,7 +5,8 @@ import { useTaskStore } from '@/stores/taskStore'
 import { computeLayout, hitTest, type LayoutResult, type LayoutTask } from '@/utils/layout'
 import { parseTime } from '@/utils/time'
 import TimeAxis from './TimeAxis.vue'
-import { drawBackground, drawBars, drawDependencies, drawInteraction } from './draw'
+import { drawBackground, drawDependencies, drawInteraction } from './draw'
+import { drawBars } from './BarRenderer'
 
 /**
  * 甘特画布（T-S3-03，设计 §9.3）。
@@ -92,6 +93,7 @@ function layoutTasks(): LayoutTask[] {
       isMilestone: task?.isMilestone ?? false,
       progress: task?.progress ?? 0,
       timeLocked: task?.timeLocked ?? false,
+      hasConflict: taskStore.conflictPks.has(pk),
     }
   })
 }
