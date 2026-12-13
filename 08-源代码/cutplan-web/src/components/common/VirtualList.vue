@@ -37,6 +37,13 @@ const visibleIndexes = (() => {
   }
   return out
 })()
+
+/** 对外暴露滚动能力：甘特与任务树要能互相带纵向滚动。 */
+defineExpose({
+  scrollTo: scroll.scrollTo,
+  scrollToIndex: scroll.scrollToIndex,
+  visibleCount: scroll.visibleCount,
+})
 </script>
 
 <template>

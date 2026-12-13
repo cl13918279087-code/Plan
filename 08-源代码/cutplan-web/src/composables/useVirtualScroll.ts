@@ -27,8 +27,7 @@ export interface VirtualScrollOptions {
 
 export interface VirtualScroll {
   /** 视口内第一条可见行的下标（含预渲染）。 */
-  startIndex: ComputedRef<number>
-  /** 视口内最后一条可见行的下标（含预渲染）。 */
+  startIndex: ComputedRef<number>  /** 视口内最后一条可见行的下标（含预渲染）。 */
   endIndex: ComputedRef<number>
   /** 可见行数（含预渲染）。 */
   visibleCount: ComputedRef<number>
@@ -40,6 +39,8 @@ export interface VirtualScroll {
   scrollTop: Ref<number>
   /** 手动滚动到指定行。 */
   scrollToIndex: (index: number) => void
+  /** 手动滚动到指定像素偏移。 */
+  scrollTo: (offset: number) => void
 }
 
 export function useVirtualScroll(options: VirtualScrollOptions): VirtualScroll {
@@ -95,6 +96,15 @@ export function useVirtualScroll(options: VirtualScrollOptions): VirtualScroll {
     el.scrollTop = Math.max(0, index * options.rowHeight)
   }
 
+  /** 手动滚动到指定像素偏移（与甘特区纵向对齐用）。 */
+  function scrollTo(offset: number): void {
+    const el = options.container.value
+    if (!el) {
+      return
+    }
+    el.scrollTop = Math.max(0, offset)
+  }
+
   onMounted(() => {
     const el = options.container.value
     if (!el) {
@@ -116,5 +126,8 @@ export function useVirtualScroll(options: VirtualScrollOptions): VirtualScroll {
     observer = null
   })
 
-  return { startIndex, endIndex, visibleCount, offsetY, totalHeight, scrollTop, scrollToIndex }
+  return {
+    startIndex, endIndex, visibleCount, offsetY, totalHeight, scrollTop, scrollTo, scrollToIndex,
+  }
 }
+

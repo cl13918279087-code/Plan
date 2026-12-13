@@ -1,30 +1,28 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import GanttCanvas from '@/components/gantt/GanttCanvas.vue'
 import TaskTree from '@/components/tree/TaskTree.vue'
+import VirtualList from '@/components/common/VirtualList.vue'
 import { useGanttStore } from '@/stores/ganttStore'
 import { useTaskStore } from '@/stores/taskStore'
 
 /**
- * 甘特视图骨架（T-S3-01 / T-S3-02）。
+ * 甘特视图（T-S3-01 ~ T-S3-03）。
  *
- * <p>布局：左侧任务树、右侧甘特区，两者共享 {@code taskStore.flatRows}，
- * 树里第 N 行与甘特第 N 行必然是同一个任务。
+ * <p>布局：左侧任务树、右侧甘特画布，两者共享 {@code taskStore.flatRows}，
+ * 树里第 N 行与甘特第 N 行必然是同一个任务；纵向滚动由甘特发起、树跟随。
  *
- * <p>本阶段甘特区仍是表格形态，真正的分层 Canvas 在 T-S3-03 之后才有。
+ * <p>甘特区仍是「行名 + 画布」的组合：行名在左（与树对齐），条与依赖在画布里。
  */
 const props = defineProps<{ planId: string }>()
 
 const ganttStore = useGanttStore()
 const taskStore = useTaskStore()
+const treeList = ref<InstanceType<typeof VirtualList> | null>(null)
 const loading = ref(false)
 const error = ref('')
 
 const planId = computed(() => Number(props.planId))
-
-const rows = computed(() => taskStore.flatRows.map((pk) => ({
-  pk,
-  task: taskStore.get(pk),
-})))
 
 onMounted(async () => {
   loading.value = true
@@ -36,6 +34,11 @@ onMounted(async () => {
     loading.value = false
   }
 })
+
+/** 甘特纵向滚动 → 任务树跟随。 */
+function onScrollSync(offset: number): void {
+  treeList.value?.scrollTo(offset)
+}
 </script>
 
 <template>
@@ -58,29 +61,7 @@ onMounted(async () => {
         <TaskTree :plan-id="planId" />
       </aside>
       <div class="gantt-layout__body">
-        <table>
-          <thead>
-            <tr>
-              <th>WBS</th>
-              <th>任务</th>
-              <th>计划时间</th>
-              <th>工期(分钟)</th>
-              <th>状态</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in rows" :key="row.pk">
-              <td>{{ row.task?.wbsCode }}</td>
-              <td>{{ row.task?.name }}</td>
-              <td class="muted">{{ row.task?.planStart }} ~ {{ row.task?.planFinish }}</td>
-              <td>{{ row.task?.durationMinutes }}</td>
-              <td>{{ row.task?.status }}</td>
-            </tr>
-            <tr v-if="rows.length === 0">
-              <td colspan="5" class="muted">该计划暂无任务</td>
-            </tr>
-          </tbody>
-        </table>
+        <GanttCanvas :plan-id="planId" @scroll-sync="onScrollSync" />
       </div>
     </div>
   </section>
@@ -91,16 +72,19 @@ onMounted(async () => {
   display: flex;
   gap: 12px;
   align-items: stretch;
+  height: 560px;
 }
 
 .gantt-layout__tree {
   flex: 0 0 340px;
-  height: 520px;
+  height: 100%;
 }
 
 .gantt-layout__body {
   flex: 1 1 auto;
-  overflow: auto;
-  max-height: 520px;
+  height: 100%;
+  border: 1px solid #d7dce5;
+  border-radius: 4px;
+  overflow: hidden;
 }
 </style>
