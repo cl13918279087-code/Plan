@@ -1,0 +1,106 @@
+:root {
+  --ink: #1a1a1a;
+  --muted: #5b6472;
+  --line: #d7dce5;
+  --brand: #1f3864;
+  --brand2: #2e5496;
+  --zebra: #f4f7fb;
+  --danger: #b3261e;
+  --warn: #9a6200;
+  --ok: #1f7a4d;
+  font-family: "PingFang SC", "Microsoft YaHei", -apple-system, sans-serif;
+  color: var(--ink);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #eceff4;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+#app {
+  max-width: 1400px;
+  margin: 0 auto;
+  background: #fff;
+  min-height: 100vh;
+  padding: 24px 28px 48px;
+}
+
+h1 {
+  font-size: 22px;
+  color: var(--brand);
+  margin: 0 0 18px;
+  padding-bottom: 10px;
+  border-bottom: 3px solid var(--brand);
+}
+
+h2 {
+  font-size: 17px;
+  color: var(--brand2);
+  margin: 26px 0 10px;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13.5px;
+}
+
+thead th {
+  background: var(--brand);
+  color: #fff;
+  font-weight: 600;
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid var(--brand);
+}
+
+tbody td {
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+}
+
+tbody tr:nth-child(even) {
+  background: var(--zebra);
+}
+
+button {
+  font: inherit;
+  padding: 5px 12px;
+  border: 1px solid var(--brand2);
+  background: var(--brand2);
+  color: #fff;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+button.secondary {
+  background: #fff;
+  color: var(--brand2);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.toolbar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 14px 0 18px;
+  flex-wrap: wrap;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.error {
+  color: var(--danger);
+}

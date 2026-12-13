@@ -1,0 +1,32 @@
+import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-router'
+import PlanListView from '@/views/PlanListView.vue'
+
+/**
+ * 路由（T-S3-01）。
+ *
+ * <p>用 hash 模式：部署产物是静态文件，hash 模式不需要服务端配合做 history 回退，
+ * 少一个「刷新 404」的坑。投产系统部署在网关后面，回退规则不统一，hash 更稳。
+ */
+const routes: RouteRecordRaw[] = [
+  {
+    path: '/',
+    name: 'plan-list',
+    component: PlanListView,
+  },
+  {
+    path: '/plans/:planId/gantt',
+    name: 'gantt',
+    component: () => import('@/views/GanttView.vue'),
+    props: true,
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'not-found',
+    component: () => import('@/views/NotFoundView.vue'),
+  },
+]
+
+export const router = createRouter({
+  history: createWebHashHistory(),
+  routes,
+})

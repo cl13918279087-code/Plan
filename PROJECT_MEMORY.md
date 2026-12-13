@@ -176,8 +176,8 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 | --- | --- | --- | --- |
 | S0 | W1 | 13 | 环境与骨架 |
 | S1 | W2–W4 | 39 | 领域模型与数据访问 |
-| S2 | W5–W8 | 56 | 依赖与排程 |
-| S3 | W9–W12 | 51 | 甘特与协同 |
+| S2 | W5–W8 | 56 | 依赖与排程（**已关闭 14/14**） |
+| S3 | W9–W12 | 51 | 甘特与协同（进行中：T-S3-01 完成） |
 | S4 | W13–W15 | 38 | 导入导出与基线 |
 | S5 | W16–W18 | 45 | 联调压测上线 |
 | S6 | W19–W20 | 8 | 上线观察 |
@@ -237,8 +237,8 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
 
 ## 8. 下一步（按序执行）
 
-1. **业务方签字确认排程口径**（M3 硬条件）：黄金用例数据在 `08-源代码/cutplan/cutplan-domain/src/test/resources/golden/`，逐条确认后归档；签字前 M3 不关闭。
-2. **进入 S3「甘特与协同」**：读清单 §S3 从 T-S3-01 起连续实施（前端工程 → 任务树 → 甘特画布 → 拖拽 → 协同刷新）。
+1. **S3「甘特与协同」**：T-S3-01 前端工程已就绪，接着 T-S3-02 任务树组件（懒加载 + 展开折叠 + 虚拟滚动）、T-S3-03 甘特分层 Canvas 与虚拟滚动。
+2. **业务方签字确认排程口径**（M3 硬条件）：黄金用例数据在 `08-源代码/cutplan/cutplan-domain/src/test/resources/golden/`，逐条确认后归档；签字前 M3 不关闭。
 3. M3 门禁前需补的两项（S1 报告 §8 已登记）：IT 容器化（T-S0-02 流水线落地后改 Testcontainers/CI 起 PG）、性能在 M2 联调环境复测。
 4. 回写详细设计 §3.3：修 Infrastructure 层访问规则与 bootstrap 装配的矛盾，与 `ArchitectureTest` 对齐。
 5. 补 CONTRIBUTING.md + PR 模板，收尾 T-S0-02。
@@ -259,6 +259,9 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
 - **父 pom 必须开编译器的 `-parameters`**：Spring MVC 的 `@PathVariable` / `@RequestParam` 不写参数名时靠反射取参数名，取不到则**每个带路径变量的请求运行时全挂**（D13）。本项目用自有 parent 而非 spring-boot-starter-parent，这个开关得自己开。
 - **控制器要有 HTTP 契约测试**：路径变量、错误码→状态码映射、请求体形状，这些只有真打一次 HTTP 才验得出来；编译与单测都发现不了。
 - **MockMvc standaloneSetup 要显式给消息转换器**：默认转换器不注册 JavaTimeModule，`Instant` 字段解析失败会被当成 500。
+- **npm 依赖走华为云镜像**：官方源在国内装一次要 9 分钟，`npm install --registry=https://repo.huaweicloud.com/repository/npm/` 只要 2 秒（Maven 镜像同理）。
+- **前端 Mock 只在 dev 生效**（vite 插件）：生产构建里不存在这段代码，否则环境漏配后端时页面会安静地显示假数据。
+- **前端错误类型必须分三类**：`ApiError` / `ValidationError`(400) / `ConflictError`(409)。冲突界面要给「用我的 / 用他的 / 取消」三种处理，不能退化成一句错误提示。
 - **审计表只追加**：DDL 挂了触发器拦 UPDATE/DELETE，测试清表只能用 `TRUNCATE`。
 - **拓扑序缓存按 `plan_version` 比对**，且**失败结果绝不缓存**（否则「修好依赖仍报环」）。
 - **7×24 日历特判**：`isAlwaysOn` → 纯加减。`PlanCalendar.continuous()` 的时段只能写 `00:00–23:59`，按半开区间算每天少 1 分钟，几百天累计偏 1 小时。
