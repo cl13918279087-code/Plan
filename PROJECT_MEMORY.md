@@ -47,10 +47,12 @@
 | 项 | 值 |
 | --- | --- |
 | JDK | `/opt/homebrew/opt/openjdk@17`（17.0.21.1） |
-| Maven | `/tmp/apache-maven-3.9.9/bin/mvn`（**临时路径，未持久化**） |
-| Maven 镜像 | `~/.m2/settings.xml` 走华为云 `https://repo.huaweicloud.com/repository/maven/` |
+| Maven | `~/tools/apache-maven-3.9.9/bin/mvn`（**已持久化到 `~/tools`**，旧临时路径 `/tmp/apache-maven-3.9.9` 已失效） |
+| Maven 镜像 | `~/.m2/settings.xml` 走华为云 `https://repo.huaweicloud.com/repository/maven/`（**可联网拉取新依赖**，如 `spring-boot-starter-data-redis`） |
 | PostgreSQL | 15.20，`/opt/homebrew/opt/postgresql@15/bin`，PGDATA `/opt/homebrew/var/postgresql@15`，日志 `/tmp/pg.log` |
-| PG 关键约束 | 启动必须 `LC_ALL=en_US.UTF-8`，否则 `postmaster became multithreaded`；超级用户 `clzxr`，**无 `postgres` 角色**；库 `cutplan_dev` |
+| PG 关键约束 | 启动必须 `LC_ALL=en_US.UTF-8`，否则 `postmaster became multithreaded`；超级用户 `clzxr`，**无 `postgres` 角色**；库 `cutplan_dev` / `cutplan_test` |
+| PG 会话时区 | `Asia/Shanghai`，与 JVM 默认时区一致 —— `java.sql.Timestamp` 写入 `timestamptz` 的往返才不失真 |
+| Redis | 8.12.2（`brew install redis`，2026-12-13 新增），手动启动：`/opt/homebrew/opt/redis/bin/redis-server --port 6379 --daemonize yes --dir /tmp/redis-cutplan --save '' --appendonly no` |
 | Docker | **daemon 未运行**（CI 的 ddl-check 与 Testcontainers 暂以本地 PG 替代） |
 | git CLI | `gh` 已认证 `cl13918279087-code` |
 
@@ -58,8 +60,10 @@
 
 ```sh
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17
-export PATH=/tmp/apache-maven-3.9.9/bin:$PATH
+export PATH=$HOME/tools/apache-maven-3.9.9/bin:$PATH
 ```
+
+> 首次拉取新依赖时**去掉 `-o`（离线）**，华为云镜像可达；依赖入本地仓后再用 `-o` 构建。
 
 ---
 
@@ -120,7 +124,13 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 │   ├── repository/         TaskRepository WbsUpdate TaskIdSequenceRepository TaskIdVoidRepository
 │   └── service/            TaskIdGenerator WbsOrchestrator HierarchyValidator DurationAggregator
 ├── plan/domain/            Plan PlanCalendar PlanMember WorkPeriod PlanStatus PlanRole
-├── schedule/domain/{model,service,repository}/   （空，S2 填）
+│                            repository/PlanRepository repository/PlanCalendarRepository
+├── schedule/domain/
+│   ├── model/              ChangeSet ChangeItem ChangeField SchedulePreview ScheduleResult
+│   ├── service/            Scheduler ConstraintPolicy ConstraintResolver CalendarCalculator
+│   │                       WorkingTimeCalculator DependencyGraph TopoSort CycleDetector
+│   └── repository/         ChangeSetRepository PreviewStore
+├── shared/audit/           AuditAction AuditEntry AuditLogRepository
 ├── meta/domain/            （空）
 └── io/domain/              （空）
 ```
@@ -198,18 +208,59 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 - T-S1-12 S1 回归与 M2 验收 —— ✅ S1 测试报告 V1.0（197 用例全绿，M2 门禁 5 项达成）
 - **S1 已关闭（12/12）**，可进入 S2「依赖与排程」
 
+### S2（14 项）
+- T-S2-01 依赖实体 + uk_dep —— ✅ `516611e`
+- T-S2-02 环检测 —— ✅ `b94cbd7`
+- T-S2-03 依赖图（CSR + 反向图 + 位图闭包）—— ✅ `b94cbd7`
+- T-S2-04 拓扑排序 + 版本缓存 —— ✅ `ad9e078`
+- T-S2-05 FS 正推 —— ✅ `1581ad9`（含包结构归位到 `schedule.domain.*`）
+- T-S2-06 日历顺延与工时累加 —— ✅ `8c9f851`
+- T-S2-07 约束与锁定任务 —— ✅ `976cae6`
+- T-S2-08 变更集模型与持久化 —— ✅ `18958bc`
+- T-S2-09 重算预览（previewToken + Redis）—— ✅ `f9b3fb0`
+- T-S2-10 重算应用（版本校验 + UNNEST + 审计）—— ✅ `de0ca64`
+- T-S2-11 多级撤销 —— ⏳ **下一个**
+- T-S2-12 四段耗时埋点 —— ⏳
+- T-S2-13 黄金用例集 —— ⏳
+- T-S2-14 S2 回归与 M3 验收 —— ⏳
+
+当前测试基线：**domain 221 例 + application 53 例 + bootstrap ArchUnit 5 例 + infrastructure IT 44 例**（含真 Redis 4 例、真 PG 44 例），Checkstyle 0 违规。
+
 ### 提交链（新→旧）
+S2：`de0ca64` T-S2-10 → `f9b3fb0` T-S2-09 → `18958bc` T-S2-08 → `976cae6` T-S2-07 → `8c9f851` T-S2-06 → `1581ad9` T-S2-04/05 → `ad9e078` T-S2-04 → `b94cbd7` T-S2-02/03 → `516611e` T-S2-01
 S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工作空间迁移 → `295d4ce` T-S1-08 → `5d1fe34` T-S1-07 → `b20c412` 回填清单+记忆 → `8353c50` T-S1-06 → `7d7960a` T-S1-05 → `65641db` T-S1-04 → `f11b6eb` T-S1-03 → `fc4fd14` T-S1-02 补 I-3 → `adce4a8` T-S1-02 Task 聚合根 → `1ea6608` 包结构对齐+ArchUnit 修复 → `6eff5fd` T-S1-01 值对象 → `c7bf224` S0 骨架 → `08d90db` DD-2/6/7 → `d818778` 确认单 002 V1.0
 
 ---
 
 ## 8. 下一步（按序执行）
 
-1. **进入 S2「依赖与排程」**：读清单 §S2 取 T-S2-01 起连续实施（依赖模型 → FS 校验 → 关键路径 → 排程算法 → 重算）。
-2. M3 门禁前需补的两项（S1 报告 §8 已登记）：IT 容器化（T-S0-02 流水线落地后改 Testcontainers/CI 起 PG）、性能在 M2 联调环境复测。
-3. 回写详细设计 §3.3：修 Infrastructure 层访问规则与 bootstrap 装配的矛盾，与 `ArchitectureTest` 对齐。
-4. 补 CONTRIBUTING.md + PR 模板，收尾 T-S0-02。
-5. 持久化 `JAVA_HOME` + `mvn` PATH（`~/.zshrc` 或项目 `env.sh`）。
+1. **T-S2-11 多级撤销**（A-12 预览 + A-12b 提交）：`undo.max_steps=20`、跨他人变更提示、乐观锁校验、回退生成新变更集；验收：连续回退 3 步、超出步数拒绝、跨越他人变更可回退并提示、版本冲突整次失败、预览过期重取（覆盖 AC-21）。
+2. **T-S2-12 四段耗时埋点**（closureMs/topoMs/forwardMs/serializeMs）。
+3. **T-S2-13 黄金用例集**（6 组：链式/菱形/夜间日历/中段锁定/强制开始/5000 基准），需业务方签字。
+4. **T-S2-14 S2 回归与 M3 验收**（5000 任务 P95 ≤3s）。
+5. M3 门禁前需补的两项（S1 报告 §8 已登记）：IT 容器化（T-S0-02 流水线落地后改 Testcontainers/CI 起 PG）、性能在 M2 联调环境复测。
+6. 回写详细设计 §3.3：修 Infrastructure 层访问规则与 bootstrap 装配的矛盾，与 `ArchitectureTest` 对齐。
+7. 补 CONTRIBUTING.md + PR 模板，收尾 T-S0-02。
+8. 持久化 `JAVA_HOME` + `mvn` PATH（`~/.zshrc` 或项目 `env.sh`）。
+
+---
+
+### 8.1 S2 沉淀的硬约束（继续有效）
+
+- **正推不改工期**：`Task.applySchedule(TimeRange, ChangeCause)` 只挪时间；`changeTime` 会把工期重置为区间自然长度，级联写回用它会让每个跨午休的任务工期被撑大，工作量凭空变大。
+- **重算落库只写三列**：`plan_start` / `plan_finish` / `duration_minutes`，用 `ScheduleUpdate` 批量 UNNEST（1000 行/批）；名称、责任人等不碰——重算不该覆盖别人改的东西。
+- **批量写必须带乐观锁条件**：每行 `WHERE id = ? AND version = ?`；返回行数少于入参条数即版本漂移，调用方抛 E30220 并整体回滚。
+- **版本漂移双防线**：应用层先比对 `baseVersions`（早失败，不写库），数据库层再靠 `version` 条件（防竞态）。
+- **预览结果放服务端**：令牌 `preview:{planId}:{token}`，TTL 5 分钟（`cutplan.schedule.preview-ttl-seconds`），`GETDEL` 原子取删防重放；撤销预览 TTL 3 分钟（`cutplan.undo.preview-ttl-seconds`）。
+- **预览不落库**：`preview()` 只算不写；写库只在 `apply()`，单事务。
+- **审计逐条记**：before_data/after_data 存 jsonb，记「哪个任务的哪个字段、旧值新值」，不写概括句。
+- **审计表只追加**：DDL 挂了触发器拦 UPDATE/DELETE，测试清表只能用 `TRUNCATE`。
+- **拓扑序缓存按 `plan_version` 比对**，且**失败结果绝不缓存**（否则「修好依赖仍报环」）。
+- **7×24 日历特判**：`isAlwaysOn` → 纯加减。`PlanCalendar.continuous()` 的时段只能写 `00:00–23:59`，按半开区间算每天少 1 分钟，几百天累计偏 1 小时。
+- **全程 `ZonedDateTime` 在计划时区推进**，不用 `Instant.plus` 加片（跨零点/时区会把日历边界算错）。
+- **FNLT 只告警绝不自动前移**（业务确认 2026-12-12）：自动前移会沿依赖链把一批任务整体拽前，现场无法解释。
+- **Checkstyle 参数上限 7**：依赖多时用参数对象（`ReschedulePorts`），不要拆成多个互相搭配的构造函数。
+- **审计与业务同事务**：审计写失败必须让业务回滚，不允许「业务成功但审计丢了」。
 
 ---
 
