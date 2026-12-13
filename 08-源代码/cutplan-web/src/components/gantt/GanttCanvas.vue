@@ -4,11 +4,13 @@ import { useGanttStore } from '@/stores/ganttStore'
 import { useTaskStore } from '@/stores/taskStore'
 import { computeLayout, hitTest, type LayoutResult, type LayoutTask } from '@/utils/layout'
 import { parseTime } from '@/utils/time'
+import { DEFAULT_TIME_ZONE, zoneOffsetMs } from '@/utils/time'
 import TimeAxis from './TimeAxis.vue'
 import { drawBackground, drawInteraction, type DragPreviewShape } from './draw'
 import { drawBars } from './BarRenderer'
 import { buildDependencyPath, drawDependencies, type DependencyPath } from './DependencyLayer'
 import { linkDotPosition } from './HitTester'
+import { snapToGrid } from './snap'
 import { useDrag, type DragCommand, type DragPreview, type DragTaskInfo } from './useDrag'
 
 /**
@@ -141,6 +143,23 @@ function estimateAffected(pk: number): number {
   return successors.length
 }
 
+/** 按住 Alt = 精确模式（关闭吸附，精确到分钟）。 */
+const altPressed = ref(false)
+
+/**
+ * 当前吸附配置。
+ *
+ * <p>粒度跟档位走（不硬编码），偏移取计划时区：不取时区的话，
+ * 非整点时区下吸附出来的时间会带一个奇怪的分钟尾数。
+ */
+function currentSnapConfig() {
+  return {
+    snapMinutes: ganttStore.scaleSpec.snapMinutes,
+    utcOffsetMinutes: zoneOffsetMs(ganttStore.viewStart, DEFAULT_TIME_ZONE) / 60_000,
+    enabled: !altPressed.value,
+  }
+}
+
 const drag = useDrag({
   getLayout: () => layout.value,
   getVisiblePks: () => visiblePks.value,
@@ -148,8 +167,8 @@ const drag = useDrag({
   getDescendants: descendantsOf,
   rowHeight: props.rowHeight,
   pixelsPerHour: () => ganttStore.scaleSpec.pixelsPerHour,
-  // 吸附是 T-S3-08 的事；这里先恒等，留好注入点
-  snapTime: time => time,
+  // 吸附粒度取当前档位：L5 15 分钟、L4 1 小时（设计 §9.4），按住 Alt 暂停吸附
+  snapTime: time => snapToGrid(time, currentSnapConfig()),
   onPreview: () => drawInteractionLayer(),
   onCommit: (command) => {
     drawInteractionLayer()
@@ -446,6 +465,7 @@ function onMouseDown(event: MouseEvent): void {
     y: event.clientY - rect.top + scrollTop.value,
   }
   lastPointer = pos
+  altPressed.value = event.altKey
   if (!drag.start(pos)) {
     return
   }
@@ -453,6 +473,7 @@ function onMouseDown(event: MouseEvent): void {
   window.addEventListener('mousemove', onDragMove)
   window.addEventListener('mouseup', onDragUp)
   window.addEventListener('keydown', onDragKey)
+  window.addEventListener('keyup', onDragKeyUp)
 }
 
 function onDragMove(event: MouseEvent): void {
@@ -465,6 +486,7 @@ function onDragMove(event: MouseEvent): void {
     y: event.clientY - rect.top + scrollTop.value,
   }
   lastPointer = pos
+  syncAlt(event.altKey)
   drag.move(pos)
 }
 
@@ -476,12 +498,33 @@ function onDragUp(): void {
 
 /** Esc 取消：拖到一半发现拖错了，得有个不发命令的退路。 */
 function onDragKey(event: KeyboardEvent): void {
+  syncAlt(event.altKey || event.key === 'Alt')
   if (event.key !== 'Escape') {
     return
   }
   detachDragListeners()
   drag.cancel()
   drawInteractionLayer()
+}
+
+function onDragKeyUp(event: KeyboardEvent): void {
+  syncAlt(event.altKey)
+}
+
+/**
+ * Alt 状态变化后必须重算预览。
+ *
+ * <p>不重算的话，拖拽中按住 Alt 松手，落点按精确模式算，
+ * 而用户眼前还是吸附后的虚线框——屏上看到的和实际提交的不一致。
+ */
+function syncAlt(pressed: boolean): void {
+  if (pressed === altPressed.value) {
+    return
+  }
+  altPressed.value = pressed
+  if (drag.active.value && lastPointer) {
+    drag.move(lastPointer)
+  }
 }
 
 /** 右键取消：与 Esc 同义（右键在画布上本来就是取消的意思）。 */
@@ -498,6 +541,7 @@ function detachDragListeners(): void {
   window.removeEventListener('mousemove', onDragMove)
   window.removeEventListener('mouseup', onDragUp)
   window.removeEventListener('keydown', onDragKey)
+  window.removeEventListener('keyup', onDragKeyUp)
 }
 
 function measure(): void {
