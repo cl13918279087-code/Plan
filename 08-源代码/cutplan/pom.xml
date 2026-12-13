@@ -121,6 +121,17 @@
           <violationSeverity>error</violationSeverity>
           <includeTestSourceDirectory>false</includeTestSourceDirectory>
         </configuration>
+        <!-- 绑到 validate：风格问题在编译前就失败，避免"本地没跑 checkstyle，
+             违规一直攒到 CI 才炸"（HierarchyValidator 圈复杂度超标就是这么漏的） -->
+        <executions>
+          <execution>
+            <id>checkstyle-check</id>
+            <phase>validate</phase>
+            <goals>
+              <goal>check</goal>
+            </goals>
+          </execution>
+        </executions>
       </plugin>
     </plugins>
     <pluginManagement>

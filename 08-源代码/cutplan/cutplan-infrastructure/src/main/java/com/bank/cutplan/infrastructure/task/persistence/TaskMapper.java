@@ -1,0 +1,136 @@
+package com.bank.cutplan.infrastructure.task.persistence;
+
+import com.bank.cutplan.task.domain.model.ConstraintType;
+import com.bank.cutplan.task.domain.model.DurationUnit;
+import com.bank.cutplan.task.domain.model.TaskStatus;
+import com.bank.cutplan.task.domain.model.TaskSnapshot;
+import com.bank.cutplan.task.domain.model.WbsCode;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import org.apache.ibatis.annotations.Param;
+
+/**
+ * task 表的 MyBatis 映射接口。
+ *
+ * <p>行对象用扁平的 {@link TaskRow} 承接，再在仓储里转成 {@link TaskSnapshot}：
+ * 领域模型不暴露构造细节，转换只发生在这一层。
+ */
+public interface TaskMapper {
+
+    String COLUMNS = "id, task_id, plan_id, parent_id, wbs_code, sort_no, level, is_summary,"
+        + " name, stage_id, system_id, plan_start, plan_finish, duration_minutes, duration_unit,"
+        + " calendar_id, is_milestone, time_locked, constraint_type, constraint_date, status,"
+        + " progress, owner_id, executor_ids, version, deleted_at";
+
+    /** 查一行（不含已软删）。 */
+    TaskRow findById(@Param("id") Long id);
+
+    TaskRow findByTaskId(@Param("taskId") String taskId);
+
+    int countByTaskId(@Param("taskId") String taskId);
+
+    List<TaskRow> findByParent(@Param("planId") Long planId, @Param("parentId") Long parentId);
+
+    List<TaskRow> findByPlan(@Param("planId") Long planId);
+
+    List<TaskRow> findSubtree(@Param("planId") Long planId, @Param("prefix") String prefix);
+
+    String findWbsCode(@Param("id") Long id);
+
+    int countChildren(@Param("planId") Long planId, @Param("parentId") Long parentId);
+
+    /** 新增，回填自增主键。 */
+    int insert(TaskRow row);
+
+    /** 全字段更新，带 version 条件；返回 0 表示版本冲突。 */
+    int updateWithVersion(TaskRow row);
+
+    /** WBS 专用批量更新：只改 wbs_code / sort_no / level，不动 version。 */
+    int updateWbs(@Param("id") Long id,
+                  @Param("wbsCode") String wbsCode,
+                  @Param("sortNo") int sortNo,
+                  @Param("level") int level);
+
+    /** 子树前缀重写：把 oldPrefix 开头的 wbs 换成 newPrefix。 */
+    int rewriteSubtreePrefix(@Param("planId") Long planId,
+                             @Param("oldPrefix") String oldPrefix,
+                             @Param("newPrefix") String newPrefix,
+                             @Param("excludePk") Long excludePk);
+
+    int markSummary(@Param("id") Long id, @Param("summary") boolean summary);
+
+    /** 一行 task 的扁平载体。字段用可空包装类型，便于识别库里缺值。 */
+    class TaskRow {
+        public Long id;
+        public String taskId;
+        public Long planId;
+        public Long parentId;
+        public String wbsCode;
+        public Integer sortNo;
+        public Integer level;
+        public Boolean summary;
+        public String name;
+        public Long stageId;
+        public Long systemId;
+        public Timestamp planStart;
+        public Timestamp planFinish;
+        public Integer durationMinutes;
+        public String durationUnit;
+        public Long calendarId;
+        public Boolean milestone;
+        public Boolean timeLocked;
+        public String constraintType;
+        public Timestamp constraintDate;
+        public String status;
+        public Integer progress;
+        public Long ownerId;
+        public List<Long> executorIds;
+        public Integer version;
+        public Timestamp deletedAt;
+
+        public List<Long> executorIdList() {
+            if (executorIds == null) {
+                return new ArrayList<>();
+            }
+            return new ArrayList<>(executorIds);
+        }
+
+        public TaskSnapshot toSnapshot() {
+            return new TaskSnapshot(
+                id,
+                com.bank.cutplan.task.domain.model.TaskId.of(taskId),
+                planId,
+                parentId,
+                WbsCode.of(wbsCode),
+                sortNo == null ? 1 : sortNo,
+                Boolean.TRUE.equals(summary),
+                name,
+                stageId,
+                systemId,
+                planStart == null || planFinish == null ? null
+                    : com.bank.cutplan.task.domain.model.TimeRange.of(
+                        toInstant(planStart), toInstant(planFinish)),
+                com.bank.cutplan.task.domain.model.Duration.ofMinutes(
+                    durationMinutes == null ? 0 : durationMinutes),
+                durationUnit == null ? null : DurationUnit.valueOf(durationUnit),
+                calendarId,
+                Boolean.TRUE.equals(milestone),
+                Boolean.TRUE.equals(timeLocked),
+                ConstraintType.valueOf(constraintType),
+                toInstant(constraintDate),
+                TaskStatus.valueOf(status),
+                progress == null ? 0 : progress,
+                ownerId,
+                executorIdList(),
+                version == null ? 0 : version,
+                toInstant(deletedAt)
+            );
+        }
+
+        private static Instant toInstant(Timestamp ts) {
+            return ts == null ? null : ts.toInstant();
+        }
+    }
+}

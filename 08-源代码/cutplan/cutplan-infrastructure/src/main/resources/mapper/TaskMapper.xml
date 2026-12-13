@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.bank.cutplan.infrastructure.task.persistence.TaskMapper">
+
+  <resultMap id="TaskRowMap" type="com.bank.cutplan.infrastructure.task.persistence.TaskMapper$TaskRow">
+    <id column="id" property="id"/>
+    <result column="task_id" property="taskId"/>
+    <result column="plan_id" property="planId"/>
+    <result column="parent_id" property="parentId"/>
+    <result column="wbs_code" property="wbsCode"/>
+    <result column="sort_no" property="sortNo"/>
+    <result column="level" property="level"/>
+    <result column="is_summary" property="summary"/>
+    <result column="name" property="name"/>
+    <result column="stage_id" property="stageId"/>
+    <result column="system_id" property="systemId"/>
+    <result column="plan_start" property="planStart"/>
+    <result column="plan_finish" property="planFinish"/>
+    <result column="duration_minutes" property="durationMinutes"/>
+    <result column="duration_unit" property="durationUnit"/>
+    <result column="calendar_id" property="calendarId"/>
+    <result column="is_milestone" property="milestone"/>
+    <result column="time_locked" property="timeLocked"/>
+    <result column="constraint_type" property="constraintType"/>
+    <result column="constraint_date" property="constraintDate"/>
+    <result column="status" property="status"/>
+    <result column="progress" property="progress"/>
+    <result column="owner_id" property="ownerId"/>
+    <result column="executor_ids" property="executorIds"
+            typeHandler="com.bank.cutplan.infrastructure.task.persistence.LongListArrayTypeHandler"/>
+    <result column="version" property="version"/>
+    <result column="deleted_at" property="deletedAt"/>
+  </resultMap>
+
+  <sql id="cols">
+    id, task_id, plan_id, parent_id, wbs_code, sort_no, level, is_summary, name,
+    stage_id, system_id, plan_start, plan_finish, duration_minutes, duration_unit,
+    calendar_id, is_milestone, time_locked, constraint_type, constraint_date, status,
+    progress, owner_id, executor_ids, version, deleted_at
+  </sql>
+
+  <select id="findById" resultMap="TaskRowMap">
+    SELECT <include refid="cols"/> FROM task WHERE id = #{id} AND deleted_at IS NULL
+  </select>
+
+  <select id="findByTaskId" resultMap="TaskRowMap">
+    SELECT <include refid="cols"/> FROM task
+    WHERE task_id = #{taskId} AND deleted_at IS NULL
+  </select>
+
+  <select id="countByTaskId" resultType="int">
+    SELECT count(1) FROM task WHERE task_id = #{taskId}
+  </select>
+
+  <select id="findByParent" resultMap="TaskRowMap">
+    SELECT <include refid="cols"/> FROM task
+    WHERE plan_id = #{planId} AND deleted_at IS NULL
+    <choose>
+      <when test="parentId == null">AND parent_id IS NULL</when>
+      <otherwise>AND parent_id = #{parentId}</otherwise>
+    </choose>
+    ORDER BY sort_no ASC
+  </select>
+
+  <select id="findByPlan" resultMap="TaskRowMap">
+    SELECT <include refid="cols"/> FROM task
+    WHERE plan_id = #{planId} AND deleted_at IS NULL
+    ORDER BY level ASC, sort_no ASC
+  </select>
+
+  <!-- prefix 由调用方拼成 "1.2." 形式，末尾带点避免 1.2 误匹配 1.20 -->
+  <select id="findSubtree" resultMap="TaskRowMap">
+    SELECT <include refid="cols"/> FROM task
+    WHERE plan_id = #{planId} AND deleted_at IS NULL
+      AND wbs_code LIKE #{prefix} || '%'
+    ORDER BY level ASC, sort_no ASC
+  </select>
+
+  <select id="findWbsCode" resultType="string">
+    SELECT wbs_code FROM task WHERE id = #{id}
+  </select>
+
+  <select id="countChildren" resultType="int">
+    SELECT count(1) FROM task
+    WHERE plan_id = #{planId} AND parent_id = #{parentId} AND deleted_at IS NULL
+  </select>
+
+  <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+    INSERT INTO task (
+      task_id, plan_id, parent_id, wbs_code, sort_no, level, is_summary, name,
+      stage_id, system_id, plan_start, plan_finish, duration_minutes, duration_unit,
+      calendar_id, is_milestone, time_locked, constraint_type, constraint_date, status,
+      progress, owner_id, executor_ids, version, created_by, updated_by
+    ) VALUES (
+      #{taskId}, #{planId}, #{parentId}, #{wbsCode}, #{sortNo}, #{level}, #{summary}, #{name},
+      #{stageId}, #{systemId}, #{planStart}, #{planFinish}, #{durationMinutes}, #{durationUnit},
+      #{calendarId}, #{milestone}, #{timeLocked}, #{constraintType}, #{constraintDate}, #{status},
+      #{progress}, #{ownerId},
+      #{executorIds,typeHandler=com.bank.cutplan.infrastructure.task.persistence.LongListArrayTypeHandler},
+      #{version}, 0, 0
+    )
+  </insert>
+
+  <!-- 版本冲突时返回 0；调用方据此抛 E30401 -->
+  <update id="updateWithVersion">
+    UPDATE task SET
+      parent_id = #{parentId},
+      wbs_code = #{wbsCode},
+      sort_no = #{sortNo},
+      level = #{level},
+      is_summary = #{summary},
+      name = #{name},
+      stage_id = #{stageId},
+      system_id = #{systemId},
+      plan_start = #{planStart},
+      plan_finish = #{planFinish},
+      duration_minutes = #{durationMinutes},
+      duration_unit = #{durationUnit},
+      calendar_id = #{calendarId},
+      is_milestone = #{milestone},
+      time_locked = #{timeLocked},
+      constraint_type = #{constraintType},
+      constraint_date = #{constraintDate},
+      status = #{status},
+      progress = #{progress},
+      owner_id = #{ownerId},
+      executor_ids = #{executorIds,typeHandler=com.bank.cutplan.infrastructure.task.persistence.LongListArrayTypeHandler},
+      deleted_at = #{deletedAt},
+      version = version + 1,
+      updated_at = now()
+    WHERE id = #{id} AND version = #{version} AND deleted_at IS NULL
+  </update>
+
+  <update id="updateWbs">
+    UPDATE task SET wbs_code = #{wbsCode}, sort_no = #{sortNo}, level = #{level},
+                    updated_at = now()
+    WHERE id = #{id}
+  </update>
+
+  <update id="rewriteSubtreePrefix">
+    UPDATE task
+    SET wbs_code = #{newPrefix} || substr(wbs_code, length(#{oldPrefix}) + 1),
+        level = cardinality(string_to_array(
+            #{newPrefix} || substr(wbs_code, length(#{oldPrefix}) + 1), '.')),
+        updated_at = now()
+    WHERE plan_id = #{planId}
+      AND wbs_code LIKE #{oldPrefix} || '%'
+      AND deleted_at IS NULL
+    <if test="excludePk != null">AND id &lt;&gt; #{excludePk}</if>
+  </update>
+
+  <update id="markSummary">
+    UPDATE task SET is_summary = #{summary}, updated_at = now() WHERE id = #{id}
+  </update>
+
+</mapper>

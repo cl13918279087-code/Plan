@@ -10,6 +10,14 @@
   </parent>
   <artifactId>cutplan-infrastructure</artifactId>
   <name>cutplan-infrastructure</name>
+  <properties>
+    <!-- 集成测试默认不跑：它要连真实 PostgreSQL，没库的环境不该因此构建失败。
+         需要时用 -DskipITs=false 打开。 -->
+    <skipITs>true</skipITs>
+    <it.db.url>jdbc:postgresql://localhost:5432/cutplan_test</it.db.url>
+    <it.db.user>clzxr</it.db.user>
+    <it.db.password>cutplan_dev</it.db.password>
+  </properties>
   <dependencies>
     <dependency>
       <groupId>com.bank.cutplan</groupId>
@@ -38,4 +46,32 @@
       <scope>runtime</scope>
     </dependency>
   </dependencies>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
+        <version>3.2.5</version>
+        <configuration>
+          <skip>${skipITs}</skip>
+          <includes>
+            <include>**/*IT.java</include>
+          </includes>
+          <systemPropertyVariables>
+            <it.db.url>${it.db.url}</it.db.url>
+            <it.db.user>${it.db.user}</it.db.user>
+            <it.db.password>${it.db.password}</it.db.password>
+          </systemPropertyVariables>
+        </configuration>
+        <executions>
+          <execution>
+            <goals>
+              <goal>integration-test</goal>
+              <goal>verify</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
 </project>

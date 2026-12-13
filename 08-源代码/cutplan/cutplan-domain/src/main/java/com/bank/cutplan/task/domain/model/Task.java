@@ -445,4 +445,41 @@ public class Task {
         this.id = id;
         this.version = version;
     }
+
+    /**
+     * 从持久化快照还原聚合根。
+     *
+     * <p>这是除了 {@link #create} 之外的唯一实例化入口，只允许仓储调用。
+     * 还原时**不重放校验、不产生领域事件**：库里存的已经是校验过的状态，
+     * 再校验一遍会在历史脏数据上炸掉，反而读不出数据。
+     */
+    public static Task restore(TaskSnapshot s) {
+        java.util.Objects.requireNonNull(s, "snapshot");
+        Task t = new Task();
+        t.id = s.id();
+        t.taskId = s.taskId();
+        t.planId = s.planId();
+        t.parentId = s.parentId();
+        t.wbsCode = s.wbsCode();
+        t.sortNo = s.sortNo();
+        t.summary = s.summary();
+        t.name = s.name();
+        t.stageId = s.stageId();
+        t.systemId = s.systemId();
+        t.planTime = s.planTime();
+        t.duration = s.duration() == null ? Duration.zero() : s.duration();
+        t.durationUnit = s.durationUnit();
+        t.calendarId = s.calendarId();
+        t.milestone = s.milestone();
+        t.timeLocked = s.timeLocked();
+        t.constraintType = s.constraintType() == null ? ConstraintType.ASAP : s.constraintType();
+        t.constraintDate = s.constraintDate();
+        t.status = s.status() == null ? TaskStatus.NOT_STARTED : s.status();
+        t.progress = s.progress();
+        t.ownerId = s.ownerId();
+        t.executorIds = s.executorIds() == null ? new ArrayList<>() : new ArrayList<>(s.executorIds());
+        t.version = s.version();
+        t.deletedAt = s.deletedAt();
+        return t;
+    }
 }

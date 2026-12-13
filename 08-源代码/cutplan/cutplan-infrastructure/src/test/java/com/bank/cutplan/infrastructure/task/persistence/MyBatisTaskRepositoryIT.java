@@ -1,0 +1,331 @@
+package com.bank.cutplan.infrastructure.task.persistence;
+
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.task.domain.model.ConstraintType;
+import com.bank.cutplan.task.domain.model.Duration;
+import com.bank.cutplan.task.domain.model.DurationUnit;
+import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.TaskId;
+import com.bank.cutplan.task.domain.model.TaskStatus;
+import com.bank.cutplan.task.domain.model.TimeRange;
+import com.bank.cutplan.task.domain.model.WbsCode;
+import com.bank.cutplan.task.domain.repository.WbsUpdate;
+import java.io.InputStream;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import org.apache.ibatis.builder.xml.XMLMapperBuilder;
+import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
+import org.apache.ibatis.mapping.Environment;
+import org.apache.ibatis.session.Configuration;
+import org.apache.ibatis.session.SqlSession;
+import org.apache.ibatis.session.SqlSessionFactory;
+import org.apache.ibatis.session.SqlSessionFactoryBuilder;
+import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * 仓储实现集成测试（T-S1-08），跑真实 PostgreSQL。
+ *
+ * <p>为什么不用 Testcontainers：本机 Docker daemon 未运行，而「不落真实库的仓储测试」
+ * 等于没测 —— 类型映射（timestamptz / bigint[] / 自增回填）和 version 条件更新
+ * 只有在真库上才验证得出来。所以直接连本地 {@code cutplan_test}，测试前清表。
+ */
+class MyBatisTaskRepositoryIT {
+
+    private static final String URL = System.getProperty("it.db.url",
+        "jdbc:postgresql://localhost:5432/cutplan_test");
+    private static final String USER = System.getProperty("it.db.user", "clzxr");
+    private static final String PASSWORD = System.getProperty("it.db.password", "cutplan_dev");
+
+    private static SqlSessionFactory factory;
+
+    private SqlSession session;
+    private MyBatisTaskRepository repo;
+    private long planId;
+
+    @BeforeAll
+    static void initSchema() {
+        Flyway.configure()
+            .dataSource(URL, USER, PASSWORD)
+            .locations("classpath:db/migration")
+            .baselineOnMigrate(true)
+            .load()
+            .migrate();
+
+        org.apache.ibatis.datasource.unpooled.UnpooledDataSource ds =
+            new UnpooledDataSource("org.postgresql.Driver", URL, USER, PASSWORD);
+        Environment env = new Environment("test", new JdbcTransactionFactory(), ds);
+        Configuration cfg = new Configuration(env);
+        try (InputStream in = MyBatisTaskRepositoryIT.class.getClassLoader()
+            .getResourceAsStream("mapper/TaskMapper.xml")) {
+            new XMLMapperBuilder(in, cfg, "mapper/TaskMapper.xml", cfg.getSqlFragments()).parse();
+        } catch (Exception e) {
+            throw new IllegalStateException("TaskMapper.xml 加载失败", e);
+        }
+        factory = new SqlSessionFactoryBuilder().build(cfg);
+    }
+
+    @BeforeEach
+    void setUp() throws Exception {
+        try (Connection c = DriverManager.getConnection(URL, USER, PASSWORD);
+             Statement st = c.createStatement()) {
+            st.execute("TRUNCATE task CASCADE");
+            st.execute("DELETE FROM plan");
+            st.execute("INSERT INTO plan (id, plan_code, plan_name, batch_no,"
+                + " cutover_start, cutover_finish, calendar_id, status, created_by, updated_by)"
+                + " VALUES (1, 'P-TEST', '集成测试计划', 'B-1',"
+                + " '2026-12-13T00:00:00Z', '2026-12-14T00:00:00Z', 1, 'DRAFT', 0, 0)");
+        }
+        planId = 1L;
+        session = factory.openSession();
+        repo = new MyBatisTaskRepository(session.getMapper(TaskMapper.class));
+    }
+
+    @AfterEach
+    void tearDown() {
+        // 必须关闭：测试里的 findById 会开一个只读事务，不关就握着 ACCESS SHARE 锁，
+        // 下一个用例的 TRUNCATE 会一直等锁，表现为整个构建挂死。
+        if (session != null) {
+            session.close();
+        }
+    }
+
+    private Task newTask(String taskNo, Long parentPk, String wbs, int sortNo) {
+        return Task.create(planId, TaskId.ofSequence(Long.parseLong(taskNo)),
+            "任务" + wbs, parentPk, WbsCode.of(wbs), sortNo);
+    }
+
+    @Nested
+    @DisplayName("基本读写")
+    class Crud {
+
+        @Test
+        void 新增回填主键与全字段往返() {
+            Task t = newTask("1", null, "1", 1);
+            t.changeDuration(Duration.ofMinutes(90), DurationUnit.MINUTE);
+            t.changeTime(TimeRange.of(Instant.parse("2026-12-13T00:00:00Z"),
+                Instant.parse("2026-12-13T01:30:00Z")),
+                com.bank.cutplan.task.domain.model.ChangeCause.MANUAL, true);
+            t.setExecutors(List.of(11L, 22L));
+            t.changeStatus(TaskStatus.IN_PROGRESS, 30);
+            t.changeConstraint(ConstraintType.MSO, Instant.parse("2026-12-13T00:00:00Z"));
+
+            Long pk = repo.save(t);
+            session.commit();
+
+            assertThat(pk).isNotNull();
+            Task loaded = repo.findById(pk).orElseThrow();
+            assertThat(loaded.taskId().value()).isEqualTo("000001");
+            assertThat(loaded.wbsCode().value()).isEqualTo("1");
+            assertThat(loaded.duration().minutes()).isEqualTo(90);
+            assertThat(loaded.durationUnit()).isEqualTo(DurationUnit.MINUTE);
+            assertThat(loaded.planTime().start()).isEqualTo(Instant.parse("2026-12-13T00:00:00Z"));
+            assertThat(loaded.executorIds()).containsExactly(11L, 22L);
+            assertThat(loaded.status()).isEqualTo(TaskStatus.IN_PROGRESS);
+            assertThat(loaded.progress()).isEqualTo(30);
+            assertThat(loaded.constraintType()).isEqualTo(ConstraintType.MSO);
+            assertThat(loaded.version()).isZero();
+        }
+
+        @Test
+        void 按编号查询与存在性判断() {
+            repo.save(newTask("1", null, "1", 1));
+            session.commit();
+
+            assertThat(repo.existsByTaskId("000001")).isTrue();
+            assertThat(repo.existsByTaskId("000002")).isFalse();
+            assertThat(repo.findByTaskId("000001")).isPresent();
+        }
+
+        @Test
+        void 按父查询按序号升序() {
+            Task parent = newTask("1", null, "1", 1);
+            Long parentPk = repo.save(parent);
+            repo.save(newTask("2", parentPk, "1.1", 5));
+            repo.save(newTask("3", parentPk, "1.2", 2));
+            session.commit();
+
+            assertThat(repo.findByParent(planId, parentPk))
+                .extracting(t -> t.wbsCode().value())
+                .containsExactly("1.2", "1.1");
+            assertThat(repo.findByParent(planId, null)).hasSize(1);
+        }
+
+        @Test
+        void 子树查询只返回前缀命中() {
+            Task a = newTask("1", null, "1", 1);
+            Long aPk = repo.save(a);
+            Long bPk = repo.save(newTask("2", aPk, "1.1", 1));
+            repo.save(newTask("3", bPk, "1.1.1", 1));
+            repo.save(newTask("4", null, "1.10", 2));
+            repo.save(newTask("5", null, "2", 3));
+            session.commit();
+
+            // 前缀必须带结尾点：1.1. 只命中 1.1 的子孙，不会把 1.10 一起捞进来
+            assertThat(repo.findSubtree(planId, "1.1."))
+                .extracting(t -> t.wbsCode().value())
+                .containsExactly("1.1.1");
+            // 出参按 level 升序（父先于子，便于上层直接建树），同层再按 sort_no
+            assertThat(repo.findSubtree(planId, "1."))
+                .extracting(t -> t.wbsCode().value())
+                .containsExactly("1.1", "1.10", "1.1.1");
+            // 仓储不做前缀归一化，调用方必须传 WbsCode.prefix()（带结尾点）；
+            // 传裸 "1" 会连 1.x 一起命中，这是契约而非缺陷
+            assertThat(repo.findSubtree(planId, "1")).hasSize(4);
+        }
+
+        @Test
+        void 软删后不可见() {
+            Task t = newTask("1", null, "1", 1);
+            Long pk = repo.save(t);
+            session.commit();
+
+            t.markDeleted();
+            repo.save(t);
+            session.commit();
+
+            assertThat(repo.findById(pk)).isEmpty();
+            assertThat(repo.findByPlan(planId)).isEmpty();
+        }
+    }
+
+    @Nested
+    @DisplayName("乐观锁")
+    class OptimisticLock {
+
+        @Test
+        void 版本不一致时抛E30220() {
+            Task t = newTask("1", null, "1", 1);
+            Long pk = repo.save(t);
+            session.commit();
+
+            // 另一个会话先改一次，版本 +1
+            Task other = repo.findById(pk).orElseThrow();
+            other.rename("被别人改了");
+            repo.save(other);
+            session.commit();
+
+            // 手上对象仍是 version=0，写回必须失败
+            Task stale2 = repo.findById(pk).orElseThrow();
+            stale2.restoreIdentity(stale2.id(), 0); // 人为把版本退回去模拟过期对象
+            stale2.rename("我以为是 0 版");
+
+            assertThatThrownBy(() -> repo.save(stale2))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(e -> assertThat(((BusinessException) e).code())
+                    .isEqualTo(ErrorCode.E30220));
+        }
+
+        @Test
+        void 成功更新后内存版本同步递增() {
+            Task t = newTask("1", null, "1", 1);
+            Long pk = repo.save(t);
+            session.commit();
+
+            Task loaded = repo.findById(pk).orElseThrow();
+            loaded.rename("改名");
+            repo.save(loaded);
+            session.commit();
+
+            assertThat(loaded.version()).isEqualTo(1);
+            assertThat(repo.findById(pk).orElseThrow().version()).isEqualTo(1);
+        }
+    }
+
+    @Nested
+    @DisplayName("WBS 批量与结构操作")
+    class WbsOps {
+
+        @Test
+        void 批量改WBS不递增版本() {
+            Task t = newTask("1", null, "1", 1);
+            Long pk = repo.save(t);
+            session.commit();
+
+            repo.updateWbsBatch(List.of(new WbsUpdate(pk, WbsCode.of("3"), 3)));
+            session.commit();
+
+            Task loaded = repo.findById(pk).orElseThrow();
+            assertThat(loaded.wbsCode().value()).isEqualTo("3");
+            assertThat(loaded.sortNo()).isEqualTo(3);
+            assertThat(loaded.version()).isZero();
+        }
+
+        @Test
+        void 子树前缀重写连同层级一起改() {
+            Task root = newTask("1", null, "13", 1);
+            Long rootPk = repo.save(root);
+            Task child = newTask("2", rootPk, "13.1", 1);
+            repo.save(child);
+            Task grand = newTask("3", child.id(), "13.1.2", 1);
+            repo.save(grand);
+            session.commit();
+
+            repo.rewriteSubtreePrefix(planId, "13.", "1.", null);
+            session.commit();
+
+            assertThat(repo.findById(child.id()).orElseThrow().wbsCode().value()).isEqualTo("1.1");
+            Task g = repo.findById(grand.id()).orElseThrow();
+            assertThat(g.wbsCode().value()).isEqualTo("1.1.2");
+            assertThat(g.wbsCode().level()).isEqualTo(3);
+            assertThat(repo.findWbsCode(grand.id()).orElseThrow().value()).isEqualTo("1.1.2");
+        }
+
+        @Test
+        void 前缀重写可排除指定节点() {
+            Task root = newTask("1", null, "1", 1);
+            Long rootPk = repo.save(root);
+            repo.save(newTask("2", rootPk, "1.1", 1));
+            session.commit();
+
+            repo.rewriteSubtreePrefix(planId, "1.", "2.", rootPk);
+            session.commit();
+
+            assertThat(repo.findById(rootPk).orElseThrow().wbsCode().value()).isEqualTo("1");
+            assertThat(repo.findSubtree(planId, "2.")).hasSize(1);
+        }
+
+        @Test
+        void 汇总标记与子节点计数() {
+            Task root = newTask("1", null, "1", 1);
+            Long rootPk = repo.save(root);
+            repo.save(newTask("2", rootPk, "1.1", 1));
+            repo.save(newTask("3", rootPk, "1.2", 2));
+            session.commit();
+
+            assertThat(repo.countChildren(planId, rootPk)).isEqualTo(2);
+
+            repo.markSummary(rootPk, true);
+            session.commit();
+
+            assertThat(repo.findById(rootPk).orElseThrow().isSummary()).isTrue();
+        }
+
+        @Test
+        void 批量保存在分片边界上不丢数据() {
+            List<Task> tasks = new java.util.ArrayList<>();
+            for (int i = 1; i <= 1201; i++) {
+                tasks.add(Task.create(planId, TaskId.ofSequence(i), "任务" + i,
+                    null, WbsCode.root(i), i));
+            }
+            repo.saveAll(tasks);
+            session.commit();
+
+            assertThat(repo.findByPlan(planId)).hasSize(1201);
+        }
+    }
+}

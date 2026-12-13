@@ -36,50 +36,70 @@ public class HierarchyValidator {
     public void validateMove(Task moving, Long targetPk, int newSortNo) {
         Objects.requireNonNull(moving, "moving");
 
-        // V1 同计划
-        Task target = null;
-        if (targetPk != null) {
-            target = taskRepo.findById(targetPk)
-                .orElseThrow(() -> new BusinessException(ErrorCode.E30207));
-            if (!Objects.equals(target.planId(), moving.planId())) {
-                throw new BusinessException(ErrorCode.E30201);
-            }
-        }
+        Task target = resolveTarget(moving, targetPk);
+        int subtreeHeight = subtreeHeight(moving);
 
-        // V3 不成环：目标不得落在被移动节点的子树内
+        checkCycle(moving, target);
+        checkDepth(target, subtreeHeight);
+        checkMilestone(moving, target, subtreeHeight);
+        checkLocked(moving, targetPk, subtreeHeight);
+        checkSortNo(moving, targetPk, newSortNo);
+        // V7 状态限制由调用方基于 Plan 判定（见 Plan.ensureStructuralChangeAllowed）
+    }
+
+    /** V1 同计划：目标必须存在且与被移动节点同计划。 */
+    private Task resolveTarget(Task moving, Long targetPk) {
+        if (targetPk == null) {
+            return null;
+        }
+        Task target = taskRepo.findById(targetPk)
+            .orElseThrow(() -> new BusinessException(ErrorCode.E30207));
+        if (!Objects.equals(target.planId(), moving.planId())) {
+            throw new BusinessException(ErrorCode.E30201);
+        }
+        return target;
+    }
+
+    /** V3 不成环：目标不得落在被移动节点的子树内。 */
+    private void checkCycle(Task moving, Task target) {
         if (target != null && isSelfOrDescendant(target, moving)) {
             throw new BusinessException(ErrorCode.E30203);
         }
+    }
 
-        // V2 深度上限：目标层级 + 子树高度 ≤ 8
+    /** V2 深度上限：目标层级 + 子树高度 ≤ 8。 */
+    private void checkDepth(Task target, int subtreeHeight) {
         int targetLevel = target == null ? 0 : target.wbsCode().level();
-        int subtreeHeight = subtreeHeight(moving);
         if (targetLevel + subtreeHeight > WbsCode.MAX_DEPTH) {
             throw new BusinessException(ErrorCode.E30202, String.valueOf(WbsCode.MAX_DEPTH));
         }
+    }
 
-        // V4 里程碑不得有子任务
+    /** V4 里程碑不得有子任务，也不得挂到里程碑下。 */
+    private void checkMilestone(Task moving, Task target, int subtreeHeight) {
         if (target != null && target.isMilestone()) {
             throw new BusinessException(ErrorCode.E30209);
         }
         if (moving.isMilestone() && subtreeHeight > 1) {
             throw new BusinessException(ErrorCode.E30209);
         }
+    }
 
-        // V5 锁定且有子任务时禁止跨父移动
+    /** V5 锁定且有子任务时禁止跨父移动。 */
+    private void checkLocked(Task moving, Long targetPk, int subtreeHeight) {
         if (moving.isTimeLocked() && subtreeHeight > 1
             && !Objects.equals(moving.parentId(), targetPk)) {
             throw new BusinessException(ErrorCode.E30210);
         }
+    }
 
-        // V6 目标位置合法：0 ≤ newSortNo ≤ 同级数量
+    /** V6 目标位置合法：1 ≤ newSortNo ≤ 同级数量（跨父时 +1）。 */
+    private void checkSortNo(Task moving, Long targetPk, int newSortNo) {
         int siblings = taskRepo.countChildren(moving.planId(), targetPk);
         int upper = Objects.equals(moving.parentId(), targetPk) ? siblings : siblings + 1;
         if (newSortNo < 1 || newSortNo > upper) {
             throw new BusinessException(ErrorCode.E30211);
         }
-
-        // V7 状态限制由调用方基于 Plan 判定（见 Plan.ensureStructuralChangeAllowed）
     }
 
     /**
