@@ -226,7 +226,7 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 
 **S2 已关闭（14/14）**。M3 **有条件通过**：技术门禁全部达成，硬条件「业务方签字确认排程口径」待外部确认（黄金用例数据已就绪）。
 
-当前测试基线：**后端 application 92 + adapter-web 37 + domain 228 + bootstrap ArchUnit 5 = 362 单测，真库/Redis IT 59 = 421 例**；前端 Vitest **18 文件 / 146 例**。Checkstyle 0 违规。
+当前测试基线：**后端 application 98 + adapter-web 43 + domain 234 + bootstrap ArchUnit 5 = 380 单测，真库/Redis IT 64 = 444 例**；前端 Vitest **19 文件 / 150 例**。Checkstyle 0 违规。
 重算性能（5000 任务 / 14997 依赖，真库）：**P95 = 38ms**（预算 3000ms），内存计算 **≤15ms**（预算 100ms）。
 
 ### S3（12 项）
