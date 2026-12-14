@@ -35,6 +35,13 @@ public interface DependencyRepository {
     boolean exists(Long planId, Long predecessorId, Long successorId);
 
     /**
+     * 删除指定两端的一条依赖。
+     *
+     * @return 实际删除条数（0 表示本来就不存在，调用方据此报 E30304）
+     */
+    int delete(Long planId, Long predecessorId, Long successorId);
+
+    /**
      * 删除给定任务集合相关的全部依赖（内部边与外部边一起删）。
      *
      * @return 实际删除条数

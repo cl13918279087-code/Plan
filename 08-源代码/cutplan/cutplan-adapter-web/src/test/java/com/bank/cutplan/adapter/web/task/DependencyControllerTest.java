@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -108,5 +109,24 @@ class DependencyControllerTest {
                 .content("{\"predecessorPk\":1001}"))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value(ErrorCode.E30303.name()));
+    }
+
+    @Test
+    @DisplayName("删依赖：返回实际删除条数（幂等删除给 0，不是错误）")
+    void removeReturnsRemovedCount() throws Exception {
+        when(commandService.remove(2002L, 1001L, 0L)).thenReturn(1);
+
+        mockMvc.perform(delete("/api/v1/tasks/2002/dependencies")
+                .param("predecessorPk", "1001"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.removedCount").value(1));
+    }
+
+    @Test
+    @DisplayName("删依赖：缺 predecessorPk 时返回 400")
+    void removeRequiresPredecessor() throws Exception {
+        mockMvc.perform(delete("/api/v1/tasks/2002/dependencies"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value(ErrorCode.E10001.name()));
     }
 }

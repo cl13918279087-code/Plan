@@ -10,11 +10,13 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -48,6 +50,18 @@ public class DependencyController {
         return ResponseEntity.status(HttpStatus.CREATED)
             .body(ApiResponse.ok(new CreateDependencyResponse(added.predecessorPk(),
                 added.successorPk(), added.lagMinutes()), TraceIdFilter.current()));
+    }
+
+    /** 删依赖：路径是后继，前置用查询参数（与建依赖方向相反，因为删的是入边）。 */
+    @DeleteMapping("/tasks/{taskPk}/dependencies")
+    public ApiResponse<Object> remove(
+        @PathVariable("taskPk") Long taskPk,
+        @RequestParam("predecessorPk") Long predecessorPk,
+        @RequestHeader(value = "X-User-Id", required = false) String userId) {
+
+        int removed = commandService.remove(taskPk, predecessorPk, parseUser(userId));
+        return ApiResponse.ok(java.util.Map.of("removedCount", removed),
+            TraceIdFilter.current());
     }
 
     /** 操作人：未接入身份前退回系统用户，与任务接口保持一致。 */

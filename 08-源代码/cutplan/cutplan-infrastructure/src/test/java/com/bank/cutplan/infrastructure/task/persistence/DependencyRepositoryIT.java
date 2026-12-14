@@ -177,6 +177,21 @@ class DependencyRepositoryIT {
     }
 
     @Test
+    @DisplayName("按两端删依赖：只删指定的那一条，重复删返回 0")
+    void deleteByEnds() {
+        repo.save(Dependency.create(1L, t1, t2, DepType.FS, 0));
+        repo.save(Dependency.create(1L, t1, t3, DepType.FS, 0));
+
+        assertThat(repo.delete(1L, t1, t2)).isEqualTo(1);
+        assertThat(repo.findByPlan(1L)).hasSize(1);
+        assertThat(repo.exists(1L, t1, t2)).isFalse();
+        assertThat(repo.exists(1L, t1, t3)).isTrue();
+
+        // 幂等：已经没了就是 0，不抛异常
+        assertThat(repo.delete(1L, t1, t2)).isZero();
+    }
+
+    @Test
     @DisplayName("自环由领域层先拦，数据库 ck_dep_self 兜底")
     void selfLoopRejected() {
         assertThatThrownBy(() -> Dependency.create(1L, t1, t1, DepType.FS, 0))

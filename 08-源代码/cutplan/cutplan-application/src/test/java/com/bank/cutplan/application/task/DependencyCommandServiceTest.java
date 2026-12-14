@@ -104,7 +104,7 @@ class DependencyCommandServiceTest {
         assertThatThrownBy(() -> service.add(b, new AddDependencyCommand(a, 0), OPERATOR))
             .isInstanceOf(BusinessException.class)
             .extracting(e -> ((BusinessException) e).code())
-            .isEqualTo(ErrorCode.E30201);
+            .isEqualTo(ErrorCode.E30304);
 
         assertThat(depRepo.findByPlan(PLAN_ID)).isEmpty();
         assertThat(depRepo.findByPlan(OTHER_PLAN)).isEmpty();
@@ -173,6 +173,44 @@ class DependencyCommandServiceTest {
             .isEqualTo(ErrorCode.E30222);
     }
 
+    @Test
+    @DisplayName("删依赖：已存在的边被删掉并写审计")
+    void removeDeletesAndAudits() {
+        Long a = newTask(PLAN_ID);
+        Long b = newTask(PLAN_ID);
+        service.add(b, new AddDependencyCommand(a, 0), OPERATOR);
+
+        int removed = service.remove(b, a, OPERATOR);
+
+        assertThat(removed).isEqualTo(1);
+        assertThat(depRepo.findByPlan(PLAN_ID)).isEmpty();
+        assertThat(auditLog.entries).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("删依赖：不存在的边视为已删（幂等，不报错）")
+    void removeIsIdempotent() {
+        Long a = newTask(PLAN_ID);
+        Long b = newTask(PLAN_ID);
+
+        assertThat(service.remove(b, a, OPERATOR)).isZero();
+        // 没删掉东西就不该留审计：日志里不能出现没发生过的操作
+        assertThat(auditLog.entries).isEmpty();
+    }
+
+    @Test
+    @DisplayName("删依赖：完成后可以重建反向边（不加闭环就行）")
+    void removeUnblocksRebuilding() {
+        Long a = newTask(PLAN_ID);
+        Long b = newTask(PLAN_ID);
+        service.add(b, new AddDependencyCommand(a, 0), OPERATOR);
+        service.remove(b, a, OPERATOR);
+
+        assertThat(service.add(b, new AddDependencyCommand(a, 30), OPERATOR).lagMinutes())
+            .isEqualTo(30);
+        assertThat(depRepo.findByPlan(PLAN_ID)).hasSize(1);
+    }
+
     // ------------------------------------------------------------------
 
     private Long newTask(Long planId) {
@@ -223,6 +261,15 @@ class DependencyCommandServiceTest {
             return rows.stream().anyMatch(d -> Objects.equals(d.planId(), planId)
                 && Objects.equals(d.predecessorId(), predecessorId)
                 && Objects.equals(d.successorId(), successorId));
+        }
+
+        @Override
+        public int delete(Long planId, Long predecessorId, Long successorId) {
+            int before = rows.size();
+            rows.removeIf(d -> Objects.equals(d.planId(), planId)
+                && Objects.equals(d.predecessorId(), predecessorId)
+                && Objects.equals(d.successorId(), successorId));
+            return before - rows.size();
         }
 
         @Override

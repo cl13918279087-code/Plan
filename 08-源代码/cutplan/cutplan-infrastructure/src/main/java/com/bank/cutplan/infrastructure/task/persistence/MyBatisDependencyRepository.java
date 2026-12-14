@@ -72,6 +72,11 @@ public class MyBatisDependencyRepository implements DependencyRepository {
     }
 
     @Override
+    public int delete(Long planId, Long predecessorId, Long successorId) {
+        return mapper.deleteByEnds(planId, predecessorId, successorId);
+    }
+
+    @Override
     public int deleteByTaskIds(Long planId, Collection<Long> taskPks) {
         if (taskPks == null || taskPks.isEmpty()) {
             return 0;

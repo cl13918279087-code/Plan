@@ -4,6 +4,7 @@ import GanttCanvas from '@/components/gantt/GanttCanvas.vue'
 import TaskTree from '@/components/tree/TaskTree.vue'
 import VirtualList from '@/components/common/VirtualList.vue'
 import ImpactDialog from '@/components/gantt/ImpactDialog.vue'
+import TaskDrawer from '@/components/gantt/TaskDrawer.vue'
 import { useGanttStore } from '@/stores/ganttStore'
 import { useTaskStore } from '@/stores/taskStore'
 import type { DragCommand } from '@/components/gantt/useDrag'
@@ -121,6 +122,35 @@ function cancelImpact(): void {
   impact.value = null
   pendingSeed.value = null
 }
+
+// ------------------------------------------------------------------
+// 任务编辑抽屉（T-S3-09）
+// ------------------------------------------------------------------
+
+/** 正在编辑的任务主键；null 表示抽屉关闭。 */
+const editingPk = ref<number | null>(null)
+
+function onTaskClick(taskPk: number): void {
+  editingPk.value = taskPk
+}
+
+function closeDrawer(): void {
+  editingPk.value = null
+}
+
+/** 保存成功后重载：服务端可能做了归一化（按日历取整等），本地值不算数。 */
+async function onDrawerSaved(): Promise<void> {
+  try {
+    await taskStore.loadPlan(planId.value)
+  } catch (e) {
+    commandError.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
+/** 版本冲突：T-S3-10 会接管三列弹窗，这里先给出可读提示。 */
+function onDrawerConflict(taskPk: number, _local: unknown, serverVersion: number): void {
+  commandError.value = `任务 ${taskPk} 已被他人更新（服务端版本 ${serverVersion}），请关闭抽屉后重新打开。`
+}
 </script>
 
 <template>
@@ -147,9 +177,18 @@ function cancelImpact(): void {
       </aside>
       <div class="gantt-layout__body">
         <GanttCanvas :plan-id="planId" @scroll-sync="onScrollSync"
-          @drag-command="onDragCommand" />
+          @drag-command="onDragCommand" @task-click="onTaskClick" />
       </div>
     </div>
+
+    <TaskDrawer
+      v-if="editingPk !== null"
+      :task-pk="editingPk"
+      :plan-id="planId"
+      @close="closeDrawer"
+      @saved="onDrawerSaved"
+      @conflict="onDrawerConflict"
+    />
 
     <ImpactDialog
       v-if="impact"

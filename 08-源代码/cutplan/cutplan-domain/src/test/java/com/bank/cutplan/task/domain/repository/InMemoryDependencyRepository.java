@@ -78,6 +78,23 @@ public class InMemoryDependencyRepository implements DependencyRepository {
     }
 
     @Override
+    public int delete(Long planId, Long predecessorId, Long successorId) {
+        List<Long> victims = new ArrayList<>();
+        for (Map.Entry<Long, Dependency> e : store.entrySet()) {
+            Dependency d = e.getValue();
+            if (Objects.equals(d.planId(), planId)
+                && Objects.equals(d.predecessorId(), predecessorId)
+                && Objects.equals(d.successorId(), successorId)) {
+                victims.add(e.getKey());
+            }
+        }
+        for (Long id : victims) {
+            store.remove(id);
+        }
+        return victims.size();
+    }
+
+    @Override
     public int deleteByTaskIds(Long planId, Collection<Long> taskPks) {
         int removed = 0;
         List<Long> victims = new ArrayList<>();

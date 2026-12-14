@@ -46,6 +46,8 @@ const emit = defineEmits<{
   (e: 'hit', result: ReturnType<typeof hitTest>): void
   /** 拖拽松手后发出的命令（T-S3-07）。改时间/结构/依赖三类由父级分派。 */
   (e: 'drag-command', command: DragCommand): void
+  /** 单击任务条（非拖拽）：打开任务编辑抽屉（T-S3-09）。 */
+  (e: 'task-click', taskPk: number): void
 }>()
 
 /** 时间轴高度（两档刻度各 18px）。画布区要从它下面开始。 */
@@ -179,6 +181,39 @@ const drag = useDrag({
 
 /** 最近一次鼠标位置（LINKING 画橡皮筋线用）。 */
 let lastPointer: { x: number; y: number } | null = null
+
+/** 按下时的命中信息：用来区分「单击」与「拖拽」。 */
+let pressInfo: { pos: { x: number; y: number }; pk: number | null } | null = null
+
+/** 命中的任务条主键（依赖点与行首不返回）。 */
+function barPkAt(x: number, y: number): number | null {
+  const hit = hitTest(x, y, props.rowHeight, visiblePks.value, layout.value.byPk)
+  return hit.type === 'bar' ? hit.pk : null
+}
+
+/**
+ * 单击任务条：打开编辑抽屉。
+ *
+ * <p>用位移阈值区分单击与拖拽：拖过就是拖拽，没拖动就是单击。
+ * 拖拽后松手也会触发 click，所以不能只看 click 事件本身。
+ */
+function onCanvasClick(event: MouseEvent): void {
+  const rect = scroller.value?.getBoundingClientRect()
+  if (!rect || !pressInfo) {
+    return
+  }
+  const pos = {
+    x: event.clientX - rect.left - props.rowHeaderWidth,
+    y: event.clientY - rect.top + scrollTop.value,
+  }
+  const moved = Math.abs(pos.x - pressInfo.pos.x) > 4 || Math.abs(pos.y - pressInfo.pos.y) > 4
+  const pk = pressInfo.pk
+  pressInfo = null
+  if (moved || pk === null) {
+    return
+  }
+  emit('task-click', pk)
+}
 
 /** 拖拽预览 → 交互层的绘制形状。 */
 function dragPreviewShape(): DragPreviewShape | null {
@@ -466,6 +501,8 @@ function onMouseDown(event: MouseEvent): void {
   }
   lastPointer = pos
   altPressed.value = event.altKey
+  // 记住按下时命中了什么：拖拽与否都要用（拖不动的时候也得能打开抽屉）
+  pressInfo = { pos, pk: barPkAt(pos.x, pos.y) }
   if (!drag.start(pos)) {
     return
   }
@@ -621,7 +658,8 @@ defineExpose({
     <canvas ref="barCanvas" class="gantt__layer gantt__layer--bar"></canvas>
     <canvas ref="depCanvas" class="gantt__layer gantt__layer--dep"></canvas>
     <canvas ref="interCanvas" class="gantt__layer gantt__layer--inter"></canvas>
-    <div ref="scroller" class="gantt__scroll" @scroll="onScroll" @mousedown="onMouseDown">
+    <div ref="scroller" class="gantt__scroll" @scroll="onScroll" @mousedown="onMouseDown"
+      @click="onCanvasClick">
       <div class="gantt__spacer" :style="{ height: `${layout.totalHeight}px` }"></div>
     </div>
   </div>

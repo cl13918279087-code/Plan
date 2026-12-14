@@ -46,6 +46,12 @@ public interface DependencyMapper {
         + " #{depType}, #{lagMinutes}, #{createdBy})")
     int insert(DependencyRow row);
 
+    @Delete("DELETE FROM dependency WHERE plan_id = #{planId}"
+        + " AND predecessor_id = #{predecessorId} AND successor_id = #{successorId}")
+    int deleteByEnds(@Param("planId") Long planId,
+                     @Param("predecessorId") Long predecessorId,
+                     @Param("successorId") Long successorId);
+
     @Delete("<script>DELETE FROM dependency WHERE plan_id = #{planId} AND"
         + " (predecessor_id IN <foreach item='pk' collection='taskPks' open='('"
         + " separator=',' close=')'>#{pk}</foreach>"

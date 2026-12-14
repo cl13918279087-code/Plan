@@ -279,3 +279,52 @@ describe('甘特画布分层', () => {
     vi.restoreAllMocks()
   })
 })
+
+describe('任务条单击接线（T-S3-09）', () => {
+  /** 挂一个画布：jsdom 没有 canvas 实现，补个假上下文让绘制跑得起来。 */
+  async function mountCanvas() {
+    seedStore(50)
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockImplementation(() => fakeContext() as unknown as CanvasRenderingContext2D)
+
+    // 视窗左边界对齐到任务起点：条的位置 = (任务起点 - 视窗起点) × 12 像素/小时
+    const ganttStore = useGanttStore()
+    ganttStore.viewStart = Date.parse('2026-12-20T00:00:00Z')
+    ganttStore.viewEnd = Date.parse('2026-12-21T00:00:00Z')
+
+    const wrapper = mount(GanttCanvas, { props: { planId: 1 } })
+    await wrapper.vm.$nextTick()
+    return wrapper
+  }
+
+  it('单击任务条触发 task-click（父级据此打开编辑抽屉）', async () => {
+    const wrapper = await mountCanvas()
+    const scroller = wrapper.find('.gantt__scroll')
+
+    // 第 2 行（pk 1001）：起点 = 1 小时 × 12 像素/小时 = 24px，宽 12px → x=30 落在条身
+    await scroller.trigger('mousedown', { clientX: 30, clientY: 40 })
+    await scroller.trigger('click', { clientX: 30, clientY: 40 })
+
+    const emitted = wrapper.emitted('task-click')
+    expect(emitted).toBeTruthy()
+    expect(emitted?.[0][0]).toBe(1001)
+
+    // 收尾：拖拽的 window 监听挂在 window 上，不撤会漏到后面的用例
+    window.dispatchEvent(new MouseEvent('mouseup'))
+    vi.restoreAllMocks()
+  })
+
+  it('拖过之后松手不再触发 task-click（否则拖完会误开抽屉）', async () => {
+    const wrapper = await mountCanvas()
+    const scroller = wrapper.find('.gantt__scroll')
+
+    await scroller.trigger('mousedown', { clientX: 30, clientY: 40 })
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 90, clientY: 40 }))
+    await scroller.trigger('click', { clientX: 90, clientY: 40 })
+
+    expect(wrapper.emitted('task-click')).toBeFalsy()
+
+    window.dispatchEvent(new MouseEvent('mouseup'))
+    vi.restoreAllMocks()
+  })
+})

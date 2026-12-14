@@ -52,6 +52,19 @@ export function executeUndo(planId: number, previewToken: string, changeSetId: n
   })
 }
 
+/**
+ * 删依赖：前置在查询参数里（与建依赖同向——都是给后继加入边/删入边）。
+ *
+ * <p>服务端做幂等：边已不存在时返回 removedCount=0，不报错。
+ */
+export function removeDependency(successorPk: number, predecessorPk: number): Promise<unknown> {
+  return request<unknown>({
+    url: `/tasks/${successorPk}/dependencies`,
+    method: 'DELETE',
+    params: { predecessorPk },
+  })
+}
+
 /** 建依赖结果。 */
 export interface CreateDependencyResultVO {
   predecessorPk: number

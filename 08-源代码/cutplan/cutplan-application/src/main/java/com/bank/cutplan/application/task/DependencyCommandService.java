@@ -78,7 +78,7 @@ public class DependencyCommandService {
         Task successor = loadTask(successorPk);
         Task predecessor = loadTask(predecessorPk);
         if (!Objects.equals(successor.planId(), predecessor.planId())) {
-            throw new BusinessException(ErrorCode.E30201);
+            throw new BusinessException(ErrorCode.E30304);
         }
         Long planId = successor.planId();
         Plan plan = planRepo.findById(planId)
@@ -104,6 +104,37 @@ public class DependencyCommandService {
         writeAudit(planId, predecessorPk, successorPk, cmd.lagMinutes(), operatorId);
 
         return new DependencyAdded(planId, predecessorPk, successorPk, cmd.lagMinutes());
+    }
+
+    /**
+     * 删除一条依赖（{@code predecessorPk} → {@code successorPk}）。
+     *
+     * <p>删除做成幂等：不存在时返回 0 而不是报错。
+     * 双击、重试、两个窗口同时删都会碰到「已经没了」，对用户而言那就是成功。
+     *
+     * @return 实际删除条数
+     */
+    @Transactional
+    public int remove(Long successorPk, Long predecessorPk, long operatorId) {
+        if (successorPk == null || predecessorPk == null) {
+            throw new BusinessException(ErrorCode.E10001, "依赖两端任务主键不能为空");
+        }
+        Task successor = loadTask(successorPk);
+        Long planId = successor.planId();
+        Plan plan = planRepo.findById(planId)
+            .orElseThrow(() -> new BusinessException(ErrorCode.E20002));
+        plan.ensureStructuralChangeAllowed();
+
+        int removed = depRepo.delete(planId, predecessorPk, successorPk);
+        if (removed > 0) {
+            Map<String, Object> before = new LinkedHashMap<>();
+            before.put("predecessorPk", predecessorPk);
+            before.put("successorPk", successorPk);
+            auditLog.write(new AuditEntry(planId, AuditAction.TASK_CHANGE, TARGET_DEPENDENCY,
+                predecessorPk + "->" + successorPk, before, Map.of(), operatorId,
+                AuditEntry.RESULT_SUCCESS));
+        }
+        return removed;
     }
 
     // ------------------------------------------------------------------
