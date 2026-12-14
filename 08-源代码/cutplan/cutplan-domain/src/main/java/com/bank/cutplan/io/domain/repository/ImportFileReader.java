@@ -1,0 +1,34 @@
+package com.bank.cutplan.io.domain.repository;
+
+import java.util.List;
+
+/**
+ * 导入文件读取端口（T-S4-04）。
+ *
+ * <p>读 Excel 是基础设施的事（POI），用例层只该拿到「一行行的单元格值」。
+ *
+ * <p>端口只给原始行，不给「表头行」：模板前面常有标题行（「XX 投产计划」），
+ * 表头落在第几行要靠「哪一行能对上必填列」判断——这个判断属于业务规则，
+ * 放用例层；基础设施只负责把格子读出来，不掺和业务。
+ */
+public interface ImportFileReader {
+
+    /**
+     * 读一个导入文件。
+     *
+     * @param fileToken 文件令牌
+     * @return 表格内容
+     */
+    SheetData read(String fileToken);
+
+    /**
+     * 表格内容。
+     *
+     * @param rows 全部行的单元格值；下标 0 对应 Excel 第 1 行
+     */
+    record SheetData(List<List<Object>> rows) {
+
+        /** 候选表头行数：模板前面最多几行可能是标题。 */
+        public static final int CANDIDATE_ROWS = 3;
+    }
+}

@@ -129,7 +129,9 @@ public enum ErrorCode {
     /** 模板 id 无效 */
     E30608(404, "导出模板不存在：{0}"),
     /** 导出任务 id 无效 */
-    E30609(404, "导出任务不存在：{0}");
+    E30609(404, "导出任务不存在：{0}"),
+    /** 导入任务 id 无效 */
+    E30610(404, "导入任务不存在：{0}");
 
     private final int httpStatus;
     private final String message;
