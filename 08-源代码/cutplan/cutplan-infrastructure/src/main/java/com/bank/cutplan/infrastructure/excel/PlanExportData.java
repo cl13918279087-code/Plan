@@ -4,6 +4,7 @@ import com.bank.cutplan.io.domain.model.CellType;
 import com.bank.cutplan.io.domain.model.ExportColumn;
 import com.bank.cutplan.io.domain.model.ExportRow;
 import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.TimeRange;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -52,8 +53,11 @@ public final class PlanExportData {
             values.put("task_id", task.taskId().value());
             values.put("wbs_code", task.wbsCode().value());
             values.put("name", task.name());
-            values.put("plan_start", toLocalDate(task.planTime().start()));
-            values.put("plan_finish", toLocalDate(task.planTime().finish()));
+            // 未排期的任务在库里没有时间区间，导出必须给空单元格而不是抛异常：
+            // 导入新建的任务天然没有时间，一条未排期任务不该让整份导出失败
+            TimeRange time = task.planTime();
+            values.put("plan_start", time == null ? null : toLocalDate(time.start()));
+            values.put("plan_finish", time == null ? null : toLocalDate(time.finish()));
             values.put("duration_minutes", task.duration().minutes());
             values.put("progress", task.progress());
             rows.add(new ExportRow(values));

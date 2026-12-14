@@ -79,6 +79,33 @@ class DefaultPlanExporterTest {
         assertThat(result.fileToken()).isNotBlank();
     }
 
+    @Test
+    @DisplayName("未排期的任务导出时时间列留空，不让整份导出失败")
+    void exportsUnscheduledTask() throws Exception {
+        InMemoryTaskRepository taskRepository = new InMemoryTaskRepository();
+        // 导入新建的任务就是这种形态：有编号、有 WBS，但还没有时间
+        Task unscheduled = Task.create(PLAN_ID, TaskId.ofSequence(9), "待排期任务", null,
+            WbsCode.root(1), 1);
+        unscheduled.restoreIdentity(9L, 0);
+        taskRepository.save(unscheduled);
+
+        LocalObjectStorage storage = new LocalObjectStorage(tempDir.toString());
+        PlanExporter exporter = new DefaultPlanExporter(taskRepository,
+            emptyTemplateRepository(), storage, new PoiTemplateRenderer());
+
+        PlanExporter.ExportResult result = exporter.export(PLAN_ID, null);
+
+        assertThat(result.totalRows()).isEqualTo(1);
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(
+                Files.readAllBytes(tempDir.resolve(result.fileToken()))))) {
+            Sheet sheet = wb.getSheetAt(0);
+            assertThat(sheet.getRow(4).getCell(0).getStringCellValue()).isEqualTo("000009");
+            // 时间列留空：未排期任务本来就没有时间，用空白表达不存在
+            var startCell = sheet.getRow(4).getCell(3);
+            assertThat(startCell == null || startCell.getCellType().name().equals("BLANK")).isTrue();
+        }
+    }
+
     private static ExportTemplateRepository emptyTemplateRepository() {
         return new ExportTemplateRepository() {
             @Override
