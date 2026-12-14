@@ -177,7 +177,7 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 | S0 | W1 | 13 | 环境与骨架 |
 | S1 | W2–W4 | 39 | 领域模型与数据访问 |
 | S2 | W5–W8 | 56 | 依赖与排程（**已关闭 14/14**） |
-| S3 | W9–W12 | 51 | 甘特与协同（进行中：T-S3-01~10 完成，下一步 T-S3-11 WebSocket 协同） |
+| S3 | W9–W12 | 51 | 甘特与协同（进行中：T-S3-01~11 完成，下一步 T-S3-12 S3 回归与 M4 验收） |
 | S4 | W13–W15 | 38 | 导入导出与基线 |
 | S5 | W16–W18 | 45 | 联调压测上线 |
 | S6 | W19–W20 | 8 | 上线观察 |
@@ -226,7 +226,7 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 
 **S2 已关闭（14/14）**。M3 **有条件通过**：技术门禁全部达成，硬条件「业务方签字确认排程口径」待外部确认（黄金用例数据已就绪）。
 
-当前测试基线：**后端 application 92 + adapter-web 30 + domain 228 + bootstrap ArchUnit 5 = 355 单测，真库/Redis IT 59 = 414 例**；前端 Vitest **17 文件 / 135 例**。Checkstyle 0 违规。
+当前测试基线：**后端 application 92 + adapter-web 37 + domain 228 + bootstrap ArchUnit 5 = 362 单测，真库/Redis IT 59 = 421 例**；前端 Vitest **18 文件 / 146 例**。Checkstyle 0 违规。
 重算性能（5000 任务 / 14997 依赖，真库）：**P95 = 38ms**（预算 3000ms），内存计算 **≤15ms**（预算 100ms）。
 
 ### S3（12 项）
@@ -240,11 +240,11 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 - T-S3-08 刻度吸附与 Alt 精确模式 —— ✅ `657b4c4`（snap.ts + 画布集成，前端 89 例）
 - T-S3-09 任务编辑抽屉 —— ✅ `c4fe7b8`（TaskDrawer.vue + 甘特接线 + 后端删依赖端点，前端 99 例 / 后端 387 例）
 - T-S3-10 冲突处理 UI —— ✅ `570cf8e`（`570cf8e` 后端 `E30220` 带服务端快照 + 编辑锁 A-19/A-20 + `GET /lock` 扩展；前端七类错误映射 + 三列逐字段弹窗 + 编辑锁行提示 + 预览过期自动重算；后端 414 例 / 前端 135 例）
-- T-S3-11 WebSocket 客户端与协同刷新 —— 未开始
+- T-S3-11 WebSocket 客户端与协同刷新 —— ✅ `33df23a`（后端 `/ws/plan/{planId}`：PlanEvent 信封 + PlanEventBus 每计划序号/500 条环形缓冲/会话注册 + RESUME 补发、补不齐下 RESYNC；TaskController 发 TASK_UPDATED/TASK_STRUCTURE_CHANGED，ScheduleController 发 TASKS_BULK_UPDATED；前端 wsStore 重写（lastSeq 拼 URL + RESUME 帧、退避 1/2/5/10/30s、RESYNC 或断连>60s 整页重拉）+ GanttView 接线（单条走同层补丁、结构走 100ms 聚合重拉）。后端 421 例 / 前端 146 例）
 - T-S3-12 S3 回归与 M4 验收 —— 未开始
 
 ### 提交链（新→旧）
-S3：`570cf8e` T-S3-10 → `c4fe7b8` T-S3-09 → `657b4c4` T-S3-08 → `ee24f1c` T-S3-07 → `5b9a10e` T-S3-05 → `b6530a5` T-S3-04 → `c1e0ee3` T-S3-03 → `d51ce01` T-S3-02 → `168a8ff` T-S3-01
+S3：`33df23a` T-S3-11 → `570cf8e` T-S3-10 → `c4fe7b8` T-S3-09 → `657b4c4` T-S3-08 → `ee24f1c` T-S3-07 → `5b9a10e` T-S3-05 → `b6530a5` T-S3-04 → `c1e0ee3` T-S3-03 → `d51ce01` T-S3-02 → `168a8ff` T-S3-01
 S2：`1d4e2fe` T-S2-13 → `91dc196` T-S2-12 → `70e5433` T-S2-11 → `de0ca64` T-S2-10 → `f9b3fb0` T-S2-09 → `18958bc` T-S2-08 → `976cae6` T-S2-07 → `8c9f851` T-S2-06 → `1581ad9` T-S2-04/05 → `ad9e078` T-S2-04 → `b94cbd7` T-S2-02/03 → `516611e` T-S2-01
 S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工作空间迁移 → `295d4ce` T-S1-08 → `5d1fe34` T-S1-07 → `b20c412` 回填清单+记忆 → `8353c50` T-S1-06 → `7d7960a` T-S1-05 → `65641db` T-S1-04 → `f11b6eb` T-S1-03 → `fc4fd14` T-S1-02 补 I-3 → `adce4a8` T-S1-02 Task 聚合根 → `1ea6608` 包结构对齐+ArchUnit 修复 → `6eff5fd` T-S1-01 值对象 → `c7bf224` S0 骨架 → `08d90db` DD-2/6/7 → `d818778` 确认单 002 V1.0
 
@@ -252,7 +252,7 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
 
 ## 8. 下一步（按序执行）
 
-1. **S3「甘特与协同」**：T-S3-01~10 已完成；接着 T-S3-11 WebSocket 协同（seq 单调、断线退避、dirty 保护，并把锁表接到实时推送）、T-S3-12 回归与 M4。
+1. **S3「甘特与协同」**：T-S3-01~11 已完成（`33df23a` 收尾 WebSocket）；接着 T-S3-12 回归与 M4 验收（帧率/渲染/协同）。
 2. **业务方签字确认排程口径**（M3 硬条件）：黄金用例数据在 `08-源代码/cutplan/cutplan-domain/src/test/resources/golden/`，逐条确认后归档；签字前 M3 不关闭。
 3. M3 门禁前需补的两项（S1 报告 §8 已登记）：IT 容器化（T-S0-02 流水线落地后改 Testcontainers/CI 起 PG）、性能在 M2 联调环境复测。
 4. 回写详细设计 §3.3：修 Infrastructure 层访问规则与 bootstrap 装配的矛盾，与 `ArchitectureTest` 对齐。
