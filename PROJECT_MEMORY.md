@@ -251,12 +251,12 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 - T-S4-05 导入差异预览与三策略应用 —— ✅ `6fc8159`（领域 `ImportDiff` 按动作分组、**去掉 `planVersion`**：它是依赖图缓存键，业务写入不推进，拿它当并发护栏只会给出假 409；`ImportService.apply(jobId, token, operator, confirmed)` **整单一个事务**，凭令牌 take 用户看过的那份差异不重算，错行拒应用 `E30612`；REPLACE 三道护栏（OWNER `E30604` / 二次确认 `E30611` / 先备份落对象存储并把 `backupToken` 写审计）；新增**按依赖顺序**建（行序不可信，循环重扫，无进展即成环 `E30222`），编号沿用文件里的并 `advanceTo(maxSeq)`；更新只写非空字段、删除软删。**顺手修两个真实缺陷**：`convertRow` 转换失败只置 null 不记问题（用户看到「没填」，库里的工期就丢了）、`ImportDiff.errors()` 未截断使 200 条上限失效。A-18 定为 `POST /imports/{jobId}/apply`。测试 21 + 4 例，后端 486 例全绿）
 - T-S4-06 基线发布与快照 —— ✅ `9202561`（+ docs `147e37b`；领域 `Baseline` + `BaselineService` + `BaselineMapper` + REST 4 端点，23 例，后端 444 例）
 - T-S4-07 审计日志（分区表 + 只增触发器 + 失败审计 + 分区维护）—— ✅ `e94b726`（DDL 早已就位；本次补 `AuditContext` 端口 + `HttpAuditContext`（traceId/IP 落库，inet 列非法值转 null）+ `FailureAuditRecorder`（失败也落审计，匿名不记，写失败不掩盖主异常）+ `GlobalExceptionHandler` 接线 + 迁移 `V2026121401`（`ensure_audit_partition` 幂等函数，预建 4 个月分区）+ `AuditPartitionJob`（每天补往后 3 个月）。新增 17 例，后端 479 例）
-- T-S4-08 日巡检任务（WBS 一致性、编号唯一性、出箱积压）—— 未开始（出箱积压的计数已由 `MessageTable.countPending` 提供）
+- T-S4-08 日巡检任务（WBS 一致性、编号唯一性、出箱积压）—— ✅ `5bab302`（领域 `WbsConsistencyChecker` 按父子节点**实际** wbs_code 递推，不从根重算：根上一处偏差会让整树对不上、报上千条，真正坏的那行看不见；`PatrolService` 四项检查互不中断（库被手工改坏正是要它报出来的时刻）；阈值走配置（出箱 1000 条 / 编号 90 万，六位位宽决定）；`PatrolJob` 每天 02:30，业务时段扫全库会跟甘特查询抢连接；取数单开 `PatrolMapper`，不往 `TaskMapper` 上挂。测试 14 例，后端 500 例全绿）
 - T-S4-09 本地消息表与出箱投递 —— ✅ `6bdab7e`（领域 `messaging.domain` 6 个类 + 应用 `OutboxDispatcher` + 基础设施 `OutboxMapper`/`MyBatisMessageTable` + `adapter-job` `CompensateJob`；FOR UPDATE SKIP LOCKED + 阶梯退避 1s/5s/30s/5min；真库 IT 证两实例不重复；后端 462 例）
 - T-S4-10 S4 回归与 M5 验收 —— 未开始
 
 ### 提交链（新→旧）
-S4：`6fc8159` T-S4-05 → `c465845` T-S4-04 → `8fcc527` T-S4-03 → `edfaaff` T-S4-02 → `ce9e333` T-S4-01 → `e94b726` T-S4-07 → `6bdab7e` T-S4-09 → `9202561` T-S4-06 → `459cd46` T-S3-12 → `0c6db56` docs T-S3-11
+S4：`5bab302` T-S4-08 → `5477b53` docs T-S4-05 → `6fc8159` T-S4-05 → `c465845` T-S4-04 → `8fcc527` T-S4-03 → `edfaaff` T-S4-02 → `ce9e333` T-S4-01 → `e94b726` T-S4-07 → `6bdab7e` T-S4-09 → `9202561` T-S4-06 → `459cd46` T-S3-12 → `0c6db56` docs T-S3-11
 S3：`33df23a` T-S3-11 → `570cf8e` T-S3-10 → `c4fe7b8` T-S3-09 → `657b4c4` T-S3-08 → `ee24f1c` T-S3-07 → `5b9a10e` T-S3-05 → `b6530a5` T-S3-04 → `c1e0ee3` T-S3-03 → `d51ce01` T-S3-02 → `168a8ff` T-S3-01
 S2：`1d4e2fe` T-S2-13 → `91dc196` T-S2-12 → `70e5433` T-S2-11 → `de0ca64` T-S2-10 → `f9b3fb0` T-S2-09 → `18958bc` T-S2-08 → `976cae6` T-S2-07 → `8c9f851` T-S2-06 → `1581ad9` T-S2-04/05 → `ad9e078` T-S2-04 → `b94cbd7` T-S2-02/03 → `516611e` T-S2-01
 S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工作空间迁移 → `295d4ce` T-S1-08 → `5d1fe34` T-S1-07 → `b20c412` 回填清单+记忆 → `8353c50` T-S1-06 → `7d7960a` T-S1-05 → `65641db` T-S1-04 → `f11b6eb` T-S1-03 → `fc4fd14` T-S1-02 补 I-3 → `adce4a8` T-S1-02 Task 聚合根 → `1ea6608` 包结构对齐+ArchUnit 修复 → `6eff5fd` T-S1-01 值对象 → `c7bf224` S0 骨架 → `08d90db` DD-2/6/7 → `d818778` 确认单 002 V1.0
@@ -265,7 +265,7 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
 
 ## 8. 下一步（按序执行）
 
-1. **S4「导入导出与基线」**：T-S4-01/02/03/04/06/07/09 已完成；接着按 **T-S4-05（导入应用）→ T-S4-08（巡检）→ T-S4-10（M5 验收）** 推进。S5-01 外部联调依赖 T-S4-09，现已解锁。
+1. **S4「导入导出与基线」**：T-S4-01/02/03/04/05/06/07/08/09 已完成；剩 **T-S4-10（S4 回归 + M5 验收）**。S5-01 外部联调依赖 T-S4-09，现已解锁。
 2. **业务方签字确认排程口径**（M3 硬条件）：黄金用例数据在 `08-源代码/cutplan/cutplan-domain/src/test/resources/golden/`，逐条确认后归档；签字前 M3 不关闭。
 3. M3 门禁前需补的两项（S1 报告 §8 已登记）：IT 容器化（T-S0-02 流水线落地后改 Testcontainers/CI 起 PG）、性能在 M2 联调环境复测。
 4. 回写详细设计 §3.3：修 Infrastructure 层访问规则与 bootstrap 装配的矛盾，与 `ArchitectureTest` 对齐。
