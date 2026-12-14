@@ -1,0 +1,17 @@
+#!/bin/sh
+# 阻止直接推送到 main（GitHub 免费私有仓不支持分支保护规则，用本地钩子兜底）
+# 安装：cp 08-源代码/cutplan/scripts/git-hooks/pre-push .git/hooks/pre-push && chmod +x .git/hooks/pre-push
+# 例外：临时放行用 ALLOW_MAIN_PUSH=1 git push origin main（仅限紧急修复，事后必须补 PR 记录）
+
+protected="refs/heads/main"
+allow="${ALLOW_MAIN_PUSH:-0}"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    if [ "$remote_ref" = "$protected" ] && [ "$allow" != "1" ]; then
+        echo "✗ 拒绝直接推送到 main：请开 feature 分支并提 PR 合并。"
+        echo "  （紧急放行：ALLOW_MAIN_PUSH=1 git push origin main，事后补 PR 记录）"
+        exit 1
+    fi
+done
+
+exit 0

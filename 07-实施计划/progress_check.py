@@ -18,15 +18,16 @@ PROJECT = Path("/Users/clzxr/Cework/MyWorkspace/投产分时计划")
 CHECKLIST = PROJECT / "07-实施计划/投产分时计划系统_实施任务清单_V1.0.md"
 
 PHASES = [
+    # 阶段起始周：S0–S4 为历史实际耗时（已全部完成），S5/S6 为 2026-12-14 重排后的压缩基线
     ("S0", "环境与骨架", 1),
-    ("S1", "任务与结构", 4),
-    ("S2", "依赖与排程", 8),
-    ("S3", "甘特与协同", 12),
-    ("S4", "导入导出与基线", 15),
-    ("S5", "联调压测上线", 18),
-    ("S6", "上线观察移交", 20),
+    ("S1", "任务与结构", 1),
+    ("S2", "依赖与排程", 1),
+    ("S3", "甘特与协同", 2),
+    ("S4", "导入导出与基线", 2),
+    ("S5", "联调压测上线", 2),
+    ("S6", "上线观察移交", 7),
 ]
-TOTAL_WEEKS = 20
+TOTAL_WEEKS = max(week for _, _, week in PHASES)
 
 # 证据根：代码全部位于 08-源代码/ 下，后端 cutplan、前端 cutplan-web
 CODE_ROOT = PROJECT / "08-源代码"
@@ -113,9 +114,9 @@ def bar(done: int, total: int, width: int = 20) -> str:
 
 
 def current_week(start: date | None) -> int:
-    """以清单编制日为 W1 起点；无实际启动日期时按日历周次估算。"""
+    """以实际启动周（2026-12-07）为 W1 起点，按自然周计数。"""
     if start is None:
-        start = date(2026, 12, 15)  # 默认 W1 周一
+        start = date(2026, 12, 7)  # 实际启动周周一（S0 骨架于本周开工）
     delta = (date.today() - start).days
     return max(1, min(TOTAL_WEEKS, delta // 7 + 1))
 
@@ -138,7 +139,7 @@ def main() -> int:
     due_tasks = [t for p in phases if p.due_week <= week for t in p.tasks]
     due_done = sum(1 for t in due_tasks if t.done)
     if due_tasks:
-        lines.append(f"本周应完成 {len(due_tasks)} 项，实际完成 {due_done} 项")
+        lines.append(f"截至本周应完成 {len(due_tasks)} 项，实际完成 {due_done} 项")
     lines.append("")
 
     red: list[str] = []
