@@ -254,9 +254,10 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 - T-S4-08 日巡检任务（WBS 一致性、编号唯一性、出箱积压）—— ✅ `5bab302`（领域 `WbsConsistencyChecker` 按父子节点**实际** wbs_code 递推，不从根重算：根上一处偏差会让整树对不上、报上千条，真正坏的那行看不见；`PatrolService` 四项检查互不中断（库被手工改坏正是要它报出来的时刻）；阈值走配置（出箱 1000 条 / 编号 90 万，六位位宽决定）；`PatrolJob` 每天 02:30，业务时段扫全库会跟甘特查询抢连接；取数单开 `PatrolMapper`，不往 `TaskMapper` 上挂。测试 14 例，后端 500 例全绿）
 - T-S4-09 本地消息表与出箱投递 —— ✅ `6bdab7e`（领域 `messaging.domain` 6 个类 + 应用 `OutboxDispatcher` + 基础设施 `OutboxMapper`/`MyBatisMessageTable` + `adapter-job` `CompensateJob`；FOR UPDATE SKIP LOCKED + 阶梯退避 1s/5s/30s/5min；真库 IT 证两实例不重复；后端 462 例）
 - T-S4-10 S4 回归与 M5 验收 —— ✅ `5a271a3` + docs `be01262`（验收记录 `07-实施计划/投产分时计划系统_S4回归与M5验收记录_V1.0.md`（新增 `ImportExportEndToEndIT`：真库 + 真 xlsx，装配真实 ImportService/ExportService/DefaultPlanExporter，仅预览令牌换内存实现；用例一导入 3 行→WBS 自洽→导出读回 3 行；用例二错行→E30612 整批拒绝且 0 落库。**实测捕获并修复真实缺陷**：`PlanExportData.rows` 直接取 `planTime().start()`，未排期任务让整份导出 NPE——只有端到端会显形，已改为空单元格 + 补 `DefaultPlanExporterTest` 一例。全量 501 例全绿。M5 有条件通过：待业务方真实模板复核 + 五项口径确认）
-- T-S5-02 自定义列与公式引擎 —— 🚧 进行中（领域层已落 `928814b`：`FormulaAst` 五类节点 + 10 种运算符（数值全 BigDecimal）；`FormulaParser` 手写递归下降，比较优先级最低、语法错误带出错位置；`FormulaEvaluator` 除法 scale=4、**IF 惰性求值**（防除零写法 `IF({b}=0,0,{a}/{b})` 不被先崩）、SUM/AVG/MIN/MAX/ROUND/DAYS；`FormulaColumnGraph` 保存时建图查环、只保留引用其他公式列的边、成环报出列名序列。12 例。待做：应用层列配置与仓储、缓存、批量求值、REST 接口、前端 Web Worker）
+- T-S5-02 自定义列与公式引擎 —— ✅ 领域 `928814b` / 应用 `82f1b29` / 前端 `4fd9357`（`FormulaAst` 五节点 + `FormulaParser` 手写递归下降 + `FormulaEvaluator`（BigDecimal、除法 scale=4、IF 惰性）+ `FormulaColumnGraph`（只保留列间边拓扑、成环报列名、新增 `referencedFields`）。**公式列复用 `meta_custom_field`**，不新建表：该表已有 `field_type='FORMULA'`、`formula_expr`、`decimals`(0–2)、`sort_no`、`formula_version`、`uk_field_key(plan_id,field_key)`，索引前缀已覆盖按计划查询，故不加迁移。`FormulaColumnService.save` 校验顺序固定（结构 E10001 → 解析 E30502 → 字段白名单 E30504 → 成环 E30503），>10 列只 warning 不阻断（设计 §5.8.5，**不加 E30505**，错误码仍 64 个）；整表替换语义。`FormulaEvaluationService` 按拓扑序逐行求值、单格失败只计数；`FormulaValueCache` 照 `TopoOrderCache` 自研 LRU（2 万、60s、键含 taskVersion+列签名），**刻意不引 Caffeine**。`MyBatisFormulaColumnRepository` 按键原地更新 + 缺失键软删（`uk_field_key` 下软删行仍占键，全删再插必撞约束；原地更新保住 id），表达式变化才 bump 版本。接口 A-18 `GET/PUT /plans/{id}/formula-columns`、A-19 `GET .../values`（默认 3 列）。前端 `api/formula.ts` + `utils/formulaView.ts`（只摊平不重算，避免两套语义漂移）。后端 529 例、前端 153 例全绿；10 列 × 5000 行摊平实测 14ms（阈值 300ms）。**ArchUnit 教训**：`@Transactional` 只在 application 层 → 仓储不加注解，事务挂 `save` 上）
 
 ### 提交链（新→旧）
+S5：`82f1b29` T-S5-02 应用层 → `928814b` T-S5-02 领域层 → `087867f` PR#1（public+保护） → `b3a63c4` 7 项决策 → `4fd9357` T-S5-02 前端（main 合并 `625abf3` PR#2）
 S4：`5a271a3` T-S4-10 → `5bab302` T-S4-08 → `5477b53` docs T-S4-05 → `6fc8159` T-S4-05 → `c465845` T-S4-04 → `8fcc527` T-S4-03 → `edfaaff` T-S4-02 → `ce9e333` T-S4-01 → `e94b726` T-S4-07 → `6bdab7e` T-S4-09 → `9202561` T-S4-06 → `459cd46` T-S3-12 → `0c6db56` docs T-S3-11
 S3：`33df23a` T-S3-11 → `570cf8e` T-S3-10 → `c4fe7b8` T-S3-09 → `657b4c4` T-S3-08 → `ee24f1c` T-S3-07 → `5b9a10e` T-S3-05 → `b6530a5` T-S3-04 → `c1e0ee3` T-S3-03 → `d51ce01` T-S3-02 → `168a8ff` T-S3-01
 S2：`1d4e2fe` T-S2-13 → `91dc196` T-S2-12 → `70e5433` T-S2-11 → `de0ca64` T-S2-10 → `f9b3fb0` T-S2-09 → `18958bc` T-S2-08 → `976cae6` T-S2-07 → `8c9f851` T-S2-06 → `1581ad9` T-S2-04/05 → `ad9e078` T-S2-04 → `b94cbd7` T-S2-02/03 → `516611e` T-S2-01
@@ -266,7 +267,7 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
 
 ## 8. 下一步（按序执行）
 
-1. **S4「导入导出与基线」已全部完成**（T-S4-01~10），M5 技术门禁达成、待业务方真实模板复核。**当前在 S5-02**（公式引擎领域层已完成，`928814b`），接下来应用层列配置/缓存/接口 + 前端 Web Worker；**T-S5-01 已解锁**（环境已签批，外部接口按假设契约写防腐层+Mock，接口约定单已出：`07-实施计划/投产分时计划系统_外部接口约定确认单_V1.0.md`）；T-S5-03 按「准环境单机基线报告」口径执行。
+1. **S4 全部完成；S5-02 已完成**（`928814b`/`82f1b29`/`4fd9357`，后端 529 / 前端 153 例）。下一步 S5-01 防腐层 + Mock + 契约测试（真实联调待对接方回执）；**T-S5-01 已解锁**（环境已签批，外部接口按假设契约写防腐层+Mock，接口约定单已出：`07-实施计划/投产分时计划系统_外部接口约定确认单_V1.0.md`）；T-S5-03 按「准环境单机基线报告」口径执行。
 2. **业务方签字确认排程口径**（M3 硬条件）：黄金用例数据在 `08-源代码/cutplan/cutplan-domain/src/test/resources/golden/`，逐条确认后归档；签字前 M3 不关闭。
 3. M3 门禁前需补的两项（S1 报告 §8 已登记）：IT 容器化（T-S0-02 流水线落地后改 Testcontainers/CI 起 PG）、性能在 M2 联调环境复测。
 4. 回写详细设计 §3.3：修 Infrastructure 层访问规则与 bootstrap 装配的矛盾，与 `ArchitectureTest` 对齐。
