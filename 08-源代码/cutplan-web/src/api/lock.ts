@@ -1,5 +1,5 @@
 import { request } from './client'
-import type { EditLockVO, LockStatusVO, ReleaseLockVO } from '@/types'
+import type { EditLockVO, LockBatchRowVO, LockStatusVO, ReleaseLockVO } from '@/types'
 
 /**
  * 编辑锁接口封装（A-19 / A-20，设计 §8.3）。
@@ -22,4 +22,22 @@ export function releaseLock(taskPk: number): Promise<ReleaseLockVO> {
 /** 锁状态：树上一排任务一次问一个，用于渲染行级「正在编辑」徽标。 */
 export function fetchLockStatus(taskPk: number): Promise<LockStatusVO> {
   return request<LockStatusVO>({ url: `/tasks/${taskPk}/lock`, method: 'GET' })
+}
+
+/**
+ * 批量锁状态：只要被占用的行。
+ *
+ * <p>为什么不用 {@code fetchLockStatus} 循环：树一屏几十行，10s 轮一次就是
+ * 每秒几次请求，网络与后端白白浪费；批量接口一个请求就能拿到全屏状态。
+ * 只回被占用的行，所以「没锁」= 不在结果里，前端据此清掉旧徽标。
+ */
+export function fetchLockBatch(taskPks: number[]): Promise<LockBatchRowVO[]> {
+  if (taskPks.length === 0) {
+    return Promise.resolve([])
+  }
+  return request<LockBatchRowVO[]>({
+    url: '/tasks/locks',
+    method: 'GET',
+    params: { taskPks: taskPks.join(',') },
+  })
 }

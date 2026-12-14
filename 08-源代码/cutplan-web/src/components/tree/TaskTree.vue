@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import VirtualList from '@/components/common/VirtualList.vue'
 import TreeNode from './TreeNode.vue'
 import { useTaskStore } from '@/stores/taskStore'
@@ -36,7 +36,7 @@ const loadingPks = ref(new Set<number>())
  * 这一个已知来源——点开抽屉时若别人持有，持有人信息就落进共享锁表。
  * 实时在线态由 T-S3-11 的 WebSocket 推同一个表，界面不用改。
  */
-const { lockedByOther } = useEditLock()
+const { lockedByOther, refreshMany } = useEditLock()
 
 /** 已加载过的父节点（用于判断是否可能有子节点）。 */
 const expandedLoaded = computed(() => new Set(taskStore.childrenIndex.keys()))
@@ -81,11 +81,54 @@ function onSelect(pk: number): void {
 }
 
 watch(() => props.planId, () => taskStore.reset())
+
+// ------------------------------------------------------------------
+// 行级「正在编辑」提示（T-S3-10，设计 §9.5：行内提示，不弹窗）
+// ------------------------------------------------------------------
+
+/** 锁状态轮询间隔：锁 TTL 30s，10s 一次能在过期前发现「人走了」。 */
+const LOCK_POLL_MS = 10_000
+
+const visiblePks = ref<number[]>([])
+let pollTimer: ReturnType<typeof setInterval> | undefined
+
+function currentVisiblePks(): number[] {
+  return visiblePks.value
+    .map(index => taskStore.flatRows[index])
+    .filter((pk): pk is number => typeof pk === 'number')
+}
+
+function pollLocks(): void {
+  const pks = currentVisiblePks()
+  if (pks.length > 0) {
+    void refreshMany(pks)
+  }
+}
+
+function onVisibleChange(range: { startIndex: number; endIndex: number }): void {
+  const indexes: number[] = []
+  for (let i = range.startIndex; i <= range.endIndex; i++) {
+    indexes.push(i)
+  }
+  visiblePks.value = indexes
+  pollLocks()
+}
+
+// 行集合变了（展开/折叠、重载）也要重查：新露出来的行可能是别人正在编辑的
+watch(() => taskStore.flatRows.length, () => pollLocks())
+
+pollTimer = setInterval(pollLocks, LOCK_POLL_MS)
+onBeforeUnmount(() => {
+  if (pollTimer !== undefined) {
+    clearInterval(pollTimer)
+  }
+})
 </script>
 
 <template>
   <div class="task-tree">
-    <VirtualList :item-count="taskStore.flatRows.length" :row-height="rowHeight">
+    <VirtualList :item-count="taskStore.flatRows.length" :row-height="rowHeight"
+                 @visible-change="onVisibleChange">
       <template #default="{ index }">
         <TreeNode
           :task="taskStore.get(taskStore.flatRows[index])"

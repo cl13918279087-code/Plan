@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, toRef } from 'vue'
+import { ref, toRef, watch } from 'vue'
 import { useVirtualScroll } from '@/composables/useVirtualScroll'
 
 /**
@@ -44,6 +44,20 @@ defineExpose({
   scrollToIndex: scroll.scrollToIndex,
   visibleCount: scroll.visibleCount,
 })
+
+/**
+ * 可见区间变化（含预渲染）。
+ *
+ * <p>为什么要把内部计算暴露出去：任务树要按「当前这一屏」去查编辑锁，
+ * 如果只能拿到全量行，滚动到第 3000 行时就不知道该查哪些了——
+ * 查全量既浪费请求，又会把屏外的锁也渲染成提示。
+ */
+const emit = defineEmits<{ (e: 'visible-change', range: { startIndex: number; endIndex: number }): void }>()
+
+watch(
+  [() => scroll.startIndex.value, () => scroll.endIndex.value],
+  ([start, end]) => emit('visible-change', { startIndex: start, endIndex: end }),
+  { immediate: true },)
 </script>
 
 <template>

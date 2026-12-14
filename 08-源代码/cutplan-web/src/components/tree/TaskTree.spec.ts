@@ -1,9 +1,18 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import TaskTree from '@/components/tree/TaskTree.vue'
 import { useTaskStore } from '@/stores/taskStore'
 import type { TaskVO } from '@/types'
+
+/** 锁接口全部打桩：任务树挂载就会按可见行去查锁，不桩会真发请求。 */
+const mockBatch = vi.fn()
+vi.mock('@/api/lock', () => ({
+  acquireLock: vi.fn(),
+  releaseLock: vi.fn(),
+  fetchLockStatus: vi.fn(),
+  fetchLockBatch: (...args: unknown[]) => mockBatch(...args),
+}))
 
 /**
  * 任务树的虚拟滚动验证（T-S3-02，验收：5000 行滚动无白屏）。
@@ -99,5 +108,21 @@ describe('任务树虚拟滚动', () => {
 
     const codes = wrapper.findAll('.tree-node__code').map((n) => n.text())
     expect(codes[0]).toBe(store.flatRows.map((pk) => store.get(pk)?.wbsCode)[0])
+  })
+
+  it('挂载后按可见行查一次批量锁，不逐行发请求（T-S3-10 行级提示）', async () => {
+    mockBatch.mockClear()
+    mockBatch.mockResolvedValue([])
+    setup(20)
+
+    const wrapper = mount(TaskTree, { props: { planId: 1 } })
+    await wrapper.vm.$nextTick()
+
+    expect(mockBatch).toHaveBeenCalledTimes(1)
+    const pks = mockBatch.mock.calls[0][0] as number[]
+    expect(pks.length).toBeGreaterThan(0)
+    // 查的就是当前可见那几行，不是全量 20 行
+    expect(pks.length).toBeLessThanOrEqual(20)
+    expect(pks[0]).toBe(1000)
   })
 })

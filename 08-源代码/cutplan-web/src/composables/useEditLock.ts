@@ -1,6 +1,6 @@
 import { computed, reactive, readonly } from 'vue'
 import { EditLockError } from '@/api/client'
-import { acquireLock, fetchLockStatus, releaseLock } from '@/api/lock'
+import { acquireLock, fetchLockBatch, fetchLockStatus, releaseLock } from '@/api/lock'
 
 /**
  * 编辑锁的组合式封装（T-S3-10，A-19 / A-20，设计 §8.3）。
@@ -147,6 +147,46 @@ async function refresh(taskPk: number): Promise<void> {
   }
 }
 
+/**
+ * 批量刷新一屏任务的锁状态（树行徽标用）。
+ *
+ * <p>三个细节不能省：
+ * <ul>
+ *   <li>结果里**没出现**的 pk 要清掉旧徽标——锁 TTL 到了服务端不再返回它，
+ *       不清就会一直挂着「张三正在编辑」，比不显示更糟</li>
+ *   <li>本会话自己持有的跳过：自己锁的锁不该渲染成冲突</li>
+ *   <li>失败时什么都不改：宁可短暂显示旧状态，也不要把满屏徽标抹掉再闪回来</li>
+ * </ul>
+ */
+async function refreshMany(taskPks: number[]): Promise<void> {
+  if (taskPks.length === 0) {
+    return
+  }
+  try {
+    const rows = await fetchLockBatch(taskPks)
+    const shown = new Set(rows.map(row => row.taskPk))
+    for (const taskPk of taskPks) {
+      if (!shown.has(taskPk) && !held.has(taskPk)) {
+        locks.delete(taskPk)
+      }
+    }
+    for (const row of rows) {
+      if (held.has(row.taskPk)) {
+        continue
+      }
+      locks.set(row.taskPk, {
+        taskPk: row.taskPk,
+        holderName: row.mine ? '我' : (row.holderName ?? '其他用户'),
+        holderId: row.holderId ?? null,
+        mine: !!row.mine,
+        remainingSeconds: MIN_DISPLAY_SECONDS,
+      })
+    }
+  } catch {
+    // 同 refresh：查询失败不产生界面状态
+  }
+}
+
 /** 当前任务被谁锁着（自己锁的不算）。 */
 function lockedByOther(taskPk: number): LockView | null {
   const view = locks.get(taskPk)
@@ -182,6 +222,7 @@ export function useEditLock() {
     acquire,
     release,
     refresh,
+    refreshMany,
     renew,
     lockedByOther,
     holderNameOf,

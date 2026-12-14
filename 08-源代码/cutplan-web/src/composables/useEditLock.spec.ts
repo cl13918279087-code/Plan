@@ -13,11 +13,13 @@ import { RENEW_INTERVAL_MS, resetEditLockState, useEditLock } from '@/composable
 const mockAcquire = vi.fn()
 const mockRelease = vi.fn()
 const mockStatus = vi.fn()
+const mockBatch = vi.fn()
 
 vi.mock('@/api/lock', () => ({
   acquireLock: (...args: unknown[]) => mockAcquire(...args),
   releaseLock: (...args: unknown[]) => mockRelease(...args),
   fetchLockStatus: (...args: unknown[]) => mockStatus(...args),
+  fetchLockBatch: (...args: unknown[]) => mockBatch(...args),
 }))
 
 function held(over: Partial<{ ownerId: string; ttlSeconds: number }> = {}) {
@@ -157,5 +159,38 @@ describe('useEditLock', () => {
 
     expect(mockRelease).toHaveBeenCalledWith(1000)
     expect(mockRelease).toHaveBeenCalledWith(1001)
+  })
+
+  it('批量刷新：只写回被占用的行，未返回的旧徽标要被清掉', async () => {
+    const lock = useEditLock()
+    // 先让 1000 有一枚旧徽标（曾经被别人锁过）
+    mockStatus.mockResolvedValueOnce({
+      taskPk: 1000, locked: true, holderName: '张三', holderId: '1002', mine: false,
+    })
+    await lock.refresh(1000)
+    expect(lock.lockedByOther(1000)?.holderName).toBe('张三')
+
+    // 这一轮批量只回了 1001：1000 的锁已经过期，徽标必须消失
+    mockBatch.mockResolvedValueOnce([
+      { taskPk: 1001, holderName: '李四', holderId: '1003', mine: false },
+    ])
+    await lock.refreshMany([1000, 1001])
+
+    expect(mockBatch).toHaveBeenCalledWith([1000, 1001])
+    expect(lock.lockedByOther(1000)).toBeNull()
+    expect(lock.lockedByOther(1001)?.holderName).toBe('李四')
+  })
+
+  it('批量刷新：自己持有的锁不渲染成冲突', async () => {
+    mockAcquire.mockResolvedValue(held())
+    const lock = useEditLock()
+    await lock.acquire(1000)
+
+    mockBatch.mockResolvedValueOnce([
+      { taskPk: 1000, holderName: '我', holderId: '1', mine: true },
+    ])
+    await lock.refreshMany([1000])
+
+    expect(lock.lockedByOther(1000)).toBeNull()
   })
 })

@@ -217,3 +217,12 @@ export interface ReleaseLockVO {
   taskPk: number
   released: boolean
 }
+
+/** 批量锁状态的一行（只回被占用的任务）。 */
+export interface LockBatchRowVO {
+  taskPk: number
+  holderName?: string
+  holderId?: string
+  expiresAt?: string
+  mine?: boolean
+}
