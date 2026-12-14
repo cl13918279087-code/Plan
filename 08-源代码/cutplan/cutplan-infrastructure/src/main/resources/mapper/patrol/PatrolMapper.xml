@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  巡检取数（T-S4-08）。
+
+  计划过滤写在 JOIN 上而不是子查询里：一个已归档软删的计划下若还挂着任务，
+  拿这些孤儿任务去比对 WBS 只会制造一天几十条的假警报。
+-->
+<mapper namespace="com.bank.cutplan.infrastructure.patrol.persistence.PatrolMapper">
+
+    <select id="findAllStructures"
+            resultType="com.bank.cutplan.infrastructure.patrol.persistence.PatrolMapper$StructureRow">
+        SELECT t.plan_id, t.id, t.task_id, t.parent_id, t.wbs_code, t.sort_no, t.level
+        FROM task t
+        JOIN plan p ON p.id = t.plan_id AND p.deleted_at IS NULL
+        WHERE t.deleted_at IS NULL
+        ORDER BY t.plan_id, t.id
+    </select>
+
+    <select id="findDuplicatedTaskIds" resultType="java.lang.String">
+        SELECT task_id
+        FROM task
+        WHERE deleted_at IS NULL
+        GROUP BY task_id
+        HAVING count(*) &gt; 1
+        ORDER BY task_id
+    </select>
+
+</mapper>
