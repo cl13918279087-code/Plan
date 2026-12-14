@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import GanttCanvas from '@/components/gantt/GanttCanvas.vue'
+import ConflictDialog from '@/components/gantt/ConflictDialog.vue'
 import TaskTree from '@/components/tree/TaskTree.vue'
 import VirtualList from '@/components/common/VirtualList.vue'
 import ImpactDialog from '@/components/gantt/ImpactDialog.vue'
@@ -8,17 +9,21 @@ import TaskDrawer from '@/components/gantt/TaskDrawer.vue'
 import { useGanttStore } from '@/stores/ganttStore'
 import { useTaskStore } from '@/stores/taskStore'
 import type { DragCommand } from '@/components/gantt/useDrag'
-import { applyReschedule, createDependency, previewReschedule } from '@/api/schedule'
-import type { PreviewResultVO } from '@/types'
-import { moveTask } from '@/api/task'
+import { createDependency } from '@/api/schedule'
+import type { TaskConflictPayload } from '@/types'
+import { moveTask, updateTask } from '@/api/task'
+import { useEditLock } from '@/composables/useEditLock'
+import { useReschedule } from '@/composables/useReschedule'
 
 /**
- * 甘特视图（T-S3-01 ~ T-S3-03）。
+ * 甘特视图（T-S3-01 ~ T-S3-10）。
  *
  * <p>布局：左侧任务树、右侧甘特画布，两者共享 {@code taskStore.flatRows}，
  * 树里第 N 行与甘特第 N 行必然是同一个任务；纵向滚动由甘特发起、树跟随。
  *
- * <p>甘特区仍是「行名 + 画布」的组合：行名在左（与树对齐），条与依赖在画布里。
+ * <p>三类冲突在这里汇合：结构拖拽与依赖走直接提交（可能返回版本冲突），
+ * 改时间走预览/应用两步（可能返回预览过期），编辑抽屉可能返回编辑锁冲突。
+ * 三者界面反应不同——弹窗选值、自动重算、行级提示——所以必须分开接。
  */
 const props = defineProps<{ planId: string }>()
 
@@ -29,6 +34,9 @@ const loading = ref(false)
 const error = ref('')
 
 const planId = computed(() => Number(props.planId))
+
+const { releaseAll } = useEditLock()
+const reschedule = useReschedule(() => planId.value)
 
 onMounted(async () => {
   loading.value = true
@@ -41,6 +49,9 @@ onMounted(async () => {
   }
 })
 
+// 锁是有 TTL 的：不主动还也只是拖到过期，但正常关闭页面时没理由让别人干等 30 秒
+onBeforeUnmount(() => releaseAll())
+
 /** 甘特纵向滚动 → 任务树跟随。 */
 function onScrollSync(offset: number): void {
   treeList.value?.scrollTo(offset)
@@ -50,18 +61,17 @@ function onScrollSync(offset: number): void {
 // 拖拽命令分派（T-S3-07）
 // ------------------------------------------------------------------
 
-/** 影响面板：有值就弹窗。 */
-const impact = ref<PreviewResultVO | null>(null)
-/** 当前待确认的种子（应用时要用）。 */
-const pendingSeed = ref<{ taskPk: number; planStart?: string; planFinish?: string;
-                          durationMinutes?: number } | null>(null)
+/** 影响面板数据与提交态都由 useReschedule 持有（预览过期要能自动重算）。 */
+const impact = reschedule.preview
 const committing = ref(false)
 const commandError = ref('')
+/** banner：一句「计划已变化，正在重新计算…」这类说明，不是错误。 */
+const banner = computed(() => reschedule.notice.value || reschedule.error.value)
 
 /**
  * 松手后的命令分派。
  *
- * <p>三类改时间走预览（用户必须先看到“会动哪些条”才落库），
+ * <p>三类改时间走预览（用户必须先看到"会动哪些条"才落库），
  * 结构拖拽直接发（不动时间，不触发重算），建依赖直接发（服务端判环）。
  */
 async function onDragCommand(command: DragCommand): Promise<void> {
@@ -88,8 +98,7 @@ async function onDragCommand(command: DragCommand): Promise<void> {
       planFinish: new Date(command.planFinish).toISOString(),
     }
     committing.value = true
-    pendingSeed.value = seed
-    impact.value = await previewReschedule(planId.value, [seed])
+    await reschedule.run([seed])
   } catch (e) {
     commandError.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -97,19 +106,15 @@ async function onDragCommand(command: DragCommand): Promise<void> {
   }
 }
 
-/** 确认应用：预览令牌换落库。 */
+/** 确认应用：预览令牌换落库；令牌过期时由 useReschedule 自动重算。 */
 async function confirmImpact(acceptConflicts: boolean): Promise<void> {
-  const current = impact.value
-  if (!current) {
-    return
-  }
   committing.value = true
   commandError.value = ''
   try {
-    await applyReschedule(planId.value, current.previewToken, acceptConflicts)
-    impact.value = null
-    pendingSeed.value = null
-    await taskStore.loadPlan(planId.value)
+    const applied = await reschedule.confirm(acceptConflicts)
+    if (applied) {
+      await taskStore.loadPlan(planId.value)
+    }
   } catch (e) {
     commandError.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -119,8 +124,7 @@ async function confirmImpact(acceptConflicts: boolean): Promise<void> {
 
 /** 放弃：不发应用请求，预览令牌自然过期。 */
 function cancelImpact(): void {
-  impact.value = null
-  pendingSeed.value = null
+  reschedule.cancel()
 }
 
 // ------------------------------------------------------------------
@@ -147,9 +151,46 @@ async function onDrawerSaved(): Promise<void> {
   }
 }
 
-/** 版本冲突：T-S3-10 会接管三列弹窗，这里先给出可读提示。 */
-function onDrawerConflict(taskPk: number, _local: unknown, serverVersion: number): void {
-  commandError.value = `任务 ${taskPk} 已被他人更新（服务端版本 ${serverVersion}），请关闭抽屉后重新打开。`
+// ------------------------------------------------------------------
+// 版本冲突三列表格（T-S3-10）
+// ------------------------------------------------------------------
+
+/** 冲突上下文：抽屉交来的服务端载荷 + 本地待提交值 + 载入时基线。 */
+const conflictCtx = ref<{
+  payload: TaskConflictPayload
+  mine: Record<string, unknown>
+  base: Record<string, unknown>
+} | null>(null)
+const applyingConflict = ref(false)
+
+function onDrawerConflict(payload: TaskConflictPayload, mine: Record<string, unknown>,
+                          base: Record<string, unknown>): void {
+  conflictCtx.value = { payload, mine, base }
+}
+
+/** 逐项选完后的提交：带服务端当前版本，才不会一提交又冲突一次。 */
+async function onConflictApply(patch: Record<string, unknown>): Promise<void> {
+  const ctx = conflictCtx.value
+  if (!ctx) {
+    return
+  }
+  applyingConflict.value = true
+  commandError.value = ''
+  try {
+    await updateTask(ctx.payload.current.taskPk, patch)
+    conflictCtx.value = null
+    editingPk.value = null
+    await taskStore.loadPlan(planId.value)
+  } catch (e) {
+    // 提交又撞上新的版本：保持弹窗打开，让用户重新载入后的界面再选一次
+    commandError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    applyingConflict.value = false
+  }
+}
+
+function onConflictCancel(): void {
+  conflictCtx.value = null
 }
 </script>
 
@@ -166,6 +207,7 @@ function onDrawerConflict(taskPk: number, _local: unknown, serverVersion: number
       <span v-if="committing" class="muted">处理中…</span>
     </div>
 
+    <p v-if="banner" class="banner" data-test="reschedule-banner">{{ banner }}</p>
     <p v-if="commandError" class="error">{{ commandError }}</p>
 
     <p v-if="loading" class="muted">加载中…</p>
@@ -197,6 +239,16 @@ function onDrawerConflict(taskPk: number, _local: unknown, serverVersion: number
       @confirm="confirmImpact"
       @cancel="cancelImpact"
     />
+
+    <ConflictDialog
+      v-if="conflictCtx"
+      :conflict="conflictCtx.payload"
+      :mine="conflictCtx.mine"
+      :base="conflictCtx.base"
+      :busy="applyingConflict"
+      @apply="onConflictApply"
+      @cancel="onConflictCancel"
+    />
   </section>
 </template>
 
@@ -219,5 +271,14 @@ function onDrawerConflict(taskPk: number, _local: unknown, serverVersion: number
   border: 1px solid #d7dce5;
   border-radius: 4px;
   overflow: hidden;
+}
+
+.banner {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: #8a5a00;
+  background: #fff8e6;
+  border-radius: 4px;
 }
 </style>

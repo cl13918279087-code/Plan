@@ -2,10 +2,12 @@ package com.bank.cutplan.infrastructure.task.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.bank.cutplan.application.task.EditLockService;
 import com.bank.cutplan.application.task.MoveTaskCommand;
 import com.bank.cutplan.application.task.TaskStructureService;
 import com.bank.cutplan.infrastructure.plan.persistence.MyBatisPlanRepository;
 import com.bank.cutplan.infrastructure.plan.persistence.PlanMapper;
+import com.bank.cutplan.task.domain.repository.InMemoryEditLockStore;
 import com.bank.cutplan.task.domain.service.HierarchyValidator;
 import com.bank.cutplan.task.domain.service.WbsOrchestrator;
 import java.io.InputStream;
@@ -101,7 +103,8 @@ class TaskMovePerfIT {
         repo = new MyBatisTaskRepository(session.getMapper(TaskMapper.class));
         service = new TaskStructureService(repo,
             new MyBatisPlanRepository(session.getMapper(PlanMapper.class)),
-            new HierarchyValidator(repo), new WbsOrchestrator(repo));
+            new HierarchyValidator(repo), new WbsOrchestrator(repo),
+            new EditLockService(new InMemoryEditLockStore(), repo));
     }
 
     @AfterEach

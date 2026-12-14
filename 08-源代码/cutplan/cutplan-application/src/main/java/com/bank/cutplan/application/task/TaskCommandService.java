@@ -37,13 +37,16 @@ public class TaskCommandService {
     private final PlanRepository planRepo;
     private final TaskIdGenerator idGenerator;
     private final WbsOrchestrator orchestrator;
+    private final EditLockService lockService;
 
     public TaskCommandService(TaskRepository taskRepo, PlanRepository planRepo,
-                              TaskIdGenerator idGenerator, WbsOrchestrator orchestrator) {
+                              TaskIdGenerator idGenerator, WbsOrchestrator orchestrator,
+                              EditLockService lockService) {
         this.taskRepo = Objects.requireNonNull(taskRepo, "taskRepo");
         this.planRepo = Objects.requireNonNull(planRepo, "planRepo");
         this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
         this.orchestrator = Objects.requireNonNull(orchestrator, "orchestrator");
+        this.lockService = Objects.requireNonNull(lockService, "lockService");
     }
 
     /**
@@ -83,18 +86,37 @@ public class TaskCommandService {
     }
 
     /**
+     * 部分更新（不感知操作人）。
+     *
+     * <p>没有操作人就不做编辑锁检查——锁是体验优化，缺了操作人不能因此把功能弄挂。
+     *
+     * <p>本方法也带 {@code @Transactional}：自调用不会重新走代理，
+     * 若只有内层方法带注解，从这里进来时事务不会开启。两条路径都标注才安全。
+     */
+    @Transactional
+    public TaskUpdated update(Long taskPk, UpdateTaskCommand cmd) {
+        return update(taskPk, cmd, null);
+    }
+
+    /**
      * 部分更新。所有字段为 null 表示不改。
      *
      * <p>时间与工期都在同一命令里时，**先应用时间再应用工期**：
      * {@code changeTime} 会按区间重算工期，顺序反过来会被区间值覆盖掉。
      */
     @Transactional
-    public TaskUpdated update(Long taskPk, UpdateTaskCommand cmd) {
+    public TaskUpdated update(Long taskPk, UpdateTaskCommand cmd, Long operatorId) {
         Objects.requireNonNull(cmd, "cmd");
         Task task = loadTask(taskPk);
         loadEditablePlan(task.planId());
+        // 别人正持有编辑锁时不许改：这是「体验优化」层的拦截，
+        // 目的是别让人白干；真正的底线仍是下面的乐观锁
+        lockService.assertNotLockedByOther(taskPk, operatorId == null ? null
+            : String.valueOf(operatorId));
         if (task.version() != cmd.version()) {
-            throw new BusinessException(ErrorCode.E30220);
+            // 带上服务端当前快照：前端要靠它渲染「你的值 / 他的值 / 当前值」三列
+            throw new BusinessException(ErrorCode.E30220)
+                .withData(TaskConflictPayload.of(task, cmd.version()));
         }
 
         if (cmd.name() != null) {

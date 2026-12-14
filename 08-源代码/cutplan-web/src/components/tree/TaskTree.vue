@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import VirtualList from '@/components/common/VirtualList.vue'
 import TreeNode from './TreeNode.vue'
 import { useTaskStore } from '@/stores/taskStore'
+import { useEditLock } from '@/composables/useEditLock'
 
 /**
  * 任务树（T-S3-02）。
@@ -27,6 +28,15 @@ const props = withDefaults(defineProps<{
 
 const taskStore = useTaskStore()
 const loadingPks = ref(new Set<number>())
+
+/**
+ * 行级编辑锁提示（T-S3-10）。
+ *
+ * <p>不做轮询：5000 行每行一个状态请求会把后端按住。徽标来自「抢锁被拒」
+ * 这一个已知来源——点开抽屉时若别人持有，持有人信息就落进共享锁表。
+ * 实时在线态由 T-S3-11 的 WebSocket 推同一个表，界面不用改。
+ */
+const { lockedByOther } = useEditLock()
 
 /** 已加载过的父节点（用于判断是否可能有子节点）。 */
 const expandedLoaded = computed(() => new Set(taskStore.childrenIndex.keys()))
@@ -82,6 +92,7 @@ watch(() => props.planId, () => taskStore.reset())
           :has-children="hasChildren(taskStore.flatRows[index])"
           :collapsed="taskStore.collapsed.has(taskStore.flatRows[index])"
           :loading="loadingPks.has(taskStore.flatRows[index])"
+          :lock="lockedByOther(taskStore.flatRows[index])"
           @toggle="onToggle"
           @select="onSelect"
         />

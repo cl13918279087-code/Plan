@@ -10,10 +10,13 @@
  * version 回填，否则第二次保存会被自己刚提交的旧版本号挡下来。
  */
 import { computed, ref, watch } from 'vue'
+import { EditLockError, VersionConflictError } from '@/api/client'
 import { createDependency, removeDependency } from '@/api/schedule'
 import { updateTask } from '@/api/task'
+import EditLockHint from '@/components/gantt/EditLockHint.vue'
+import { useEditLock, type LockView } from '@/composables/useEditLock'
 import { useTaskStore } from '@/stores/taskStore'
-import type { TaskVO } from '@/types'
+import type { TaskConflictPayload, TaskVO } from '@/types'
 
 /** 工期单位（与后端 DurationUnit 一致）。 */
 const UNITS = [
@@ -35,8 +38,14 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'saved', taskPk: number): void
-  /** 版本冲突：交给 T-S3-10 的三列弹窗处理（任务主键 + 本地快照 + 服务端版本）。 */
-  (e: 'conflict', taskPk: number, local: TaskVO, serverVersion: number): void
+  /**
+   * 版本冲突：交给三列弹窗处理（T-S3-10）。
+   *
+   * <p>带上「本地待提交值」与「载入时基线」两份快照：弹窗要用它们和服务端当前值
+   * 拼三列对比。抽屉自己不知道基线，它只是把当时载入的样子交出去。
+   */
+  (e: 'conflict', payload: TaskConflictPayload,
+    mine: Record<string, unknown>, base: Record<string, unknown>): void
 }>()
 
 const taskStore = useTaskStore()
@@ -47,6 +56,12 @@ const task = computed<TaskVO | null>(() =>
 const saving = ref(false)
 const error = ref('')
 const conflictNotice = ref('')
+/** 别人正持有这把锁：不禁止用户看（看不需要锁），只禁止保存。 */
+const lockConflict = ref<LockView | null>(null)
+/** 载入时的字段基线：三列弹窗的「当前值」列靠它，抽屉自身只负责记住它。 */
+const baseSnapshot = ref<Record<string, unknown>>({})
+
+const { acquire: acquireLock, release: releaseLock } = useEditLock()
 
 /** 表单模型：与任务分离，取消时直接丢弃。 */
 interface FormModel {
@@ -100,12 +115,17 @@ function fromLocalInput(value: string): string | null {
 }
 
 /** 任务切换时重置表单：带着上一个任务的值打开是最容易改错数据的方式。 */
-watch(() => props.taskPk, () => {
+watch(() => props.taskPk, (pk, previousPk) => {
   const t = task.value
   error.value = ''
   conflictNotice.value = ''
+  lockConflict.value = null
+  if (previousPk !== null && previousPk !== undefined && previousPk !== pk) {
+    void releaseLock(previousPk)
+  }
   if (!t) {
     form.value = blankForm()
+    baseSnapshot.value = {}
     return
   }
   form.value = {
@@ -121,13 +141,57 @@ watch(() => props.taskPk, () => {
     timeLocked: !!t.timeLocked,
     confirmFinished: false,
   }
+  baseSnapshot.value = snapshotOf(
+    t.name, t.planStart, t.planFinish, t.durationMinutes,
+    t.ownerId, t.stageId, t.systemId, t.timeLocked)
+  lockConflict.value = null
+  void openLock(t.taskPk)
 }, { immediate: true })
+
+/**
+ * 打开抽屉时抢锁。
+ *
+ * <p>抢不到不拦截打开：用户得能看到任务内容才能判断「等一会儿再改」还是
+ * 「这活儿本来就是我的」。拦的是保存，提示放在行内。
+ */
+async function openLock(taskPk: number): Promise<void> {
+  const ok = await acquireLock(taskPk)
+  lockConflict.value = ok ? null : (useEditLock().lockedByOther(taskPk) ?? null)
+}
+
+/** 抽屉的关闭动作：先还锁，再关。两个关闭按钮都走这里。 */
+async function close(): Promise<void> {
+  const pk = props.taskPk
+  if (pk !== null) {
+    await releaseLock(pk)
+  }
+  lockConflict.value = null
+  emit('close')
+}
+
+/** 统一形状的字段快照，本地值与基线用同一个函数，行对行能比。 */
+function snapshotOf(name: string, planStart: string | null, planFinish: string | null,
+                    durationMinutes: number, ownerId: number | null, stageId: number | null,
+                    systemId: number | null, timeLocked: boolean): Record<string, unknown> {
+  return { name, planStart, planFinish, durationMinutes, ownerId, stageId, systemId, timeLocked }
+}
+
+/** 本地待提交值：工期要从「值 + 单位」合成分钟，与服务端同一个口径才能比对。 */
+function pendingValues(): Record<string, unknown> {
+  const unit = UNITS.find(u => u.value === form.value.durationUnit)
+  const minutes = durationReadonly.value
+    ? (task.value?.durationMinutes ?? 0)
+    : form.value.durationValue * (unit?.minutes ?? 1)
+  return snapshotOf(form.value.name.trim(), fromLocalInput(form.value.planStart),
+    fromLocalInput(form.value.planFinish), minutes, form.value.ownerId,
+    form.value.stageId, form.value.systemId, form.value.timeLocked)
+}
 
 /** 汇总任务工期自动汇总，工期输入必须禁用（E30204）。 */
 const durationReadonly = computed(() => !!task.value?.isSummary)
 
 const canSave = computed(() => !saving.value && !!task.value
-  && form.value.name.trim().length > 0)
+  && form.value.name.trim().length > 0 && lockConflict.value === null)
 
 /**
  * 依赖：入边（前置）与出边（后继）。
@@ -237,10 +301,19 @@ async function save(): Promise<void> {
     emit('saved', t.taskPk)
     emit('close')
   } catch (e) {
-    const conflictVersion = conflictVersionOf(e)
-    if (conflictVersion !== null) {
-      conflictNotice.value = `该任务已被他人更新（服务端版本 ${conflictVersion}），请重新载入后再改。`
-      emit('conflict', t.taskPk, t, conflictVersion)
+    if (e instanceof VersionConflictError) {
+      conflictNotice.value = `该任务已被他人更新（服务端版本 ${e.conflict.currentVersion}），请逐项确认要保留的值。`
+      emit('conflict', e.conflict, pendingValues(), baseSnapshot.value)
+    } else if (e instanceof EditLockError) {
+      // 打开抽屉到点保存之间锁被别人拿走：不弹窗，只提示并锁住保存按钮
+      lockConflict.value = {
+        taskPk: t.taskPk,
+        holderName: e.holderName,
+        holderId: e.holderId,
+        mine: false,
+        remainingSeconds: e.remainingSeconds,
+      }
+      error.value = `${e.holderName} 正在编辑该任务，你的修改暂时不能保存。`
     } else {
       error.value = messageOf(e)
     }
@@ -250,20 +323,7 @@ async function save(): Promise<void> {
 }
 
 function messageOf(e: unknown): string {
-  const anyErr = e as { response?: { data?: { message?: string } }; message?: string }
-  return anyErr?.response?.data?.message || anyErr?.message || '操作失败'
-}
-
-/** 从 409 响应里取服务端版本号；不是版本冲突则返回 null。 */
-function conflictVersionOf(e: unknown): number | null {
-  const anyErr = e as {
-    response?: { status?: number; data?: { code?: string; data?: { version?: number } } }
-  }
-  const resp = anyErr?.response
-  if (resp?.status !== 409 || resp.data?.code !== 'E30220') {
-    return null
-  }
-  return resp.data?.data?.version ?? null
+  return e instanceof Error && e.message ? e.message : '操作失败'
 }
 </script>
 
@@ -271,7 +331,8 @@ function conflictVersionOf(e: unknown): number | null {
   <aside v-if="task" class="drawer" role="dialog" aria-label="任务编辑">
     <header class="drawer__head">
       <span class="drawer__title">编辑 {{ task.taskId }}</span>
-      <button class="btn btn--ghost" type="button" @click="emit('close')">关闭</button>
+      <button class="btn btn--ghost" type="button" data-test="close"
+        @click="close">关闭</button>
     </header>
 
     <div v-if="task.isSummary" class="notice">
@@ -348,11 +409,16 @@ function conflictVersionOf(e: unknown): number | null {
       <p v-else class="deps__empty">无后继</p>
     </section>
 
+    <p v-if="lockConflict" class="lock-row" data-test="lock-row">
+      <EditLockHint :lock="lockConflict" />
+      <span class="muted">可先查看，等对方释放后再保存。</span>
+    </p>
+
     <p v-if="error" class="error" data-test="error">{{ error }}</p>
     <p v-if="conflictNotice" class="conflict" data-test="conflict">{{ conflictNotice }}</p>
 
     <footer class="drawer__foot">
-      <button class="btn btn--ghost" type="button" @click="emit('close')">取消</button>
+      <button class="btn btn--ghost" type="button" data-test="cancel" @click="close">取消</button>
       <button class="btn btn--primary" type="button" :disabled="!canSave"
         data-test="save" @click="save">{{ saving ? '保存中…' : '保存' }}</button>
     </footer>
@@ -375,6 +441,16 @@ function conflictVersionOf(e: unknown): number | null {
   border-left: 1px solid #dfe3e8;
   box-shadow: -2px 0 8px rgba(0, 0, 0, 0.06);
   z-index: 30;
+}
+
+.lock-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  padding: 6px 8px;
+  background: #fff8e6;
+  border-radius: 4px;
 }
 
 .drawer__head {

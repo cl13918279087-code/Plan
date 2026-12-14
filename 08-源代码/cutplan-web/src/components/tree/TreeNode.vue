@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import EditLockHint from '@/components/gantt/EditLockHint.vue'
+import type { LockView } from '@/composables/useEditLock'
 import type { TaskVO } from '@/types'
 
 /**
@@ -16,6 +18,8 @@ const props = defineProps<{
   collapsed: boolean
   /** 是否正在加载子节点。 */
   loading: boolean
+  /** 别人正持有这把锁（T-S3-10）：行内提示，不进弹窗。 */
+  lock?: LockView | null
 }>()
 
 const emit = defineEmits<{
@@ -48,6 +52,7 @@ const indent = computed(() => `${Math.max(0, (props.task?.level ?? 1) - 1) * 16}
     <span class="tree-node__name" :title="task?.name">{{ task?.name }}</span>
     <span v-if="task?.timeLocked" class="tree-node__badge" title="时间已锁定">锁</span>
     <span v-if="task?.isMilestone" class="tree-node__badge" title="里程碑">◆</span>
+    <EditLockHint v-if="lock" :lock="lock" compact />
     <span class="tree-node__duration">{{ task?.durationMinutes }} 分</span>
   </div>
 </template>

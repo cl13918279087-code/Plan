@@ -1,5 +1,9 @@
 import axios, { type AxiosInstance, type AxiosRequestConfig } from 'axios'
-import type { ApiEnvelope } from '@/types'
+import type {
+  ApiEnvelope,
+  EditLockConflictPayload,
+  TaskConflictPayload,
+} from '@/types'
 
 /**
  * 统一 HTTP 客户端（T-S3-01，设计 §9.1）。
@@ -22,37 +26,101 @@ export class ApiError extends Error {
   readonly code: string
   readonly httpStatus: number
   readonly traceId: string
+  /** 后端附带的结构化载荷（冲突上下文、冲突字段等）。 */
+  readonly data?: unknown
 
-  constructor(code: string, message: string, httpStatus: number, traceId: string) {
+  constructor(code: string, message: string, httpStatus: number, traceId: string,
+              data?: unknown) {
     super(message)
     this.name = 'ApiError'
     this.code = code
     this.httpStatus = httpStatus
     this.traceId = traceId
+    this.data = data
   }
 }
 
 /**
- * 版本冲突（409）。
+ * 版本冲突（409 / E30220）：别人改过同一行。
  *
- * <p>单独一个类型：冲突不是「失败」，而是「你看到的数据已经不是最新的」，
- * 界面要给出「用我的 / 用他的 / 取消」三种处理，而不是一句错误提示。
+ * <p>冲突不是「失败」，而是「你看到的数据已经不是最新的」，界面要给出
+ * 「用我的 / 用他的 / 取消」三种处理（设计 §9.5），而不是一句错误提示。
+ * 载荷里带服务端当前快照，三列对比表直接用它渲染。
  */
 export class ConflictError extends ApiError {
-  readonly currentVersion?: number
+  constructor(code: string, message: string, httpStatus: number, traceId: string,
+              data?: unknown) {
+    super(code, message, httpStatus, traceId, data)
+    this.name = 'ConflictError'
+  }
+
+  /** 兼容旧调用点：服务端当前版本（无载荷时为 undefined）。 */
+  get currentVersion(): number | undefined {
+    return (this.data as TaskConflictPayload | undefined)?.currentVersion
+  }
+}
+
+/** 版本冲突（E30220）：带完整冲突载荷。 */
+export class VersionConflictError extends ConflictError {
+  readonly conflict: TaskConflictPayload
 
   constructor(code: string, message: string, httpStatus: number, traceId: string,
-              currentVersion?: number) {
-    super(code, message, httpStatus, traceId)
-    this.name = 'ConflictError'
-    this.currentVersion = currentVersion
+              conflict: TaskConflictPayload) {
+    super(code, message, httpStatus, traceId, conflict)
+    this.name = 'VersionConflictError'
+    this.conflict = conflict
+  }
+}
+
+/**
+ * 编辑锁冲突（E30221）：别人正在编辑。
+ *
+ * <p>与版本冲突分开：这里的正确反应是「别进入编辑态」并给出行级提示，
+ * 而不是让用户选值——两人还没产生分叉，先到先得就够了（设计 §8.3）。
+ */
+export class EditLockError extends ConflictError {
+  readonly holderName: string
+  readonly holderId: string | null
+  readonly remainingSeconds: number
+
+  constructor(code: string, message: string, httpStatus: number, traceId: string,
+              payload: EditLockConflictPayload) {
+    super(code, message, httpStatus, traceId, payload)
+    this.name = 'EditLockError'
+    this.holderName = payload.holderName
+    this.holderId = payload.holderId
+    this.remainingSeconds = payload.remainingSeconds
+  }
+}
+
+/** 约束冲突（E30413）：时间锁定、里程碑、日历越界等业务规则不让改。 */
+export class ConstraintConflictError extends ConflictError {
+  constructor(code: string, message: string, httpStatus: number, traceId: string,
+              data?: unknown) {
+    super(code, message, httpStatus, traceId, data)
+    this.name = 'ConstraintConflictError'
+  }
+}
+
+/**
+ * 预览令牌失效（E30410，HTTP 410）。
+ *
+ * <p>不是用户错误：预览期间计划被改了，正确反应是「静默重算一次」并提示一句，
+ * 所以单独一个类型，让界面能自动重跑而不弹错误框。
+ */
+export class PreviewExpiredError extends ApiError {
+  constructor(code: string, message: string, httpStatus: number, traceId: string,
+              data?: unknown) {
+    super(code, message, httpStatus, traceId, data)
+    this.name = 'PreviewExpiredError'
   }
 }
 
 /** 请求参数不合法（400）。 */
 export class ValidationError extends ApiError {
-  constructor(code: string, message: string, httpStatus: number, traceId: string) {
-    super(code, message, httpStatus, traceId)
+  constructor(code: string, message: string, httpStatus: number, traceId: string,
+              data?: unknown) {
+    super(code, message, httpStatus, traceId, data)
     this.name = 'ValidationError'
   }
 }
@@ -81,6 +149,46 @@ http.interceptors.request.use((config) => {
   return config
 })
 
+/**
+ * 按错误码造对应的错误实例。
+ *
+ * <p>先看 code 再看 HTTP 状态：409 有三种（版本、编辑锁、约束），
+ * 只看状态码会把它们当成同一件事，界面就无法分别处理。
+ */
+export function toApiError(code: string, message: string, httpStatus: number,
+                           traceId: string, data: unknown): ApiError {
+  switch (code) {
+    case 'E30220':
+      // 没有载荷就不冒充 VersionConflictError：宁可是普通冲突，不能让界面以为
+      // 手上有服务端快照，渲染出一张空的三列表
+      if (data && typeof data === 'object' && 'current' in data) {
+        return new VersionConflictError(code, message, httpStatus, traceId,
+          data as TaskConflictPayload)
+      }
+      return new ConflictError(code, message, httpStatus, traceId, data)
+    case 'E30221': {
+      const payload = (data ?? {
+        holderName: '其他用户',
+        holderId: null,
+        remainingSeconds: 0,
+      }) as EditLockConflictPayload
+      return new EditLockError(code, message, httpStatus, traceId, payload)
+    }
+    case 'E30413':
+      return new ConstraintConflictError(code, message, httpStatus, traceId, data)
+    case 'E30410':
+      return new PreviewExpiredError(code, message, httpStatus, traceId, data)
+    default:
+      if (httpStatus === 400) {
+        return new ValidationError(code, message, httpStatus, traceId, data)
+      }
+      if (httpStatus === 409) {
+        return new ConflictError(code, message, httpStatus, traceId, data)
+      }
+      return new ApiError(code, message, httpStatus, traceId, data)
+  }
+}
+
 http.interceptors.response.use(
   (response) => {
     const envelope = response.data as ApiEnvelope<unknown>
@@ -91,7 +199,8 @@ http.interceptors.response.use(
     if (envelope.code === '0') {
       return { ...response, data: envelope.data }
     }
-    throw new ApiError(envelope.code, envelope.message, response.status, envelope.traceId)
+    throw toApiError(envelope.code, envelope.message, response.status,
+      envelope.traceId, envelope.data)
   },
   (error) => {
     const response = error?.response
@@ -100,18 +209,13 @@ http.interceptors.response.use(
       return Promise.reject(new ApiError('E10005', error?.message ?? '网络异常', 0, ''))
     }
     const envelope = response.data as ApiEnvelope<unknown> | undefined
-    const code = envelope?.code ?? 'E10005'
-    const message = envelope?.message ?? '服务异常'
-    const traceId = envelope?.traceId ?? ''
-    if (response.status === 409) {
-      const data = envelope?.data as { currentVersion?: number } | undefined
-      return Promise.reject(new ConflictError(code, message, response.status, traceId,
-        data?.currentVersion))
-    }
-    if (response.status === 400) {
-      return Promise.reject(new ValidationError(code, message, response.status, traceId))
-    }
-    return Promise.reject(new ApiError(code, message, response.status, traceId))
+    return Promise.reject(toApiError(
+      envelope?.code ?? 'E10005',
+      envelope?.message ?? '服务异常',
+      response.status,
+      envelope?.traceId ?? '',
+      envelope?.data,
+    ))
   },
 )
 

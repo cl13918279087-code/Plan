@@ -177,7 +177,7 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 | S0 | W1 | 13 | 环境与骨架 |
 | S1 | W2–W4 | 39 | 领域模型与数据访问 |
 | S2 | W5–W8 | 56 | 依赖与排程（**已关闭 14/14**） |
-| S3 | W9–W12 | 51 | 甘特与协同（进行中：T-S3-01~09 完成，下一步 T-S3-10 冲突处理 UI） |
+| S3 | W9–W12 | 51 | 甘特与协同（进行中：T-S3-01~10 完成，下一步 T-S3-11 WebSocket 协同） |
 | S4 | W13–W15 | 38 | 导入导出与基线 |
 | S5 | W16–W18 | 45 | 联调压测上线 |
 | S6 | W19–W20 | 8 | 上线观察 |
@@ -226,7 +226,7 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 
 **S2 已关闭（14/14）**。M3 **有条件通过**：技术门禁全部达成，硬条件「业务方签字确认排程口径」待外部确认（黄金用例数据已就绪）。
 
-当前测试基线：**后端 application 79 + adapter-web 21 + 真库 IT 54 + domain 228 + bootstrap ArchUnit 5 = 387 例**；前端 Vitest **12 文件 / 99 例**。Checkstyle 0 违规。
+当前测试基线：**后端 application 92 + adapter-web 30 + domain 228 + bootstrap ArchUnit 5 = 355 单测，真库/Redis IT 59 = 414 例**；前端 Vitest **17 文件 / 135 例**。Checkstyle 0 违规。
 重算性能（5000 任务 / 14997 依赖，真库）：**P95 = 38ms**（预算 3000ms），内存计算 **≤15ms**（预算 100ms）。
 
 ### S3（12 项）
@@ -239,7 +239,7 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 - T-S3-07 拖拽状态机 —— ✅ `ee24f1c`（六态状态机 + 建依赖端点，前端 74 例 / 后端全绿）
 - T-S3-08 刻度吸附与 Alt 精确模式 —— ✅ `657b4c4`（snap.ts + 画布集成，前端 89 例）
 - T-S3-09 任务编辑抽屉 —— ✅ `c4fe7b8`（TaskDrawer.vue + 甘特接线 + 后端删依赖端点，前端 99 例 / 后端 387 例）
-- T-S3-10 冲突处理 UI —— 未开始
+- T-S3-10 冲突处理 UI —— ✅（后端 `E30220` 带服务端快照 + 编辑锁 A-19/A-20 + `GET /lock` 扩展；前端七类错误映射 + 三列逐字段弹窗 + 编辑锁行提示 + 预览过期自动重算；后端 414 例 / 前端 135 例）
 - T-S3-11 WebSocket 客户端与协同刷新 —— 未开始
 - T-S3-12 S3 回归与 M4 验收 —— 未开始
 
@@ -252,7 +252,7 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
 
 ## 8. 下一步（按序执行）
 
-1. **S3「甘特与协同」**：T-S3-01~09 已完成；接着 T-S3-10 冲突处理 UI（三列弹窗、锁行提示、预览过期自动重算）、T-S3-11 WebSocket 协同、T-S3-12 回归与 M4。
+1. **S3「甘特与协同」**：T-S3-01~10 已完成；接着 T-S3-11 WebSocket 协同（seq 单调、断线退避、dirty 保护，并把锁表接到实时推送）、T-S3-12 回归与 M4。
 2. **业务方签字确认排程口径**（M3 硬条件）：黄金用例数据在 `08-源代码/cutplan/cutplan-domain/src/test/resources/golden/`，逐条确认后归档；签字前 M3 不关闭。
 3. M3 门禁前需补的两项（S1 报告 §8 已登记）：IT 容器化（T-S0-02 流水线落地后改 Testcontainers/CI 起 PG）、性能在 M2 联调环境复测。
 4. 回写详细设计 §3.3：修 Infrastructure 层访问规则与 bootstrap 装配的矛盾，与 `ArchitectureTest` 对齐。

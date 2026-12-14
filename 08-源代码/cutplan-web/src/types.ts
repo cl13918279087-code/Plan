@@ -152,3 +152,68 @@ export interface UndoResultVO {
   affectedTaskCount: number
   affectedItemCount: number
 }
+
+/**
+ * 任务快照（冲突载荷里的「服务端当前值」）。
+ *
+ * <p>字段与后端 {@code TaskConflictPayload.Snapshot} 一一对应；
+ * 前端拿它直接渲染三列对比表的「他的值」，不需要再发一次查询——
+ * 再查一次可能查到更晚的版本，用户选完才发现又变了。
+ */
+export interface TaskConflictSnapshot {
+  taskPk: number
+  taskId: string
+  wbsCode: string
+  name: string
+  planStart: string | null
+  planFinish: string | null
+  durationMinutes: number
+  ownerId: number | null
+  stageId: number | null
+  systemId: number | null
+  timeLocked: boolean
+  status: string
+  progress: number
+}
+
+/** 版本冲突载荷（E30220 的 data）。 */
+export interface TaskConflictPayload {
+  /** 客户端提交时基于的版本（= 用户载入时的基线）。 */
+  baseVersion: number
+  /** 服务端当前版本。 */
+  currentVersion: number
+  /** 服务端当前完整快照。 */
+  current: TaskConflictSnapshot
+}
+
+/** 编辑锁冲突载荷（E30221 的 data）。 */
+export interface EditLockConflictPayload {
+  holderName: string
+  holderId: string | null
+  remainingSeconds: number
+}
+
+/** 获取编辑锁的结果（A-19）。 */
+export interface EditLockVO {
+  taskPk: number
+  ownerId: string
+  /** ISO 时间串。 */
+  expiresAt: string
+  ttlSeconds: number
+}
+
+/** 编辑锁状态（行级提示用）。 */
+export interface LockStatusVO {
+  taskPk: number
+  locked: boolean
+  holderName?: string
+  holderId?: string
+  expiresAt?: string
+  mine?: boolean
+}
+
+/** 释放编辑锁的结果（A-20）。 */
+export interface ReleaseLockVO {
+  taskPk: number
+  released: boolean
+}

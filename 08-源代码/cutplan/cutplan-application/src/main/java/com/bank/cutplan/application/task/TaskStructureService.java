@@ -34,23 +34,36 @@ public class TaskStructureService {
     private final PlanRepository planRepo;
     private final HierarchyValidator validator;
     private final WbsOrchestrator orchestrator;
+    private final EditLockService lockService;
 
     public TaskStructureService(TaskRepository taskRepo, PlanRepository planRepo,
-                                HierarchyValidator validator, WbsOrchestrator orchestrator) {
+                                HierarchyValidator validator, WbsOrchestrator orchestrator,
+                                EditLockService lockService) {
         this.taskRepo = Objects.requireNonNull(taskRepo, "taskRepo");
         this.planRepo = Objects.requireNonNull(planRepo, "planRepo");
         this.validator = Objects.requireNonNull(validator, "validator");
         this.orchestrator = Objects.requireNonNull(orchestrator, "orchestrator");
+        this.lockService = Objects.requireNonNull(lockService, "lockService");
+    }
+
+    /** A-05：把任务移到新父节点下的指定位置（同父即同层排序）；不感知操作人时不做锁检查。 */
+    @Transactional
+    public TaskMoved move(Long taskPk, MoveTaskCommand cmd) {
+        return move(taskPk, cmd, null);
     }
 
     /** A-05：把任务移到新父节点下的指定位置（同父即同层排序）。 */
     @Transactional
-    public TaskMoved move(Long taskPk, MoveTaskCommand cmd) {
+    public TaskMoved move(Long taskPk, MoveTaskCommand cmd, Long operatorId) {
         Objects.requireNonNull(cmd, "cmd");
         Task task = loadTask(taskPk);
         Plan plan = loadEditablePlan(task.planId());
+        lockService.assertNotLockedByOther(taskPk, operatorId == null ? null
+            : String.valueOf(operatorId));
         if (task.version() != cmd.expectedVersion()) {
-            throw new BusinessException(ErrorCode.E30220);
+            // 与字段编辑同一种冲突：带上服务端当前快照，前端才能弹三列对比
+            throw new BusinessException(ErrorCode.E30220)
+                .withData(TaskConflictPayload.of(task, cmd.expectedVersion()));
         }
         if (task.wbsCode() == null) {
             throw new BusinessException(ErrorCode.E30207, "wbs_code 为空");

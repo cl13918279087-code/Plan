@@ -41,8 +41,10 @@ public class GlobalExceptionHandler {
         } else {
             log.warn("业务异常 traceId={} path={} code={} msg={}", traceId, req.getRequestURI(), code, message);
         }
+        // data 带上冲突上下文（如服务端当前值、编辑锁持有人）：
+        // 前端要靠它渲染三列对比弹窗，只回一句「请刷新后重试」等于把活推给前端再查一次
         return ResponseEntity.status(code.httpStatus())
-            .body(ApiResponse.fail(code.name(), message, null, traceId));
+            .body(ApiResponse.fail(code.name(), message, ex.data(), traceId));
     }
 
     @ExceptionHandler({MethodArgumentNotValidException.class, BindException.class})

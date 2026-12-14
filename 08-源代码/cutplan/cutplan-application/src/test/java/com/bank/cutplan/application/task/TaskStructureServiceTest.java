@@ -12,6 +12,7 @@ import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TaskId;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import com.bank.cutplan.task.domain.model.WbsCode;
+import com.bank.cutplan.task.domain.repository.InMemoryEditLockStore;
 import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
 import com.bank.cutplan.task.domain.service.HierarchyValidator;
 import com.bank.cutplan.task.domain.service.WbsOrchestrator;
@@ -53,7 +54,8 @@ class TaskStructureServiceTest {
         idSeq = 0;
         WbsOrchestrator orchestrator = new WbsOrchestrator(taskRepo);
         service = new TaskStructureService(taskRepo, planRepo,
-            new HierarchyValidator(taskRepo), orchestrator);
+            new HierarchyValidator(taskRepo), orchestrator,
+            new EditLockService(new InMemoryEditLockStore(), taskRepo));
     }
 
     @Nested

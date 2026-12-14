@@ -27,6 +27,14 @@
       <artifactId>cutplan-application</artifactId>
       <version>${project.version}</version>
     </dependency>
+    <!-- 共享的测试替身（内存仓储、内存编辑锁等） -->
+    <dependency>
+      <groupId>com.bank.cutplan</groupId>
+      <artifactId>cutplan-domain</artifactId>
+      <version>${project.version}</version>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-jdbc</artifactId>

@@ -1,15 +1,18 @@
 package com.bank.cutplan.bootstrap.config;
 
 import com.bank.cutplan.application.task.DependencyCommandService;
+import com.bank.cutplan.application.task.EditLockService;
 import com.bank.cutplan.application.task.TaskCommandService;
 import com.bank.cutplan.application.task.TaskQueryService;
 import com.bank.cutplan.application.task.TaskStructureService;
 import com.bank.cutplan.infrastructure.plan.persistence.MyBatisPlanRepository;
 import com.bank.cutplan.infrastructure.plan.persistence.PlanMapper;
+import com.bank.cutplan.infrastructure.task.lock.RedisEditLockStore;
 import com.bank.cutplan.infrastructure.task.persistence.TaskIdMapper;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.shared.audit.AuditLogRepository;
 import com.bank.cutplan.task.domain.repository.DependencyRepository;
+import com.bank.cutplan.task.domain.repository.EditLockStore;
 import com.bank.cutplan.task.domain.repository.TaskIdSequenceRepository;
 import com.bank.cutplan.task.domain.repository.TaskIdVoidRepository;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
@@ -20,6 +23,7 @@ import com.bank.cutplan.task.domain.service.WbsOrchestrator;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 /**
  * 组合根：把领域服务、仓储实现、应用服务接起来。
@@ -75,8 +79,9 @@ public class TaskWiring {
     public TaskCommandService taskCommandService(TaskRepository taskRepo,
                                                  PlanRepository planRepo,
                                                  TaskIdGenerator idGenerator,
-                                                 WbsOrchestrator orchestrator) {
-        return new TaskCommandService(taskRepo, planRepo, idGenerator, orchestrator);
+                                                 WbsOrchestrator orchestrator,
+                                                 EditLockService lockService) {
+        return new TaskCommandService(taskRepo, planRepo, idGenerator, orchestrator, lockService);
     }
 
     @Bean
@@ -88,8 +93,26 @@ public class TaskWiring {
     public TaskStructureService taskStructureService(TaskRepository taskRepo,
                                                      PlanRepository planRepo,
                                                      HierarchyValidator validator,
-                                                     WbsOrchestrator orchestrator) {
-        return new TaskStructureService(taskRepo, planRepo, validator, orchestrator);
+                                                     WbsOrchestrator orchestrator,
+                                                     EditLockService lockService) {
+        return new TaskStructureService(taskRepo, planRepo, validator, orchestrator, lockService);
+    }
+
+    /**
+     * 编辑锁（T-S3-10，设计 §8.3）。
+     *
+     * <p>存 Redis：锁要跨会话共享，内存 Map 只能挡住同一个进程里的两个人。
+     * Redis 连不上时由实现自己兜住异常降级为无锁模式，不让整个编辑功能跟着挂
+     * （锁是体验优化，乐观锁才是底线）。
+     */
+    @Bean
+    public EditLockStore editLockStore(StringRedisTemplate redis) {
+        return new RedisEditLockStore(redis);
+    }
+
+    @Bean
+    public EditLockService editLockService(EditLockStore lockStore, TaskRepository taskRepo) {
+        return new EditLockService(lockStore, taskRepo);
     }
 
     @Bean

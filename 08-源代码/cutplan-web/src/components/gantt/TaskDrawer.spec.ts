@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import TaskDrawer from '@/components/gantt/TaskDrawer.vue'
+import { ValidationError, VersionConflictError } from '@/api/client'
+import { resetEditLockState } from '@/composables/useEditLock'
 import { useTaskStore } from '@/stores/taskStore'
-import type { TaskVO } from '@/types'
+import type { TaskConflictPayload, TaskVO } from '@/types'
 
 /**
  * 任务编辑抽屉（T-S3-09 验收：字段与 §7.3 一致、保存后回填 version）。
@@ -17,6 +19,14 @@ import type { TaskVO } from '@/types'
 const mockUpdate = vi.fn()
 const mockCreateDep = vi.fn()
 const mockRemoveDep = vi.fn()
+const mockAcquire = vi.fn()
+const mockRelease = vi.fn()
+
+vi.mock('@/api/lock', () => ({
+  acquireLock: (...args: unknown[]) => mockAcquire(...args),
+  releaseLock: (...args: unknown[]) => mockRelease(...args),
+  fetchLockStatus: vi.fn(),
+}))
 
 vi.mock('@/api/task', () => ({
   updateTask: (...args: unknown[]) => mockUpdate(...args),
@@ -84,6 +94,12 @@ function mountDrawer(taskPk: number | null = 1000) {
 describe('TaskDrawer', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    resetEditLockState()
+    // 默认能拿到锁：多数用例与锁无关，不该每个都先把锁 mock 一遍
+    mockAcquire.mockResolvedValue({
+      taskPk: 1000, ownerId: '1', expiresAt: '2026-12-20T00:00:30Z', ttlSeconds: 30,
+    })
+    mockRelease.mockResolvedValue({ taskPk: 1000, released: true })
   })
 
   it('打开时用任务当前值填表（工期统一按分钟显示）', () => {
@@ -119,11 +135,19 @@ describe('TaskDrawer', () => {
     expect(wrapper.emitted('close')).toBeTruthy()
   })
 
-  it('409 版本冲突时抛出 conflict 事件并提示重新载入，不清空用户输入', async () => {
+  it('版本冲突时抛出 conflict 事件（带本地待提交值与载入基线），不清空用户输入', async () => {
     seed([task()])
-    mockUpdate.mockRejectedValue({
-      response: { status: 409, data: { code: 'E30220', data: { version: 9 } } },
-    })
+    const payload: TaskConflictPayload = {
+      baseVersion: 3,
+      currentVersion: 9,
+      current: {
+        taskPk: 1000, taskId: '100001', wbsCode: '1', name: '切换数据库-他改的',
+        planStart: T0, planFinish: '2026-12-20T02:00:00.000Z', durationMinutes: 120,
+        ownerId: 8, stageId: null, systemId: null, timeLocked: false,
+        status: 'NOT_STARTED', progress: 0,
+      },
+    }
+    mockUpdate.mockRejectedValue(new VersionConflictError('E30220', '已被他人修改', 409, '', payload))
     const wrapper = mountDrawer()
 
     await wrapper.find('[data-test="name"]').setValue('改了一半')
@@ -132,7 +156,12 @@ describe('TaskDrawer', () => {
 
     const conflicts = wrapper.emitted('conflict')
     expect(conflicts).toBeTruthy()
-    expect(conflicts?.[0][2]).toBe(9)
+    // 弹窗要的三样东西：服务端载荷、我的值、我载入时的基线
+    const [emittedPayload, mine, base] = conflicts?.[0] as [
+      TaskConflictPayload, Record<string, unknown>, Record<string, unknown>]
+    expect(emittedPayload.currentVersion).toBe(9)
+    expect(mine.name).toBe('改了一半')
+    expect(base.name).toBe('切换数据库')
     expect(wrapper.find('[data-test="conflict"]').exists()).toBe(true)
     // 没关抽屉：关掉等于把用户刚敲的内容丢了
     expect(wrapper.emitted('close')).toBeFalsy()
@@ -186,9 +215,8 @@ describe('TaskDrawer', () => {
 
   it('添加依赖失败（成环）时把错误显示出来，不静默吞掉', async () => {
     seed([task(), task({ taskPk: 1002, taskId: '100003', name: '验证' })])
-    mockCreateDep.mockRejectedValue({
-      response: { data: { message: '该依赖会形成循环：100003 → 100001' } },
-    })
+    mockCreateDep.mockRejectedValue(
+      new ValidationError('E30302', '该依赖会形成循环：100003 → 100001', 400, ''))
     const wrapper = mountDrawer()
 
     await wrapper.find('[data-test="dep-select"]').setValue('1002')
@@ -196,5 +224,29 @@ describe('TaskDrawer', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="error"]').text()).toContain('循环')
+  })
+
+  it('别人持有编辑锁时仍可打开查看，但保存被禁用并显示行级提示', async () => {
+    seed([task()])
+    const { EditLockError } = await import('@/api/client')
+    mockAcquire.mockRejectedValue(new EditLockError('E30221', '张三 正在编辑该任务', 409, '',
+      { holderName: '张三', holderId: '1002', remainingSeconds: 12 }))
+    const wrapper = mountDrawer()
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="lock-row"]').text()).toContain('张三')
+    expect((wrapper.find('[data-test="save"]').element as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('关闭抽屉时释放自己持有的锁', async () => {
+    seed([task()])
+    const wrapper = mountDrawer()
+    await flushPromises()
+
+    await wrapper.find('[data-test="close"]').trigger('click')
+    await flushPromises()
+
+    expect(mockRelease).toHaveBeenCalledWith(1000)
+    expect(wrapper.emitted('close')).toBeTruthy()
   })
 })

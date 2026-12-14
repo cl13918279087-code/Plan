@@ -11,6 +11,7 @@ import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.model.DurationUnit;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TimeRange;
+import com.bank.cutplan.task.domain.repository.InMemoryEditLockStore;
 import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
 import com.bank.cutplan.task.domain.repository.TaskIdSequenceRepository;
 import com.bank.cutplan.task.domain.repository.TaskIdVoidRepository;
@@ -40,6 +41,7 @@ class TaskCommandServiceTest {
 
     private InMemoryTaskRepository taskRepo;
     private FakePlanRepository planRepo;
+    private InMemoryEditLockStore lockStore;
     private TaskCommandService service;
     private long seq;
 
@@ -78,8 +80,10 @@ class TaskCommandServiceTest {
             }
         };
         TaskIdGenerator generator = new TaskIdGenerator(sequenceRepo, voidRepo, taskRepo);
+        lockStore = new InMemoryEditLockStore();
         service = new TaskCommandService(taskRepo, planRepo, generator,
-            new WbsOrchestrator(taskRepo));
+            new WbsOrchestrator(taskRepo),
+            new EditLockService(lockStore, taskRepo));
     }
 
     @Nested
@@ -273,6 +277,56 @@ class TaskCommandServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).code())
                 .isEqualTo(ErrorCode.E30225);
+        }
+
+        @Test
+        @DisplayName("版本冲突时 data 带服务端当前快照：前端靠它渲染三列对比")
+        void versionMismatchCarriesServerSnapshot() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "旧名"), OPERATOR);
+
+            assertThatThrownBy(() -> service.update(created.taskPk(),
+                new UpdateTaskCommand(3, "我的新名", null, null, null, null, null, null, null,
+                    false, null), OPERATOR))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(e -> assertThat(((BusinessException) e).data())
+                    .isInstanceOfSatisfying(TaskConflictPayload.class, payload -> {
+                        // 基线是客户端提交的 3，当前是库里真实的 0
+                        assertThat(payload.baseVersion()).isEqualTo(3);
+                        assertThat(payload.currentVersion()).isZero();
+                        assertThat(payload.current().name()).isEqualTo("旧名");
+                        assertThat(payload.current().taskPk()).isEqualTo(created.taskPk());
+                        assertThat(payload.current().wbsCode()).isEqualTo("1");
+                    }));
+        }
+
+        @Test
+        @DisplayName("他人持有编辑锁 → E30221，连版本比对都不做（先挡住白干）")
+        void lockedByOtherRejectsUpdate() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            lockStore.tryAcquire(created.taskPk(), "7777", "别人",
+                java.time.Duration.ofSeconds(30));
+
+            assertThatThrownBy(() -> service.update(created.taskPk(),
+                new UpdateTaskCommand(0, "我的新名", null, null, null, null, null, null, null,
+                    false, null), OPERATOR))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E30221);
+
+            assertThat(taskRepo.findById(created.taskPk()).orElseThrow().name()).isEqualTo("任务");
+        }
+
+        @Test
+        @DisplayName("自己持有编辑锁时保存必须放行")
+        void ownLockAllowsUpdate() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "旧名"), OPERATOR);
+            lockStore.tryAcquire(created.taskPk(), String.valueOf(OPERATOR), "自己",
+                java.time.Duration.ofSeconds(30));
+
+            service.update(created.taskPk(), new UpdateTaskCommand(0, "新名", null, null, null,
+                null, null, null, null, false, null), OPERATOR);
+
+            assertThat(taskRepo.findById(created.taskPk()).orElseThrow().name()).isEqualTo("新名");
         }
     }
 

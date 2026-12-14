@@ -87,8 +87,9 @@ public class TaskController {
     /** A-03：部分更新任务字段。 */
     @PatchMapping("/tasks/{taskPk}")
     public ApiResponse<Object> update(@PathVariable Long taskPk,
+                                      @RequestHeader(value = "X-User-Id", required = false) String userId,
                                       @Valid @RequestBody UpdateTaskRequest req) {
-        return ApiResponse.ok(commandService.update(taskPk, req.toCommand()),
+        return ApiResponse.ok(commandService.update(taskPk, req.toCommand(), parseUser(userId)),
             TraceIdFilter.current());
     }
 
@@ -103,8 +104,10 @@ public class TaskController {
     /** A-05：移动/升降级。 */
     @PostMapping("/tasks/{taskPk}/move")
     public ApiResponse<Object> move(@PathVariable Long taskPk,
+                                    @RequestHeader(value = "X-User-Id", required = false) String userId,
                                     @Valid @RequestBody MoveTaskRequest req) {
-        TaskStructureService.TaskMoved moved = structureService.move(taskPk, req.toCommand());
+        TaskStructureService.TaskMoved moved =
+            structureService.move(taskPk, req.toCommand(), parseUser(userId));
         return ApiResponse.ok(moved, TraceIdFilter.current());
     }
 
