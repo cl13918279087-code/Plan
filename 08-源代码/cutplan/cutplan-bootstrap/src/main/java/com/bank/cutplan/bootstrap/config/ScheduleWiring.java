@@ -1,5 +1,6 @@
 package com.bank.cutplan.bootstrap.config;
 
+import com.bank.cutplan.application.schedule.BaselineService;
 import com.bank.cutplan.application.schedule.ReschedulePorts;
 import com.bank.cutplan.application.schedule.RescheduleService;
 import com.bank.cutplan.application.schedule.ScheduleMetricsRecorder;
@@ -9,7 +10,9 @@ import com.bank.cutplan.infrastructure.audit.persistence.AuditLogMapper;
 import com.bank.cutplan.infrastructure.audit.persistence.MyBatisAuditLogRepository;
 import com.bank.cutplan.infrastructure.plan.persistence.MyBatisPlanCalendarRepository;
 import com.bank.cutplan.infrastructure.plan.persistence.PlanCalendarMapper;
+import com.bank.cutplan.infrastructure.schedule.persistence.BaselineMapper;
 import com.bank.cutplan.infrastructure.schedule.persistence.ChangeSetMapper;
+import com.bank.cutplan.infrastructure.schedule.persistence.MyBatisBaselineRepository;
 import com.bank.cutplan.infrastructure.schedule.persistence.MyBatisChangeSetRepository;
 import com.bank.cutplan.infrastructure.schedule.preview.RedisPreviewStore;
 import com.bank.cutplan.infrastructure.task.persistence.DependencyMapper;
@@ -18,6 +21,8 @@ import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.schedule.domain.model.SchedulePreview;
 import com.bank.cutplan.schedule.domain.model.UndoTicket;
+import com.bank.cutplan.schedule.domain.repository.BaselineRepository;
+import com.bank.cutplan.schedule.domain.repository.BaselineSnapshotWriter;
 import com.bank.cutplan.schedule.domain.repository.ChangeSetRepository;
 import com.bank.cutplan.schedule.domain.repository.PreviewStore;
 import com.bank.cutplan.shared.audit.AuditLogRepository;
@@ -77,6 +82,19 @@ public class ScheduleWiring {
     @Bean
     public TopoOrderCache topoOrderCache() {
         return new TopoOrderCache();
+    }
+
+    @Bean
+    public BaselineRepository baselineRepository(BaselineMapper mapper) {
+        return new MyBatisBaselineRepository(mapper);
+    }
+
+    @Bean
+    public BaselineService baselineService(BaselineRepository baselineRepo,
+                                           TaskRepository taskRepo,
+                                           AuditLogRepository auditLog,
+                                           BaselineSnapshotWriter snapshotWriter) {
+        return new BaselineService(baselineRepo, taskRepo, auditLog, snapshotWriter);
     }
 
     @Bean
