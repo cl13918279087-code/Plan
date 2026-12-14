@@ -2,6 +2,8 @@ package com.bank.cutplan.adapter.web.task;
 
 import com.bank.cutplan.adapter.web.common.ApiResponse;
 import com.bank.cutplan.adapter.web.common.TraceIdFilter;
+import com.bank.cutplan.adapter.web.ws.PlanEvent;
+import com.bank.cutplan.adapter.web.ws.PlanEventBus;
 import com.bank.cutplan.application.task.CreateTaskCommand;
 import com.bank.cutplan.application.task.MoveTaskCommand;
 import com.bank.cutplan.application.task.TaskCommandService;
@@ -46,12 +48,14 @@ public class TaskController {
     private final TaskCommandService commandService;
     private final TaskQueryService queryService;
     private final TaskStructureService structureService;
+    private final PlanEventBus eventBus;
 
     public TaskController(TaskCommandService commandService, TaskQueryService queryService,
-                          TaskStructureService structureService) {
+                          TaskStructureService structureService, PlanEventBus eventBus) {
         this.commandService = commandService;
         this.queryService = queryService;
         this.structureService = structureService;
+        this.eventBus = eventBus;
     }
 
     /** A-01：取某父节点下的一层子任务；不传 parentPk 取顶级。 */
@@ -89,8 +93,14 @@ public class TaskController {
     public ApiResponse<Object> update(@PathVariable Long taskPk,
                                       @RequestHeader(value = "X-User-Id", required = false) String userId,
                                       @Valid @RequestBody UpdateTaskRequest req) {
-        return ApiResponse.ok(commandService.update(taskPk, req.toCommand(), parseUser(userId)),
-            TraceIdFilter.current());
+        TaskCommandService.TaskUpdated updated =
+            commandService.update(taskPk, req.toCommand(), parseUser(userId));
+        // 广播放在控制器而不是服务层：服务层是领域事务的边界，
+        // 让它依赖「谁在线」这种展示层概念，会把应用层拖进传输协议里
+        eventBus.publish(updated.planId(), PlanEvent.TASK_UPDATED, PlanEvent.payload(
+            "taskPk", updated.taskPk(), "version", updated.version(),
+            "operatorId", userId == null ? "" : userId));
+        return ApiResponse.ok(updated, TraceIdFilter.current());
     }
 
     /** A-04：删除任务及其子树。 */
@@ -117,6 +127,8 @@ public class TaskController {
                                        @Valid @RequestBody ReorderTasksRequest req) {
         TaskStructureService.ReorderResult result =
             structureService.reorder(planId, req.parentPk(), req.orderedTaskPks());
+        eventBus.publish(planId, PlanEvent.TASK_STRUCTURE_CHANGED, PlanEvent.payload(
+            "parentPk", req.parentPk(), "affectedTaskCount", result.affectedTaskCount()));
         return ApiResponse.ok(result, TraceIdFilter.current());
     }
 

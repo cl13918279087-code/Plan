@@ -58,7 +58,8 @@ class ScheduleControllerTest {
         MappingJackson2HttpMessageConverter converter = new MappingJackson2HttpMessageConverter(
             JsonMapper.builder().addModule(new JavaTimeModule()).build());
         mockMvc = MockMvcBuilders
-            .standaloneSetup(new ScheduleController(rescheduleService, undoService))
+            .standaloneSetup(new ScheduleController(rescheduleService, undoService,
+                new com.bank.cutplan.adapter.web.ws.PlanEventBus()))
             .setMessageConverters(converter)
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();

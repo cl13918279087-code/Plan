@@ -147,7 +147,7 @@ public class TaskCommandService {
         }
 
         taskRepo.save(task);
-        return new TaskUpdated(task.id(), task.wbsCode().value(), task.version());
+        return new TaskUpdated(task.id(), task.wbsCode().value(), task.version(), task.planId());
     }
 
     /**
@@ -280,6 +280,6 @@ public class TaskCommandService {
     }
 
     /** A-03 响应载体。 */
-    public record TaskUpdated(Long taskPk, String wbsCode, int version) {
+    public record TaskUpdated(Long taskPk, String wbsCode, int version, Long planId) {
     }
 }

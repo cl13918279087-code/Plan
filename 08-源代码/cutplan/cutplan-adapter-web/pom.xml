@@ -24,6 +24,12 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-validation</artifactId>
     </dependency>
+    <!-- 协同刷新通道（设计 §7.4）：Tomcat 原生 WebSocket，不引入 STOMP——
+         前端只发一条 RESUME 文本帧，用 STOMP 会多一层协议而没有任何收益 -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-websocket</artifactId>
+    </dependency>
     <!-- 控制器的 HTTP 契约测试（MockMvc）：报文结构写错了，前端才发现 -->
     <dependency>
       <groupId>org.springframework.boot</groupId>

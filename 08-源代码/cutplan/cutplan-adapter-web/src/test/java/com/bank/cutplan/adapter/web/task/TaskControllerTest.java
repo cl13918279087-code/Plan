@@ -44,7 +44,8 @@ class TaskControllerTest {
         queryService = mock(TaskQueryService.class);
         structureService = mock(TaskStructureService.class);
         mockMvc = MockMvcBuilders
-            .standaloneSetup(new TaskController(commandService, queryService, structureService))
+            .standaloneSetup(new TaskController(commandService, queryService, structureService,
+                new com.bank.cutplan.adapter.web.ws.PlanEventBus()))
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
     }

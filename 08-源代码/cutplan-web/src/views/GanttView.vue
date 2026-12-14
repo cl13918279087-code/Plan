@@ -14,6 +14,7 @@ import type { TaskConflictPayload } from '@/types'
 import { moveTask, updateTask } from '@/api/task'
 import { useEditLock } from '@/composables/useEditLock'
 import { useReschedule } from '@/composables/useReschedule'
+import { useWsStore, type WsEvent } from '@/stores/wsStore'
 
 /**
  * 甘特视图（T-S3-01 ~ T-S3-10）。
@@ -47,10 +48,81 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
+  startRealtime()
 })
 
 // 锁是有 TTL 的：不主动还也只是拖到过期，但正常关闭页面时没理由让别人干等 30 秒
-onBeforeUnmount(() => releaseAll())
+onBeforeUnmount(() => {
+  stopRealtime()
+  releaseAll()
+})
+
+// ------------------------------------------------------------------
+// 协同刷新（T-S3-11）
+// ------------------------------------------------------------------
+
+const ws = useWsStore()
+/** 聚合窗口：重算一次会连发多条事件，100ms 内只重拉一次（设计 §9.6 第 3 条）。 */
+const RELOAD_DEBOUNCE_MS = 100
+let reloadTimer: number | null = null
+
+/** 结构变了才整页重拉；单个字段改动走补丁，否则一个人改名全组掉滚动位置。 */
+function scheduleReload(): void {
+  if (reloadTimer !== null) {
+    return
+  }
+  reloadTimer = window.setTimeout(() => {
+    reloadTimer = null
+    void taskStore.loadPlan(planId.value).catch((e: unknown) => {
+      error.value = e instanceof Error ? e.message : String(e)
+    })
+  }, RELOAD_DEBOUNCE_MS)
+}
+
+/**
+ * 单条任务变更：只重拉它所在的兄弟层（A-01 接口按父节点返回）。
+ *
+ * <p>本地没有这条任务，说明是别人新建的——那属于结构变化，老老实实整页重拉。
+ */
+async function patchTask(event: WsEvent): Promise<void> {
+  const pk = Number(event.payload?.taskPk)
+  if (!Number.isFinite(pk)) {
+    scheduleReload()
+    return
+  }
+  const local = taskStore.get(pk)
+  if (!local) {
+    scheduleReload()
+    return
+  }
+  // 本地有未提交改动时同时打冲突角标：正在编辑的人要能看到「别人已经改过了」
+  if (taskStore.dirtyIds.has(pk)) {
+    taskStore.setConflicts([...taskStore.conflictPks, pk])
+  }
+  try {
+    await taskStore.loadChildren(planId.value, local.parentPk ?? null)
+  } catch {
+    scheduleReload()
+  }
+}
+
+function startRealtime(): void {
+  ws.onResync(scheduleReload)
+  ws.on('TASK_UPDATED', (event) => void patchTask(event))
+  ws.on('TASK_STRUCTURE_CHANGED', scheduleReload)
+  ws.on('TASKS_BULK_UPDATED', scheduleReload)
+  // 锁事件不在这里处理：行级「正在编辑」由 TaskTree 的可见行轮询负责，
+  // 两条路都刷同一张锁表，多一路推送只会让徽标闪
+  ws.connect(planId.value)
+}
+
+function stopRealtime(): void {
+  if (reloadTimer !== null) {
+    window.clearTimeout(reloadTimer)
+    reloadTimer = null
+  }
+  ws.close()
+}
 
 /** 甘特纵向滚动 → 任务树跟随。 */
 function onScrollSync(offset: number): void {

@@ -2,6 +2,8 @@ package com.bank.cutplan.adapter.web.schedule;
 
 import com.bank.cutplan.adapter.web.common.ApiResponse;
 import com.bank.cutplan.adapter.web.common.TraceIdFilter;
+import com.bank.cutplan.adapter.web.ws.PlanEvent;
+import com.bank.cutplan.adapter.web.ws.PlanEventBus;
 import com.bank.cutplan.application.schedule.ApplyResult;
 import com.bank.cutplan.application.schedule.PreviewResult;
 import com.bank.cutplan.application.schedule.RescheduleService;
@@ -38,10 +40,13 @@ public class ScheduleController {
 
     private final RescheduleService rescheduleService;
     private final UndoService undoService;
+    private final PlanEventBus eventBus;
 
-    public ScheduleController(RescheduleService rescheduleService, UndoService undoService) {
+    public ScheduleController(RescheduleService rescheduleService, UndoService undoService,
+                              PlanEventBus eventBus) {
         this.rescheduleService = rescheduleService;
         this.undoService = undoService;
+        this.eventBus = eventBus;
     }
 
     /**
@@ -75,6 +80,11 @@ public class ScheduleController {
         @Valid @RequestBody ApplyRequest req) {
         ApplyResult result = rescheduleService.apply(planId, req.previewToken(),
             req.acceptConflicts(), parseUser(userId));
+        // 重算一次能改动上千行：让前端按 100ms 窗口聚合刷新（设计 §9.6 第 3 条），
+        // 逐行发 TASK_UPDATED 会把一个批量操作炸成上千条消息
+        eventBus.publish(planId, PlanEvent.TASKS_BULK_UPDATED, PlanEvent.payload(
+            "affectedTaskCount", result.changedTaskCount(),
+            "operatorId", userId == null ? "" : userId));
         return ApiResponse.ok(result, TraceIdFilter.current());
     }
 
