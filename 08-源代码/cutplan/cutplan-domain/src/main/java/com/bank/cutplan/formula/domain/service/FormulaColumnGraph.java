@@ -130,6 +130,21 @@ public final class FormulaColumnGraph {
         return null;
     }
 
+    /**
+     * 收集公式引用到的全部字段键（校验配置用）。
+     *
+     * <p>暴露成公开方法而不是让应用层自己再写一份遍历：
+     * AST 节点类型一旦新增，遍历逻辑只该有一处。
+     *
+     * @param ast 语法树
+     * @return 字段键集合
+     */
+    public static Set<String> referencedFields(FormulaAst ast) {
+        Set<String> refs = new LinkedHashSet<>();
+        collect(ast, refs);
+        return refs;
+    }
+
     private static void collect(FormulaAst ast, Set<String> refs) {
         if (ast instanceof Field field) {
             refs.add(field.key());

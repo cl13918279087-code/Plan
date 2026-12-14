@@ -1,0 +1,88 @@
+package com.bank.cutplan.application.formula;
+
+import java.math.BigDecimal;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * 公式结果进程内缓存（T-S5-02，设计 §5.8.4）。
+ *
+ * <p>键为 {@code (taskPk, task.version, formulaVersion 组合)}：两者任一变化即自然失效，
+ * 不做主动清除。主动清除要求每个变更入口都记得调用，漏一处就是脏数据；
+ * 键里带版本则是「不调用也不会错」。
+ *
+ * <p>为什么不用 Caffeine：本工程当前没有该依赖，而同款需求
+ * （{@code TopoOrderCache}）已经用「访问序 LRU + 容量上限」自建过。
+ * 为两万条小 Map 引入一个缓存框架，收益不抵配置与依赖成本。
+ *
+ * <p>TTL 60s 而不是更长：缓存只挡「同一屏反复刷新」这类重复请求，
+ * 不是结果存储。超过一分钟的陈旧值没有业务价值，留着只占内存。
+ */
+public final class FormulaValueCache {
+
+    /** 默认容量，与设计 §5.8.4 一致。 */
+    public static final int DEFAULT_CAPACITY = 20000;
+
+    /** 默认存活毫秒数，与设计 §5.8.4 一致。 */
+    public static final long DEFAULT_TTL_MILLIS = 60_000L;
+
+    private final int capacity;
+    private final long ttlMillis;
+    private final Map<String, Entry> entries;
+
+    public FormulaValueCache() {
+        this(DEFAULT_CAPACITY, DEFAULT_TTL_MILLIS);
+    }
+
+    public FormulaValueCache(int capacity, long ttlMillis) {
+        if (capacity < 1 || ttlMillis < 1) {
+            throw new IllegalArgumentException("capacity 与 ttlMillis 必须 >= 1");
+        }
+        this.capacity = capacity;
+        this.ttlMillis = ttlMillis;
+        this.entries = new LinkedHashMap<String, Entry>(16, 0.75f, true) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, Entry> eldest) {
+                return size() > FormulaValueCache.this.capacity;
+            }
+        };
+    }
+
+    /**
+     * 取缓存值；过期视为不存在并顺手清掉。
+     *
+     * @param key 缓存键
+     * @return 结果 Map，未命中返回 {@code null}
+     */
+    public synchronized Map<String, BigDecimal> get(String key) {
+        Entry entry = entries.get(key);
+        if (entry == null) {
+            return null;
+        }
+        if (entry.expiresAt < System.currentTimeMillis()) {
+            entries.remove(key);
+            return null;
+        }
+        return entry.values;
+    }
+
+    /** 写入缓存（同键覆盖）。 */
+    public synchronized void put(String key, Map<String, BigDecimal> values) {
+        entries.put(key, new Entry(values, System.currentTimeMillis() + ttlMillis));
+    }
+
+    /** 当前条目数（测试与监控用）。 */
+    public synchronized int size() {
+        return entries.size();
+    }
+
+    /** 清空（配置变更或测试用）。 */
+    public synchronized void clear() {
+        entries.clear();
+    }
+
+    private record Entry(Map<String, BigDecimal> values, long expiresAt) {
+    }
+}
