@@ -245,7 +245,7 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 
 ### S4（10 项）
 - T-S4-01 导出模板与映射配置模型 —— ✅ `ce9e333`（领域 `ExportTemplate`（Descriptor/Created 拆参数）+ `MappingConfig`（CellMapping/CellType）+ 两个仓储端口（只增无 update）+ 基础设施两个 Mapper/实现 + 迁移 `V2026121402`（`template_fingerprint` 列）。**指纹绑定**：模板一改映射即失效 → E30607 提示重新映射。新增 17 例，后端 496 例）
-- T-S4-02 导出渲染器（SXSSF + 样式克隆 + 公式保持）—— 未开始
+- T-S4-02 导出渲染器 —— ✅ `（本次提交）`（`infrastructure/excel/PoiTemplateRenderer` + 领域 `ExportColumn`/`ExportRow`；样式克隆（带缓存）、公式重算、编号文本格式三条都落地；**「拿模板转流式」的 `SXSSFWorkbook(XSSFWorkbook)` 不能用**：模板已有行会被标记成「已写到磁盘」，往锚点行写值直接抛异常 → 改成「读模板 → 复制结构与样式 → 新建 SXSSF 写数据」。新增 7 例，后端 503 例）
 - T-S4-03 异步导出任务（10 万行 ≤60s）—— 未开始
 - T-S4-04 导入解析 —— 未开始
 - T-S4-05 导入差异预览与三策略应用 —— 未开始
@@ -256,7 +256,7 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 - T-S4-10 S4 回归与 M5 验收 —— 未开始
 
 ### 提交链（新→旧）
-S4：`ce9e333` T-S4-01 → `e94b726` T-S4-07 → `6bdab7e` T-S4-09 → `9202561` T-S4-06 → `459cd46` T-S3-12 → `0c6db56` docs T-S3-11
+S4：`（本次提交）` T-S4-02 → `ce9e333` T-S4-01 → `e94b726` T-S4-07 → `6bdab7e` T-S4-09 → `9202561` T-S4-06 → `459cd46` T-S3-12 → `0c6db56` docs T-S3-11
 S3：`33df23a` T-S3-11 → `570cf8e` T-S3-10 → `c4fe7b8` T-S3-09 → `657b4c4` T-S3-08 → `ee24f1c` T-S3-07 → `5b9a10e` T-S3-05 → `b6530a5` T-S3-04 → `c1e0ee3` T-S3-03 → `d51ce01` T-S3-02 → `168a8ff` T-S3-01
 S2：`1d4e2fe` T-S2-13 → `91dc196` T-S2-12 → `70e5433` T-S2-11 → `de0ca64` T-S2-10 → `f9b3fb0` T-S2-09 → `18958bc` T-S2-08 → `976cae6` T-S2-07 → `8c9f851` T-S2-06 → `1581ad9` T-S2-04/05 → `ad9e078` T-S2-04 → `b94cbd7` T-S2-02/03 → `516611e` T-S2-01
 S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工作空间迁移 → `295d4ce` T-S1-08 → `5d1fe34` T-S1-07 → `b20c412` 回填清单+记忆 → `8353c50` T-S1-06 → `7d7960a` T-S1-05 → `65641db` T-S1-04 → `f11b6eb` T-S1-03 → `fc4fd14` T-S1-02 补 I-3 → `adce4a8` T-S1-02 Task 聚合根 → `1ea6608` 包结构对齐+ArchUnit 修复 → `6eff5fd` T-S1-01 值对象 → `c7bf224` S0 骨架 → `08d90db` DD-2/6/7 → `d818778` 确认单 002 V1.0
@@ -353,6 +353,9 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
 - **原则：「规则空转通过」比「规则失败」更危险，任何「0 类可校验」的绿都视为红灯。**
 - **inet / jsonb 列必须显式 CAST**：PG 不做 varchar→inet、varchar→jsonb 的隐式转换，`column "operator_ip" is of type inet but expression is of type character varying` 就是漏了 CAST。
 - **MyBatis 传 null 参数没有类型信息**：PG 会报「could not determine data type of parameter」。写 `WHERE (#{planId} IS NULL AND ...) OR ...` 这种「参数为 null 就走另一分支」的 SQL 必踩，拆成两个方法。
+- **SXSSF 不能写模板已有行**：`SXSSFWorkbook(XSSFWorkbook)` 会把模板行标记成「已写到磁盘」，往其上写值抛 `Attempting to write a row[N] in the range [...] that is already written to disk`。正确姿势：XSSF 读模板 → 复制表头/合并区/列宽/样式 → 新建干净 SXSSF 写数据。
+- **POI 5.2.x 的 SXSSFWorkbook 只有单参构造器**（`(int rowAccessWindowSize)`）；带压缩临时文件的 `(int, boolean, boolean)` 是 5.3 才有的。
+- **`Map.copyOf` 不允许 null 值**：业务数据里「字段为空」是常态，用它包装会在构造阶段 NPE；要防结构性修改就用 `Collections.unmodifiableMap(new LinkedHashMap<>(...))`。
 - **NOT NULL + DEFAULT 的列不能显式传 null**：仓储层的 insert 会把数据库默认值覆盖成 null；要么在领域对象里用 `ClockSupport.instant()` 填上，要么就不写这一列。
 - **MyBatis 一级缓存会骗人**：同一 session 内相同语句 + 相同参数直接返回上次结果，第二次根本没打到数据库。测「函数幂等」这类要连打两次的场景，中间必须 `session.clearCache()`，否则看起来像逻辑 bug 其实是缓存。
 - **包名决定分层判定（2026-12-14 踩）**：`ArchitectureTest` 按包名匹配层（`..application..`/`..domain..`/`..infrastructure..`/`..adapter..`），包名放错就等于掉出分层。写 `com.bank.cutplan.messaging`（既不含 application 也不含 domain）时 L6「@Transactional 只能在 application 层」直接判违规。**新模块的类必须放在 `com.bank.cutplan.application.*` / `com.bank.cutplan.<能力>.domain.*` 这样的路径下**，且 domain 放在 `…domain` 子包（否则 L1 框架无关规则也管不到它）。
