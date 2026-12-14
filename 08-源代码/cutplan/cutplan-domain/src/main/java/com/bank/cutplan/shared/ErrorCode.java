@@ -127,7 +127,9 @@ public enum ErrorCode {
     /** 模板指纹与映射配置记录的不一致 */
     E30607(409, "模板内容已变更，请重新配置字段映射"),
     /** 模板 id 无效 */
-    E30608(404, "导出模板不存在：{0}");
+    E30608(404, "导出模板不存在：{0}"),
+    /** 导出任务 id 无效 */
+    E30609(404, "导出任务不存在：{0}");
 
     private final int httpStatus;
     private final String message;
