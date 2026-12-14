@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
@@ -30,6 +31,19 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    /**
+     * 失败审计记录器。
+     *
+     * <p>可选注入（setter + required=false）：控制器契约测试里直接 {@code new} 本类，
+     * 那里没有审计库，注入不上就跳过失败审计，不影响错误响应本身。
+     */
+    private FailureAuditRecorder failureAudit;
+
+    @Autowired(required = false)
+    void setFailureAudit(FailureAuditRecorder recorder) {
+        this.failureAudit = recorder;
+    }
+
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiResponse<Object>> handleBusiness(BusinessException ex,
                                                               HttpServletRequest req) {
@@ -41,6 +55,7 @@ public class GlobalExceptionHandler {
         } else {
             log.warn("业务异常 traceId={} path={} code={} msg={}", traceId, req.getRequestURI(), code, message);
         }
+        auditFailure(req, code, message);
         // data 带上冲突上下文（如服务端当前值、编辑锁持有人）：
         // 前端要靠它渲染三列对比弹窗，只回一句「请刷新后重试」等于把活推给前端再查一次
         return ResponseEntity.status(code.httpStatus())
@@ -63,8 +78,22 @@ public class GlobalExceptionHandler {
         String traceId = TraceIdFilter.current();
         ErrorCode code = ErrorCode.E10005;
         log.error("未捕获异常 traceId={} path={}", traceId, req.getRequestURI(), ex);
+        auditFailure(req, code, code.message());
         return ResponseEntity.status(code.httpStatus())
             .body(ApiResponse.fail(code.name(), code.message(), null, traceId));
+    }
+
+    /**
+     * 补一条失败审计（T-S4-07）。
+     *
+     * <p>只对「有明确操作人」的请求记：审计表的 operator_id 必填，
+     * 匿名请求硬写会抛异常，把用户的原始错误盖成 500。
+     */
+    private void auditFailure(HttpServletRequest req, ErrorCode code, String message) {
+        if (failureAudit == null) {
+            return;
+        }
+        failureAudit.record(req, req.getHeader(FailureAuditRecorder.userHeader()), code, message);
     }
 
     /**

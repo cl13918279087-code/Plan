@@ -7,7 +7,9 @@ import com.bank.cutplan.application.schedule.ScheduleMetricsRecorder;
 import com.bank.cutplan.application.schedule.UndoService;
 import com.bank.cutplan.application.schedule.TopoOrderCache;
 import com.bank.cutplan.infrastructure.audit.persistence.AuditLogMapper;
+import com.bank.cutplan.infrastructure.audit.persistence.AuditPartitionMapper;
 import com.bank.cutplan.infrastructure.audit.persistence.MyBatisAuditLogRepository;
+import com.bank.cutplan.infrastructure.audit.persistence.MyBatisAuditPartitionRepository;
 import com.bank.cutplan.infrastructure.plan.persistence.MyBatisPlanCalendarRepository;
 import com.bank.cutplan.infrastructure.plan.persistence.PlanCalendarMapper;
 import com.bank.cutplan.infrastructure.schedule.persistence.BaselineMapper;
@@ -25,7 +27,9 @@ import com.bank.cutplan.schedule.domain.repository.BaselineRepository;
 import com.bank.cutplan.schedule.domain.repository.BaselineSnapshotWriter;
 import com.bank.cutplan.schedule.domain.repository.ChangeSetRepository;
 import com.bank.cutplan.schedule.domain.repository.PreviewStore;
+import com.bank.cutplan.shared.audit.AuditContext;
 import com.bank.cutplan.shared.audit.AuditLogRepository;
+import com.bank.cutplan.shared.audit.AuditPartitionRepository;
 import com.bank.cutplan.task.domain.repository.DependencyRepository;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
 import java.time.Duration;
@@ -75,8 +79,19 @@ public class ScheduleWiring {
     }
 
     @Bean
-    public AuditLogRepository auditLogRepository(AuditLogMapper mapper) {
-        return new MyBatisAuditLogRepository(mapper);
+    public AuditLogRepository auditLogRepository(AuditLogMapper mapper, AuditContext auditContext) {
+        return new MyBatisAuditLogRepository(mapper, auditContext);
+    }
+
+    /**
+     * 审计分区维护（T-S4-07）。
+     *
+     * <p>审计表按月分区且没有默认分区，分区缺失会让审计写入整体失败，
+     * 进而把同事务的业务一起回滚——所以分区必须提前建。
+     */
+    @Bean
+    public AuditPartitionRepository auditPartitionRepository(AuditPartitionMapper mapper) {
+        return new MyBatisAuditPartitionRepository(mapper);
     }
 
     @Bean

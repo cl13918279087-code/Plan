@@ -27,7 +27,15 @@ public enum AuditAction {
     IMPORT("IO", "IMPORT"),
 
     /** 导出发起 */
-    EXPORT("IO", "EXPORT");
+    EXPORT("IO", "EXPORT"),
+
+    /**
+     * 请求被业务规则拒绝（T-S4-07）。
+     *
+     * <p>失败也要有审计：只记成功就等于只记「做了什么」，记不下「谁试图做什么但没成」——
+     * 而后者往往才是追责与排查时真正要看的那一半。
+     */
+    REQUEST_FAILED("SYSTEM", "REQUEST_FAILED");
 
     private final String module;
     private final String action;

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bank.cutplan.shared.audit.AuditAction;
+import com.bank.cutplan.shared.audit.AuditContext;
 import com.bank.cutplan.shared.audit.AuditEntry;
 import java.io.InputStream;
 import java.sql.Connection;
@@ -64,6 +65,7 @@ class AuditLogRepositoryIT {
             throw new IllegalStateException("TaskMapper.xml 加载失败", e);
         }
         cfg.addMapper(AuditLogMapper.class);
+        cfg.addMapper(AuditPartitionMapper.class);
         factory = new SqlSessionFactoryBuilder().build(cfg);
     }
 
@@ -82,6 +84,13 @@ class AuditLogRepositoryIT {
     void tearDown() {
         if (session != null) {
             session.close();
+        }
+        // 清理测试建出来的分区：它不属于任何真实月份，留着会占着库
+        try (Connection c = DriverManager.getConnection(URL, USER, PASSWORD);
+             Statement st = c.createStatement()) {
+            st.execute("DROP TABLE IF EXISTS audit_log_209901");
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
         }
     }
 
@@ -120,6 +129,80 @@ class AuditLogRepositoryIT {
 
         assertThatThrownBy(() -> updateAudit()).hasMessageContaining("append-only");
         assertThatThrownBy(() -> deleteAudit()).hasMessageContaining("append-only");
+    }
+
+    @Test
+    @DisplayName("写入：traceId 与来源 IP 跟着落库")
+    void writeStoresTechnicalContext() throws Exception {
+        MyBatisAuditLogRepository withContext = new MyBatisAuditLogRepository(
+            session.getMapper(AuditLogMapper.class), new FixedContext("trace-abc", "10.1.2.3"));
+
+        withContext.write(new AuditEntry(1024L, AuditAction.RESCHEDULE, "CHANGE_SET", "33",
+            Map.of(), Map.of(), 20031L, AuditEntry.RESULT_SUCCESS));
+
+        try (Connection c = DriverManager.getConnection(URL, USER, PASSWORD);
+             Statement st = c.createStatement();
+             ResultSet rs = st.executeQuery("SELECT trace_id, operator_ip FROM audit_log")) {
+            assertThat(rs.next()).isTrue();
+            assertThat(rs.getString("trace_id")).isEqualTo("trace-abc");
+            assertThat(rs.getString("operator_ip")).isEqualTo("10.1.2.3");
+        }
+    }
+
+    @Test
+    @DisplayName("写入落到当月分区（分区表路由正确）")
+    void writeLandsInCurrentPartition() throws Exception {
+        repo.write(new AuditEntry(1024L, AuditAction.UNDO, "CHANGE_SET", "34",
+            Map.of(), Map.of(), 20031L, AuditEntry.RESULT_SUCCESS));
+
+        try (Connection c = DriverManager.getConnection(URL, USER, PASSWORD);
+             Statement st = c.createStatement();
+             ResultSet rs = st.executeQuery("SELECT tableoid::regclass::text AS part FROM audit_log")) {
+            assertThat(rs.next()).isTrue();
+            // 分区名形如 audit_log_202612：月份与当前时间一致
+            assertThat(rs.getString("part")).matches("audit_log_\\d{6}");
+        }
+    }
+
+    @Test
+    @DisplayName("分区维护函数幂等：第一次建，第二次不再建")
+    void ensurePartitionIsIdempotent() {
+        AuditPartitionMapper partitionMapper = session.getMapper(AuditPartitionMapper.class);
+        // 用一个固定的远月份：当前月往后几个月的分区可能已被迁移脚本或定时任务建过，
+        // 断言「第一次必然是 true」会依赖库里当时的状态
+        java.time.YearMonth month = java.time.YearMonth.of(2099, 1);
+
+        boolean first = partitionMapper.ensurePartition(month.atDay(1));
+        // 必须清一级缓存：两次是同一条语句 + 同一组参数，MyBatis 的 session 级缓存
+        // 会直接把第一次的结果返回，第二次根本不会打到数据库——
+        // 看起来像「函数不幂等」，实际是缓存
+        session.clearCache();
+        boolean second = partitionMapper.ensurePartition(month.atDay(1));
+
+        assertThat(first).isTrue();
+        assertThat(second).isFalse();
+    }
+
+    /** 固定的审计上下文。 */
+    private static final class FixedContext implements AuditContext {
+
+        private final String traceId;
+        private final String operatorIp;
+
+        private FixedContext(String traceId, String operatorIp) {
+            this.traceId = traceId;
+            this.operatorIp = operatorIp;
+        }
+
+        @Override
+        public String traceId() {
+            return traceId;
+        }
+
+        @Override
+        public String operatorIp() {
+            return operatorIp;
+        }
     }
 
     private void updateAudit() {

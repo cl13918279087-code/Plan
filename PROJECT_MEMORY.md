@@ -250,13 +250,13 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 - T-S4-04 导入解析 —— 未开始
 - T-S4-05 导入差异预览与三策略应用 —— 未开始
 - T-S4-06 基线发布与快照 —— ✅ `9202561`（+ docs `147e37b`；领域 `Baseline` + `BaselineService` + `BaselineMapper` + REST 4 端点，23 例，后端 444 例）
-- T-S4-07 审计日志（分区表 + 只增触发器 + 切面）—— 未开始（已有 `MyBatisAuditLogRepository` + IT，缺分区表/只增触发器/切面）
+- T-S4-07 审计日志（分区表 + 只增触发器 + 失败审计 + 分区维护）—— ✅ `（本次提交）`（DDL 早已就位；本次补 `AuditContext` 端口 + `HttpAuditContext`（traceId/IP 落库，inet 列非法值转 null）+ `FailureAuditRecorder`（失败也落审计，匿名不记，写失败不掩盖主异常）+ `GlobalExceptionHandler` 接线 + 迁移 `V2026121401`（`ensure_audit_partition` 幂等函数，预建 4 个月分区）+ `AuditPartitionJob`（每天补往后 3 个月）。新增 17 例，后端 479 例）
 - T-S4-08 日巡检任务（WBS 一致性、编号唯一性、出箱积压）—— 未开始（出箱积压的计数已由 `MessageTable.countPending` 提供）
 - T-S4-09 本地消息表与出箱投递 —— ✅ `6bdab7e`（领域 `messaging.domain` 6 个类 + 应用 `OutboxDispatcher` + 基础设施 `OutboxMapper`/`MyBatisMessageTable` + `adapter-job` `CompensateJob`；FOR UPDATE SKIP LOCKED + 阶梯退避 1s/5s/30s/5min；真库 IT 证两实例不重复；后端 462 例）
 - T-S4-10 S4 回归与 M5 验收 —— 未开始
 
 ### 提交链（新→旧）
-S4：`6bdab7e` T-S4-09 → `9202561` T-S4-06 → `459cd46` T-S3-12 → `0c6db56` docs T-S3-11
+S4：`（本次提交）` T-S4-07 → `6bdab7e` T-S4-09 → `9202561` T-S4-06 → `459cd46` T-S3-12 → `0c6db56` docs T-S3-11
 S3：`33df23a` T-S3-11 → `570cf8e` T-S3-10 → `c4fe7b8` T-S3-09 → `657b4c4` T-S3-08 → `ee24f1c` T-S3-07 → `5b9a10e` T-S3-05 → `b6530a5` T-S3-04 → `c1e0ee3` T-S3-03 → `d51ce01` T-S3-02 → `168a8ff` T-S3-01
 S2：`1d4e2fe` T-S2-13 → `91dc196` T-S2-12 → `70e5433` T-S2-11 → `de0ca64` T-S2-10 → `f9b3fb0` T-S2-09 → `18958bc` T-S2-08 → `976cae6` T-S2-07 → `8c9f851` T-S2-06 → `1581ad9` T-S2-04/05 → `ad9e078` T-S2-04 → `b94cbd7` T-S2-02/03 → `516611e` T-S2-01
 S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工作空间迁移 → `295d4ce` T-S1-08 → `5d1fe34` T-S1-07 → `b20c412` 回填清单+记忆 → `8353c50` T-S1-06 → `7d7960a` T-S1-05 → `65641db` T-S1-04 → `f11b6eb` T-S1-03 → `fc4fd14` T-S1-02 补 I-3 → `adce4a8` T-S1-02 Task 聚合根 → `1ea6608` 包结构对齐+ArchUnit 修复 → `6eff5fd` T-S1-01 值对象 → `c7bf224` S0 骨架 → `08d90db` DD-2/6/7 → `d818778` 确认单 002 V1.0
@@ -351,6 +351,8 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
 - 根因：`ImportOption.DoNotIncludeJars` 把 bootstrap 测试类路径上**本项目其余模块的 jar** 一并排除 → 规则 0 类可校验却报通过（假绿）。
 - 修复：移除 `DoNotIncludeJars`，靠 `packages="com.bank.cutplan"` 限定范围；L1 与 layeredArchitecture 的 Domain 需覆盖 `..domain..` 与 `..shared..`；确无必要用例才 `.allowEmptyShould(true)`。
 - **原则：「规则空转通过」比「规则失败」更危险，任何「0 类可校验」的绿都视为红灯。**
+- **inet / jsonb 列必须显式 CAST**：PG 不做 varchar→inet、varchar→jsonb 的隐式转换，`column "operator_ip" is of type inet but expression is of type character varying` 就是漏了 CAST。
+- **MyBatis 一级缓存会骗人**：同一 session 内相同语句 + 相同参数直接返回上次结果，第二次根本没打到数据库。测「函数幂等」这类要连打两次的场景，中间必须 `session.clearCache()`，否则看起来像逻辑 bug 其实是缓存。
 - **包名决定分层判定（2026-12-14 踩）**：`ArchitectureTest` 按包名匹配层（`..application..`/`..domain..`/`..infrastructure..`/`..adapter..`），包名放错就等于掉出分层。写 `com.bank.cutplan.messaging`（既不含 application 也不含 domain）时 L6「@Transactional 只能在 application 层」直接判违规。**新模块的类必须放在 `com.bank.cutplan.application.*` / `com.bank.cutplan.<能力>.domain.*` 这样的路径下**，且 domain 放在 `…domain` 子包（否则 L1 框架无关规则也管不到它）。
 
 ### 数据库
