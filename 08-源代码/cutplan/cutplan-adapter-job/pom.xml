@@ -20,5 +20,13 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter</artifactId>
     </dependency>
+    <!-- 共享的测试替身（内存消息表等），与其它模块用同一份替身，不各写一套 -->
+    <dependency>
+      <groupId>com.bank.cutplan</groupId>
+      <artifactId>cutplan-domain</artifactId>
+      <version>${project.version}</version>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 </project>
