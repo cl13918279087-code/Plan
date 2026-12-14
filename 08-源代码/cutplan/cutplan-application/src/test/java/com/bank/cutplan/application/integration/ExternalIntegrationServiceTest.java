@@ -1,0 +1,155 @@
+package com.bank.cutplan.application.integration;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.bank.cutplan.integration.domain.model.ChangeTicket;
+import com.bank.cutplan.integration.domain.model.ExternalSystem;
+import com.bank.cutplan.integration.domain.model.Person;
+import com.bank.cutplan.integration.domain.model.PushMessage;
+import com.bank.cutplan.integration.domain.model.PushReceipt;
+import com.bank.cutplan.integration.domain.model.TicketStatus;
+import com.bank.cutplan.integration.domain.model.TicketWriteBack;
+import com.bank.cutplan.integration.domain.repository.ChangeTicketGateway;
+import com.bank.cutplan.integration.domain.repository.MessagePushGateway;
+import com.bank.cutplan.integration.domain.repository.OrgDirectoryGateway;
+import com.bank.cutplan.integration.domain.service.CircuitBreaker;
+import com.bank.cutplan.shared.BusinessException;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * 外部接入用例测试（T-S5-01）。
+ *
+ * <p>重点在"降级边界"：查人失败要降级为空（不影响导出），推送失败要上抛（漏发是事故），
+ * 变更单状态不允许排期要给出可读原因。
+ */
+class ExternalIntegrationServiceTest {
+
+    private FakeTicketGateway ticketGateway;
+    private FakeOrgGateway orgGateway;
+    private FakePushGateway pushGateway;
+    private ExternalTicketService ticketService;
+    private ExternalNotifyService notifyService;
+
+    @BeforeEach
+    void setUp() {
+        CircuitBreaker breaker = new CircuitBreaker();
+        ticketGateway = new FakeTicketGateway();
+        orgGateway = new FakeOrgGateway();
+        pushGateway = new FakePushGateway();
+        ticketService = new ExternalTicketService(ticketGateway, breaker);
+        notifyService = new ExternalNotifyService(orgGateway, pushGateway, breaker);
+    }
+
+    @Test
+    @DisplayName("可排期变更单正常返回")
+    void returnsSchedulableTicket() {
+        ChangeTicket ticket = ticketService.requireSchedulable("CHG-1");
+        assertEquals(TicketStatus.APPROVED, ticket.status());
+    }
+
+    @Test
+    @DisplayName("已驳回的变更单不允许排期，错误信息带状态")
+    void rejectsNonSchedulableTicket() {
+        BusinessException ex = assertThrows(BusinessException.class,
+            () -> ticketService.requireSchedulable("CHG-REJECTED"));
+
+        assertEquals("E10001", ex.code().name());
+        assertTrue(String.valueOf(ex.args()[0]).contains("REJECTED"));
+    }
+
+    @Test
+    @DisplayName("回写带上幂等键，重复回写对端只记一条")
+    void writeBackCarriesIdempotencyKey() {
+        LocalDateTime start = LocalDateTime.of(2026, 12, 20, 22, 0);
+
+        ticketService.writeBack("CHG-1", start, start.plusHours(2), "完成", "CHG-1:DONE");
+        ticketService.writeBack("CHG-1", start, start.plusHours(2), "完成", "CHG-1:DONE");
+
+        assertEquals(1, ticketGateway.writeBacks.size());
+        assertEquals("CHG-1:DONE", ticketGateway.writeBacks.get(0).idempotencyKey());
+    }
+
+    @Test
+    @DisplayName("组织系统不可用时查人降级为空，不抛异常")
+    void personLookupDegradesGracefully() {
+        orgGateway.fail = true;
+
+        assertTrue(notifyService.findPerson("10001").isEmpty());
+    }
+
+    @Test
+    @DisplayName("推送未受理要上抛，不能静默丢消息")
+    void pushFailurePropagates() {
+        pushGateway.accept = false;
+
+        BusinessException ex = assertThrows(BusinessException.class,
+            () -> notifyService.push(new PushMessage(PushMessage.Channel.IM, List.of("10001"),
+                "PLAN_REMIND", Map.of(), "K-1")));
+
+        assertEquals("E10006", ex.code().name());
+    }
+
+    /** 假变更单网关。 */
+    private static final class FakeTicketGateway implements ChangeTicketGateway {
+
+        private final List<TicketWriteBack> writeBacks = new ArrayList<>();
+
+        @Override
+        public Optional<ChangeTicket> fetch(String ticketNo) {
+            if ("CHG-REJECTED".equals(ticketNo)) {
+                return Optional.of(new ChangeTicket(ticketNo, "被驳回的单", TicketStatus.REJECTED,
+                    null, null, "10001", "D-IT-01"));
+            }
+            return Optional.of(new ChangeTicket(ticketNo, "升级", TicketStatus.APPROVED,
+                LocalDateTime.of(2026, 12, 20, 22, 0), LocalDateTime.of(2026, 12, 21, 2, 0),
+                "10001", "D-IT-01"));
+        }
+
+        @Override
+        public void writeBack(TicketWriteBack writeBack) {
+            // 对端承诺幂等：同键只留一条，假实现也要守住这个契约，否则测不出真问题
+            writeBacks.removeIf(existing -> existing.idempotencyKey()
+                .equals(writeBack.idempotencyKey()));
+            writeBacks.add(writeBack);
+        }
+    }
+
+    /** 假组织网关。 */
+    private static final class FakeOrgGateway implements OrgDirectoryGateway {
+
+        private boolean fail;
+
+        @Override
+        public Optional<Person> findByEmployeeNo(String employeeNo) {
+            if (fail) {
+                throw new IllegalStateException("组织系统不可用");
+            }
+            return Optional.of(new Person(employeeNo, "张三", "D-IT-01", "一部", true));
+        }
+
+        @Override
+        public List<Person> listByDept(String deptCode) {
+            return List.of();
+        }
+    }
+
+    /** 假推送网关。 */
+    private static final class FakePushGateway implements MessagePushGateway {
+
+        private boolean accept = true;
+
+        @Override
+        public PushReceipt send(PushMessage message) {
+            return accept ? PushReceipt.accepted("M-1") : PushReceipt.rejected("通道维护");
+        }
+    }
+}
