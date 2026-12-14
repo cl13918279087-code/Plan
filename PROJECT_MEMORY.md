@@ -254,6 +254,7 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 - T-S4-08 日巡检任务（WBS 一致性、编号唯一性、出箱积压）—— ✅ `5bab302`（领域 `WbsConsistencyChecker` 按父子节点**实际** wbs_code 递推，不从根重算：根上一处偏差会让整树对不上、报上千条，真正坏的那行看不见；`PatrolService` 四项检查互不中断（库被手工改坏正是要它报出来的时刻）；阈值走配置（出箱 1000 条 / 编号 90 万，六位位宽决定）；`PatrolJob` 每天 02:30，业务时段扫全库会跟甘特查询抢连接；取数单开 `PatrolMapper`，不往 `TaskMapper` 上挂。测试 14 例，后端 500 例全绿）
 - T-S4-09 本地消息表与出箱投递 —— ✅ `6bdab7e`（领域 `messaging.domain` 6 个类 + 应用 `OutboxDispatcher` + 基础设施 `OutboxMapper`/`MyBatisMessageTable` + `adapter-job` `CompensateJob`；FOR UPDATE SKIP LOCKED + 阶梯退避 1s/5s/30s/5min；真库 IT 证两实例不重复；后端 462 例）
 - T-S4-10 S4 回归与 M5 验收 —— ✅ `5a271a3` + docs `be01262`（验收记录 `07-实施计划/投产分时计划系统_S4回归与M5验收记录_V1.0.md`（新增 `ImportExportEndToEndIT`：真库 + 真 xlsx，装配真实 ImportService/ExportService/DefaultPlanExporter，仅预览令牌换内存实现；用例一导入 3 行→WBS 自洽→导出读回 3 行；用例二错行→E30612 整批拒绝且 0 落库。**实测捕获并修复真实缺陷**：`PlanExportData.rows` 直接取 `planTime().start()`，未排期任务让整份导出 NPE——只有端到端会显形，已改为空单元格 + 补 `DefaultPlanExporterTest` 一例。全量 501 例全绿。M5 有条件通过：待业务方真实模板复核 + 五项口径确认）
+- T-S5-02 自定义列与公式引擎 —— 🚧 进行中（领域层已落 `928814b`：`FormulaAst` 五类节点 + 10 种运算符（数值全 BigDecimal）；`FormulaParser` 手写递归下降，比较优先级最低、语法错误带出错位置；`FormulaEvaluator` 除法 scale=4、**IF 惰性求值**（防除零写法 `IF({b}=0,0,{a}/{b})` 不被先崩）、SUM/AVG/MIN/MAX/ROUND/DAYS；`FormulaColumnGraph` 保存时建图查环、只保留引用其他公式列的边、成环报出列名序列。12 例。待做：应用层列配置与仓储、缓存、批量求值、REST 接口、前端 Web Worker）
 
 ### 提交链（新→旧）
 S4：`5a271a3` T-S4-10 → `5bab302` T-S4-08 → `5477b53` docs T-S4-05 → `6fc8159` T-S4-05 → `c465845` T-S4-04 → `8fcc527` T-S4-03 → `edfaaff` T-S4-02 → `ce9e333` T-S4-01 → `e94b726` T-S4-07 → `6bdab7e` T-S4-09 → `9202561` T-S4-06 → `459cd46` T-S3-12 → `0c6db56` docs T-S3-11
@@ -265,7 +266,7 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
 
 ## 8. 下一步（按序执行）
 
-1. **S4「导入导出与基线」已全部完成**（T-S4-01~10），M5 技术门禁达成、待业务方真实模板复核。下一步进 **S5**：T-S5-01 外部联调（依赖 T-S4-09，已解锁）、T-S5-02 公式引擎、T-S5-03 性能压测（依赖 T-S4-10，已解锁）。
+1. **S4「导入导出与基线」已全部完成**（T-S4-01~10），M5 技术门禁达成、待业务方真实模板复核。**当前在 S5-02**（公式引擎领域层已完成，`928814b`），接下来应用层列配置/缓存/接口 + 前端 Web Worker；T-S5-01 外部联调、T-S5-03 压测依赖材料/环境待外部配合。
 2. **业务方签字确认排程口径**（M3 硬条件）：黄金用例数据在 `08-源代码/cutplan/cutplan-domain/src/test/resources/golden/`，逐条确认后归档；签字前 M3 不关闭。
 3. M3 门禁前需补的两项（S1 报告 §8 已登记）：IT 容器化（T-S0-02 流水线落地后改 Testcontainers/CI 起 PG）、性能在 M2 联调环境复测。
 4. 回写详细设计 §3.3：修 Infrastructure 层访问规则与 bootstrap 装配的矛盾，与 `ArchitectureTest` 对齐。
