@@ -26,6 +26,11 @@ public interface TaskIdMapper {
     @Select("SELECT setval('task_id_seq_global', #{value}, true)")
     long resetTo(@Param("value") long value);
 
+    /** 只前进不后退地把序列推到至少指定值（批量导入沿用外部编号后用）。 */
+    @Select("SELECT setval('task_id_seq_global',"
+        + " GREATEST((SELECT last_value FROM task_id_seq_global), #{value}), true)")
+    long advanceTo(@Param("value") long value);
+
     @Select("SELECT count(1) FROM task_id_void WHERE scope_key = #{scopeKey} AND task_id = #{taskId}")
     int countVoid(@Param("scopeKey") String scopeKey, @Param("taskId") String taskId);
 
@@ -56,6 +61,11 @@ public interface TaskIdMapper {
         @Override
         public void resetTo(long value) {
             mapper.resetTo(value);
+        }
+
+        @Override
+        public void advanceTo(long value) {
+            mapper.advanceTo(value);
         }
     }
 

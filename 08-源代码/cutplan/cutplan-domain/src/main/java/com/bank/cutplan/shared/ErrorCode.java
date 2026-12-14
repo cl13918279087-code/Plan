@@ -131,7 +131,11 @@ public enum ErrorCode {
     /** 导出任务 id 无效 */
     E30609(404, "导出任务不存在：{0}"),
     /** 导入任务 id 无效 */
-    E30610(404, "导入任务不存在：{0}");
+    E30610(404, "导入任务不存在：{0}"),
+    /** REPLACE 策略未带确认标记 */
+    E30611(400, "整体替换需二次确认（缺少 confirmed）"),
+    /** 解析阶段有错行仍试图应用 */
+    E30612(409, "导入文件存在 {0} 行错误，无法应用");
 
     private final int httpStatus;
     private final String message;

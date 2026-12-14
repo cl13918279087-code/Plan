@@ -44,6 +44,14 @@ class TaskIdGeneratorTest {
         public void resetTo(long value) {
             this.v = value;
         }
+
+        @Override
+        public void advanceTo(long value) {
+            // 序列只前进不后退：导入号小于当前值时不得回退
+            if (value > v) {
+                this.v = value;
+            }
+        }
     }
 
     static class VoidRepo implements TaskIdVoidRepository {

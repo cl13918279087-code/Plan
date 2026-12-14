@@ -65,6 +65,13 @@ class TaskCommandServiceTest {
             public void resetTo(long value) {
                 seq = value;
             }
+
+            @Override
+            public void advanceTo(long value) {
+                if (value > seq) {
+                    seq = value;
+                }
+            }
         };
         TaskIdVoidRepository voidRepo = new TaskIdVoidRepository() {
             private final Set<String> voided = new HashSet<>();

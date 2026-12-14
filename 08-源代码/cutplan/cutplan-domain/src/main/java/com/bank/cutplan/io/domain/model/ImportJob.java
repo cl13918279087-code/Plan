@@ -58,6 +58,12 @@ public record ImportJob(Long id, Request request, State state, Created created) 
             List.copyOf(errors), null));
     }
 
+    /** 应用完成。 */
+    public ImportJob applied(int totalRows, int errorRows) {
+        return withState(new State(ImportStatus.APPLIED, totalRows, errorRows, state.errors(),
+            null));
+    }
+
     private ImportJob withState(State newState) {
         return new ImportJob(id, request, newState, created);
     }

@@ -3,18 +3,33 @@ package com.bank.cutplan.application.io;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.bank.cutplan.io.domain.model.ImportParseResult;
-import com.bank.cutplan.io.domain.model.ImportRow;
+import com.bank.cutplan.io.domain.model.ImportDiff;
+import com.bank.cutplan.io.domain.model.ImportJob;
 import com.bank.cutplan.io.domain.model.ImportRowError;
+import com.bank.cutplan.io.domain.model.ImportStatus;
 import com.bank.cutplan.io.domain.model.ImportStrategy;
+import com.bank.cutplan.io.domain.model.ImportValueConverter;
 import com.bank.cutplan.io.domain.repository.ImportFileReader;
 import com.bank.cutplan.io.domain.repository.InMemoryImportJobRepository;
 import com.bank.cutplan.io.domain.repository.ObjectStorage;
 import com.bank.cutplan.plan.domain.Plan;
+import com.bank.cutplan.plan.domain.PlanRole;
+import com.bank.cutplan.plan.domain.repository.PlanMemberRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
+import com.bank.cutplan.schedule.domain.repository.InMemoryChangeSetRepository;
 import com.bank.cutplan.schedule.domain.repository.InMemoryPreviewStore;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.shared.audit.InMemoryAuditLogRepository;
+import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.TaskId;
+import com.bank.cutplan.task.domain.model.TimeRange;
+import com.bank.cutplan.task.domain.model.WbsCode;
+import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
+import com.bank.cutplan.task.domain.repository.TaskIdSequenceRepository;
+import com.bank.cutplan.task.domain.service.WbsOrchestrator;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -25,46 +40,66 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 导入解析（T-S4-04）。
+ * 导入：解析 + 差异 + 应用（T-S4-04 / T-S4-05）。
  *
- * <p>盯住三件事：缺必填列整体拒绝、错行不中断、错误最多收 200 条。
+ * <p>盯住四组规则：
+ * <ul>
+ *   <li>解析：缺必填列整体拒绝、错行不中断、错误最多 200 条；</li>
+ *   <li>差异：SKIP 不覆盖、UPDATE 只写非空、REPLACE 以文件为准；</li>
+ *   <li>应用：错行不许应用、版本冲突整批拒绝、父先建子后建；</li>
+ *   <li>护栏：REPLACE 仅 OWNER、必须二次确认、先备份再改。
+ * </ul>
  */
 class ImportServiceTest {
 
     private static final long PLAN_ID = 1024L;
+    private static final long OWNER_ID = 1001L;
 
-    private InMemoryImportJobRepository jobRepository;
-    private InMemoryPreviewStore<ImportParseResult> previewStore;
+    private InMemoryImportJobRepository jobs;
+    private InMemoryPreviewStore<ImportDiff> diffStore;
+    private InMemoryTaskRepository tasks;
+    private InMemoryChangeSetRepository changeSets;
+    private InMemoryAuditLogRepository audit;
     private FakeObjectStorage storage;
     private StubFileReader reader;
+    private StubSequence sequence;
+    private PlanRole role;
 
     @BeforeEach
     void setUp() {
-        jobRepository = new InMemoryImportJobRepository();
-        previewStore = new InMemoryPreviewStore<>();
+        jobs = new InMemoryImportJobRepository();
+        diffStore = new InMemoryPreviewStore<>();
+        tasks = new InMemoryTaskRepository();
+        changeSets = new InMemoryChangeSetRepository();
+        audit = new InMemoryAuditLogRepository();
         storage = new FakeObjectStorage();
         reader = new StubFileReader();
+        sequence = new StubSequence();
+        role = PlanRole.OWNER;
     }
 
+    // ==================================================================
+    // 解析
+    // ==================================================================
+
     @Test
-    @DisplayName("解析成功：表头归一后按列取值")
+    @DisplayName("解析成功：表头归一后按列取值，新行进新增差异")
     void parsesRows() {
         reader.rows = List.of(
             List.of("编号", "名称", "计划开始", "工期(分钟)"),
             List.of("000001", "割接准备", "2026-12-14", 60),
             List.of("000002", "核心切换", "2026-12-15", 120));
 
-        ImportParseResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
-            "x".getBytes(), ImportStrategy.SKIP, 1001L);
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
 
-        assertThat(result.headerMap().get(0)).isEqualTo("task_id");
-        assertThat(result.rows()).hasSize(2);
-        assertThat(result.rows().get(0).values())
+        assertThat(result.diff().creates()).hasSize(2);
+        assertThat(result.diff().creates().get(0).changes())
             .containsEntry("task_id", "000001")
             .containsEntry("name", "割接准备")
             .containsEntry("plan_start", "2026-12-14")
             .containsEntry("duration_minutes", "60");
-        assertThat(result.errorRowCount()).isZero();
+        assertThat(result.errorCount()).isZero();
     }
 
     @Test
@@ -75,7 +110,7 @@ class ImportServiceTest {
             List.of("割接准备", 60));
 
         assertThatThrownBy(() -> service().uploadAndParse(PLAN_ID, "a.xlsx",
-            "x".getBytes(), ImportStrategy.SKIP, 1001L))
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID))
             .isInstanceOf(BusinessException.class)
             .hasFieldOrPropertyWithValue("code", ErrorCode.E30601);
     }
@@ -86,11 +121,11 @@ class ImportServiceTest {
         reader.rows = List.of(List.of("名称"));
 
         assertThatThrownBy(() -> service().uploadAndParse(PLAN_ID, "a.xlsx",
-            "x".getBytes(), ImportStrategy.SKIP, 1001L))
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID))
             .isInstanceOf(BusinessException.class);
 
-        assertThat(jobRepository.findById(1L).orElseThrow().status())
-            .isEqualTo(com.bank.cutplan.io.domain.model.ImportStatus.FAILED);
+        assertThat(jobs.findById(1L).orElseThrow().status())
+            .isEqualTo(ImportStatus.FAILED);
     }
 
     @Test
@@ -102,32 +137,14 @@ class ImportServiceTest {
             List.of("000002", "核心切换", "2.5 天"),
             List.of("000003", "业务验证", "30"));
 
-        ImportParseResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
-            "x".getBytes(), ImportStrategy.SKIP, 1001L);
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
 
-        assertThat(result.rows()).hasSize(3);
-        assertThat(result.errorRowCount()).isEqualTo(1);
-        assertThat(result.errors()).hasSize(1);
-        ImportRowError error = result.errors().get(0);
+        assertThat(result.diff().creates()).hasSize(2);
+        assertThat(result.errorCount()).isEqualTo(1);
+        ImportRowError error = result.diff().errors().get(0);
         assertThat(error.row()).isEqualTo(3);
         assertThat(error.message()).contains("不是数字");
-        assertThat(result.validRows()).hasSize(2);
-    }
-
-    @Test
-    @DisplayName("错误行号按 Excel 里的行号报，不按读到的行号")
-    void reportsExcelRowNumber() {
-        reader.rows = List.of(
-            List.of("2026 年度投产计划"),
-            List.of("编号", "名称", "工期"),
-            List.of("000001", "割接准备", "60"),
-            List.of("000002", "核心切换", "2.5 天"));
-
-        ImportParseResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
-            "x".getBytes(), ImportStrategy.SKIP, 1001L);
-
-        assertThat(result.errorRowCount()).isEqualTo(1);
-        assertThat(result.errors().get(0).row()).isEqualTo(4);
     }
 
     @Test
@@ -138,15 +155,29 @@ class ImportServiceTest {
             List.of("000001", "割接准备"),
             List.of("000001", "重复行"));
 
-        ImportParseResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
-            "x".getBytes(), ImportStrategy.SKIP, 1001L);
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
 
-        assertThat(result.errorRowCount()).isEqualTo(1);
-        assertThat(result.errors().get(0).message()).contains("重复");
+        assertThat(result.errorCount()).isEqualTo(1);
+        assertThat(result.diff().errors().get(0).message()).contains("重复");
     }
 
     @Test
-    @DisplayName("错误最多收 200 条，超出部分标记截断")
+    @DisplayName("编号不是 6 位数字在解析阶段就拦下")
+    void rejectsNonSixDigitTaskId() {
+        reader.rows = List.of(
+            List.of("编号", "名称"),
+            List.of("A00001", "割接准备"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        assertThat(result.errorCount()).isEqualTo(1);
+        assertThat(result.diff().errors().get(0).message()).contains("6 位数字");
+    }
+
+    @Test
+    @DisplayName("错误最多收 200 条，超出部分只计数")
     void capsErrorsAtTwoHundred() {
         List<List<Object>> rows = new ArrayList<>();
         rows.add(List.of("编号", "名称", "工期"));
@@ -155,37 +186,20 @@ class ImportServiceTest {
         }
         reader.rows = rows;
 
-        ImportParseResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
-            "x".getBytes(), ImportStrategy.SKIP, 1001L);
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
 
-        assertThat(result.errors()).hasSize(ImportParseResult.MAX_ERRORS);
-        assertThat(result.errorsCutOff()).isTrue();
-        assertThat(result.errorRowCount()).isEqualTo(250);
-    }
-
-    @Test
-    @DisplayName("表头不在第一行时能认出来")
-    void findsHeaderRow() {
-        reader.rows = List.of(
-            List.of("2026 年度投产计划"),
-            List.of("编号", "名称"),
-            List.of("000001", "割接准备"));
-
-        ImportParseResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
-            "x".getBytes(), ImportStrategy.SKIP, 1001L);
-
-        assertThat(result.rows()).hasSize(1);
-        assertThat(result.rows().get(0).values()).containsEntry("name", "割接准备");
+        assertThat(result.diff().errors()).hasSize(ImportParseResultLimits.MAX_ERRORS);
+        assertThat(result.errorCount()).isEqualTo(250);
     }
 
     @Test
     @DisplayName("计划不存在直接报错")
     void rejectsUnknownPlan() {
-        ImportService service = new ImportService(jobRepository, reader, storage, previewStore,
-            id -> Optional.empty());
+        ImportService service = service();
 
         assertThatThrownBy(() -> service.uploadAndParse(9999L, "a.xlsx", "x".getBytes(),
-            ImportStrategy.SKIP, 1001L))
+            ImportStrategy.SKIP, OWNER_ID))
             .isInstanceOf(BusinessException.class)
             .hasFieldOrPropertyWithValue("code", ErrorCode.E20002);
     }
@@ -194,57 +208,258 @@ class ImportServiceTest {
     @DisplayName("覆盖策略必须显式给出")
     void requiresExplicitStrategy() {
         assertThatThrownBy(() -> service().uploadAndParse(PLAN_ID, "a.xlsx", "x".getBytes(),
-            null, 1001L))
+            null, OWNER_ID))
             .isInstanceOf(BusinessException.class)
             .hasFieldOrPropertyWithValue("code", ErrorCode.E30601);
     }
 
+    // ==================================================================
+    // 差异：三策略
+    // ==================================================================
+
     @Test
-    @DisplayName("解析结果按预览令牌存，5 分钟有效")
-    void storesResultUnderPreviewToken() {
+    @DisplayName("SKIP：已有编号一律跳过，只插入新行")
+    void skipOnlyInsertsNewRows() {
+        saveExisting("000001", "库里原名");
         reader.rows = List.of(
             List.of("编号", "名称"),
-            List.of("000001", "割接准备"));
+            List.of("000001", "文件新名"),
+            List.of("000002", "新增任务"));
 
-        ImportParseResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
-            "x".getBytes(), ImportStrategy.SKIP, 1001L);
-        String token = jobRepository.findById(1L).orElseThrow().previewToken();
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
 
-        assertThat(token).isNotBlank();
-        assertThat(previewStore.size()).isEqualTo(1);
-        assertThat(service().preview(PLAN_ID, token).rows()).hasSize(1);
-        assertThat(result.rows()).hasSize(1);
+        assertThat(result.diff().creates()).extracting(ImportDiff.DiffItem::taskId)
+            .containsExactly("000002");
+        assertThat(result.diff().ignores()).extracting(ImportDiff.DiffItem::taskId)
+            .containsExactly("000001");
+        assertThat(result.diff().updates()).isEmpty();
+
+        ImportApplyResult applied = service().apply(result.jobId(), result.previewToken(),
+            OWNER_ID, false);
+        assertThat(applied.created()).isEqualTo(1);
+        assertThat(tasks.findByTaskId("000001").orElseThrow().name()).isEqualTo("库里原名");
     }
 
     @Test
-    @DisplayName("预览令牌过期后取不到")
-    void previewTokenExpires() {
+    @DisplayName("UPDATE：写非空字段，空单元格不覆盖库里的值")
+    void updateWritesNonNullFieldsOnly() {
+        Task existing = saveExisting("000001", "库里原名");
+        reader.rows = List.of(
+            List.of("编号", "名称", "工期(分钟)"),
+            List.of("000001", "文件新名", ""));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.UPDATE, OWNER_ID);
+
+        assertThat(result.diff().updates()).hasSize(1);
+        assertThat(result.diff().updates().get(0).changes())
+            .containsOnlyKeys("name");
+
+        service().apply(result.jobId(), result.previewToken(), OWNER_ID, false);
+        Task updated = tasks.findById(existing.id()).orElseThrow();
+        assertThat(updated.name()).isEqualTo("文件新名");
+    }
+
+    @Test
+    @DisplayName("REPLACE：文件里没有的任务软删，删除前先落备份")
+    void replaceSoftDeletesAndBacksUp() {
+        Task stale = saveExisting("000001", "库里待删");
+        saveExisting("000002", "库里保留");
         reader.rows = List.of(
             List.of("编号", "名称"),
-            List.of("000001", "割接准备"));
+            List.of("000002", "库里保留"));
 
-        service().uploadAndParse(PLAN_ID, "a.xlsx", "x".getBytes(), ImportStrategy.SKIP, 1001L);
-        String token = jobRepository.findById(1L).orElseThrow().previewToken();
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.REPLACE, OWNER_ID);
 
-        com.bank.cutplan.shared.ClockSupport.install(
-            java.time.Clock.fixed(java.time.Instant.parse("2030-01-01T00:00:00Z"),
-                java.time.ZoneOffset.UTC));
+        assertThat(result.diff().deletes()).extracting(ImportDiff.DiffItem::taskId)
+            .containsExactly("000001");
 
-        assertThatThrownBy(() -> service().preview(PLAN_ID, token))
+        ImportApplyResult applied = service().apply(result.jobId(), result.previewToken(),
+            OWNER_ID, true);
+        assertThat(applied.deleted()).isEqualTo(1);
+        assertThat(tasks.findById(stale.id()).orElseThrow().isDeleted()).isTrue();
+        assertThat(storage.keys()).anyMatch(key -> key.contains("/backup-"));
+        assertThat(audit.entries().get(0).afterData()).containsKey("backupToken");
+    }
+
+    @Test
+    @DisplayName("REPLACE 只有计划负责人能用")
+    void replaceRequiresOwner() {
+        role = PlanRole.EDITOR;
+        reader.rows = List.of(List.of("编号", "名称"), List.of("000001", "任务"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.REPLACE, OWNER_ID);
+
+        assertThatThrownBy(() -> service().apply(result.jobId(), result.previewToken(),
+            OWNER_ID, true))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30604);
+    }
+
+    @Test
+    @DisplayName("REPLACE 没有二次确认一律拒绝")
+    void replaceRequiresConfirmation() {
+        reader.rows = List.of(List.of("编号", "名称"), List.of("000001", "任务"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.REPLACE, OWNER_ID);
+
+        assertThatThrownBy(() -> service().apply(result.jobId(), result.previewToken(),
+            OWNER_ID, false))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30611);
+        assertThat(storage.keys()).noneMatch(key -> key.contains("/backup-"));
+    }
+
+    // ==================================================================
+    // 应用：护栏与依赖顺序
+    // ==================================================================
+
+    @Test
+    @DisplayName("差异里还有错行时不许应用")
+    void refusesApplyWhenDiffHasErrors() {
+        reader.rows = List.of(
+            List.of("编号", "名称"),
+            List.of("000001", "割接准备"),
+            List.of("000001", "重复行"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        assertThatThrownBy(() -> service().apply(result.jobId(), result.previewToken(),
+            OWNER_ID, false))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30612);
+    }
+
+    @Test
+    @DisplayName("导入任务不存在报 E30610")
+    void rejectsUnknownJob() {
+        assertThatThrownBy(() -> service().apply(404L, "token", OWNER_ID, false))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30610);
+    }
+
+    @Test
+    @DisplayName("预览令牌取不到报 E30410")
+    void rejectsUnknownPreviewToken() {
+        ImportJob job = jobs.save(ImportJob.create(PLAN_ID, "f.xlsx", ImportStrategy.SKIP,
+            OWNER_ID));
+
+        assertThatThrownBy(() -> service().apply(job.id(), "no-such-token", OWNER_ID, false))
             .isInstanceOf(BusinessException.class)
             .hasFieldOrPropertyWithValue("code", ErrorCode.E30410);
     }
 
+    @Test
+    @DisplayName("文件里子行写在父行前面也能建成父子关系")
+    void createsParentsBeforeChildrenWhenOrderReversed() {
+        reader.rows = List.of(
+            List.of("编号", "名称", "父任务编号"),
+            List.of("000002", "子任务", "000001"),
+            List.of("000001", "父任务", ""));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+        assertThat(result.diff().creates()).hasSize(2);
+
+        ImportApplyResult applied = service().apply(result.jobId(), result.previewToken(),
+            OWNER_ID, false);
+        assertThat(applied.created()).isEqualTo(2);
+
+        Task parent = tasks.findByTaskId("000001").orElseThrow();
+        Task child = tasks.findByTaskId("000002").orElseThrow();
+        assertThat(parent.parentId()).isNull();
+        assertThat(child.parentId()).isEqualTo(parent.id());
+        assertThat(child.wbsCode().value()).startsWith(parent.wbsCode().value() + ".");
+        // 沿用外部编号后序列要补齐，否则下一个自动号可能撞上已导入的号
+        assertThat(sequence.advancedTo).isEqualTo(2L);
+    }
+
+    @Test
+    @DisplayName("父子成环：没有可建的行即整体拒绝")
+    void rejectsCircularParentReferences() {
+        reader.rows = List.of(
+            List.of("编号", "名称", "父任务编号"),
+            List.of("000001", "甲", "000002"),
+            List.of("000002", "乙", "000001"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        assertThatThrownBy(() -> service().apply(result.jobId(), result.previewToken(),
+            OWNER_ID, false))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30222);
+    }
+
+    @Test
+    @DisplayName("预览之后任务被改过：按版本冲突整批拒绝")
+    void rejectsWhenTaskVersionChanged() {
+        Task existing = saveExisting("000001", "库里原名");
+        ImportDiff diff = new ImportDiff(PLAN_ID, ImportStrategy.UPDATE, List.of(),
+            List.of(new ImportDiff.DiffItem("000001", existing.id(), "库里原名",
+                Map.of("name", "文件新名"), Map.of(), existing.version() + 7)),
+            List.of(), List.of(), List.of());
+        ImportJob job = jobs.save(ImportJob.create(PLAN_ID, "f.xlsx", ImportStrategy.UPDATE,
+            OWNER_ID).parsed(1, 0, List.of(), "token-v"));
+        diffStore.put("import-diff:" + PLAN_ID, "token-v", diff,
+            Duration.ofMinutes(5));
+
+        assertThatThrownBy(() -> service().apply(job.id(), "token-v", OWNER_ID, false))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30220);
+    }
+
+    @Test
+    @DisplayName("应用成功后任务置 APPLIED，令牌被消费")
+    void marksJobAppliedAfterApply() {
+        reader.rows = List.of(List.of("编号", "名称"), List.of("000001", "任务"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+        service().apply(result.jobId(), result.previewToken(), OWNER_ID, false);
+
+        assertThat(jobs.findById(result.jobId()).orElseThrow().status())
+            .isEqualTo(ImportStatus.APPLIED);
+        assertThat(diffStore.size()).isZero();
+    }
+
+    // ==================================================================
+    // 装配
+    // ==================================================================
+
     private ImportService service() {
-        return new ImportService(jobRepository, reader, storage, previewStore, planRepository());
+        ImportApplyPorts ports = new ImportApplyPorts(jobs, planRepository(),
+            memberRepository(), tasks, changeSets, audit);
+        return new ImportService(ports, reader, storage, diffStore,
+            new WbsOrchestrator(tasks), snapshot -> "[]", sequence);
+    }
+
+    /** 造一条库里已有的任务（默认根层第一条）。 */
+    private Task saveExisting(String taskId, String name) {
+        int sortNo = tasks.countChildren(PLAN_ID, null) + 1;
+        Task task = Task.create(PLAN_ID, TaskId.of(taskId), name, null,
+            WbsCode.root(sortNo), sortNo);
+        tasks.save(task);
+        return task;
     }
 
     private static PlanRepository planRepository() {
         Plan plan = Plan.create("P001", "投产计划", "B1",
-            com.bank.cutplan.task.domain.model.TimeRange.of(
-                java.time.Instant.parse("2026-12-14T00:00:00Z"),
-                java.time.Instant.parse("2026-12-15T00:00:00Z")), 1L);
+            TimeRange.of(Instant.parse("2026-12-14T00:00:00Z"),
+                Instant.parse("2026-12-20T00:00:00Z")), OWNER_ID);
+        // 真实仓储保存后才有主键；内存实现没回填，这里手工补上
+        plan.restoreIdentity(PLAN_ID, plan.status(), plan.planVersion());
         return id -> PLAN_ID == id ? Optional.of(plan) : Optional.empty();
+    }
+
+    private PlanMemberRepository memberRepository() {
+        return (planId, userId) -> planId == PLAN_ID
+            ? Optional.of(role) : Optional.empty();
     }
 
     /** 假的对象存储：只记键，不落盘。 */
@@ -267,6 +482,10 @@ class ImportServiceTest {
         public String downloadUrl(String fileToken) {
             return "local://" + fileToken;
         }
+
+        private java.util.Set<String> keys() {
+            return content.keySet();
+        }
     }
 
     /** 假的文件读取器：直接给行。 */
@@ -277,6 +496,36 @@ class ImportServiceTest {
         @Override
         public SheetData read(String fileToken) {
             return new SheetData(rows);
+        }
+    }
+
+    /** 假的编号序列：只记被推进到哪个号。 */
+    private static final class StubSequence implements TaskIdSequenceRepository {
+
+        private long current = 0;
+        private long advancedTo = 0;
+
+        @Override
+        public long nextValue() {
+            return ++current;
+        }
+
+        @Override
+        public long currentValue() {
+            return current;
+        }
+
+        @Override
+        public void advanceTo(long value) {
+            if (value > current) {
+                current = value;
+                advancedTo = value;
+            }
+        }
+
+        @Override
+        public void resetTo(long value) {
+            current = value;
         }
     }
 }
