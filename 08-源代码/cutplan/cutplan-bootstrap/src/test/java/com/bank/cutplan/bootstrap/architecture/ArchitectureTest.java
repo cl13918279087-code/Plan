@@ -76,4 +76,18 @@ class ArchitectureTest {
         noClasses().that().resideInAnyPackage("..domain..", "..shared..")
             .should().dependOnClassesThat().resideInAPackage("..application..")
             .because("内层不得反向依赖外层");
+
+    /**
+     * 补充：infrastructure 的类不得自挂 {@code @Repository}。
+     *
+     * <p>回归的是一个真实启动事故（P1）：八个 MyBatis 仓储实现既写了 {@code @Repository}
+     * 又在组合根用 {@code @Bean} 显式装配，同一类型出现两个 Bean，应用启动即失败。
+     * 本项目的装配约定是：仓储实现不挂组件注解，全部由 bootstrap 的组合根显式 new 出来——
+     * 装配关系一眼可见，单测也能直接构造而不必拉 Spring 容器。
+     */
+    @ArchTest
+    static final ArchRule infrastructure_must_not_declare_repository_beans =
+        noClasses().that().resideInAPackage("..infrastructure..")
+            .should().beAnnotatedWith(org.springframework.stereotype.Repository.class)
+            .because("组合根已显式装配，再挂 @Repository 会造出第二个同类型 Bean，启动即失败");
 }

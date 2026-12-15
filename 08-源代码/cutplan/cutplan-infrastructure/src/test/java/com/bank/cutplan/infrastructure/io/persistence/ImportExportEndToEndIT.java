@@ -132,7 +132,8 @@ class ImportExportEndToEndIT {
         exportService = new ExportService(
             new MyBatisExportJobRepository(session.getMapper(ExportJobMapper.class)),
             new MyBatisMessageTable(session.getMapper(OutboxMapper.class)),
-            new JacksonMessagePayloadEncoder(InfrastructureJson.mapper()), exporter, storage);
+            new JacksonMessagePayloadEncoder(InfrastructureJson.mapper()), exporter, storage,
+            memberRepository());
     }
 
     @AfterEach

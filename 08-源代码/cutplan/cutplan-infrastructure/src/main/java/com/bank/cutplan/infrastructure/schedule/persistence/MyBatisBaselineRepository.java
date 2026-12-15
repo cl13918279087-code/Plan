@@ -6,12 +6,10 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.stereotype.Repository;
 
 /**
  * 基线仓储的 MyBatis 实现（T-S4-06）。
  */
-@Repository
 public class MyBatisBaselineRepository implements BaselineRepository {
 
     private final BaselineMapper mapper;

@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.springframework.stereotype.Repository;
 
 /**
  * 公式列仓储的 MyBatis 实现(T-S5-02)。
@@ -24,7 +23,6 @@ import org.springframework.stereotype.Repository;
  * {@code @Transactional} 只出现在 application 层，且“对账读 + 多次写”必须在同一事务里，
  * 否则中途失败会留下“删了一半”的配置。
  */
-@Repository
 public class MyBatisFormulaColumnRepository implements FormulaColumnRepository {
 
     private final FormulaColumnMapper mapper;

@@ -43,11 +43,6 @@ public class LocalObjectStorage implements ObjectStorage {
         }
     }
 
-    @Override
-    public String downloadUrl(String fileToken) {
-        return "file://" + resolve(fileToken).toAbsolutePath();
-    }
-
     /** 解析对象键：不允许越出根目录（键来自外部输入）。 */
     private Path resolve(String key) {
         Path target = root.resolve(key).normalize();

@@ -14,6 +14,7 @@ import com.bank.cutplan.infrastructure.mq.JacksonMessagePayloadDecoder;
 import com.bank.cutplan.io.domain.repository.ExportJobRepository;
 import com.bank.cutplan.io.domain.repository.ExportTemplateRepository;
 import com.bank.cutplan.io.domain.repository.MappingConfigRepository;
+import com.bank.cutplan.plan.domain.repository.PlanMemberRepository;
 import com.bank.cutplan.io.domain.repository.ObjectStorage;
 import com.bank.cutplan.io.domain.repository.PlanExporter;
 import com.bank.cutplan.messaging.domain.MessagePayloadDecoder;
@@ -80,8 +81,9 @@ public class ExportWiring {
                                        MessageTable messageTable,
                                        MessagePayloadEncoder payloadEncoder,
                                        PlanExporter planExporter,
-                                       ObjectStorage objectStorage) {
+                                       ObjectStorage objectStorage,
+                                       PlanMemberRepository memberRepository) {
         return new ExportService(jobRepository, messageTable, payloadEncoder, planExporter,
-            objectStorage);
+            objectStorage, memberRepository);
     }
 }

@@ -8,6 +8,7 @@ import com.bank.cutplan.infrastructure.io.persistence.PoiImportFileReader;
 import com.bank.cutplan.infrastructure.plan.persistence.MyBatisPlanMemberRepository;
 import com.bank.cutplan.infrastructure.plan.persistence.PlanMemberMapper;
 import com.bank.cutplan.infrastructure.schedule.preview.RedisPreviewStore;
+import com.bank.cutplan.infrastructure.schedule.preview.ResilientPreviewStore;
 import com.bank.cutplan.io.domain.model.ImportDiff;
 import com.bank.cutplan.io.domain.repository.ImportFileReader;
 import com.bank.cutplan.io.domain.repository.ImportJobRepository;
@@ -56,7 +57,7 @@ public class ImportWiring {
 
     @Bean
     public PreviewStore<ImportDiff> importDiffPreviewStore(StringRedisTemplate redis) {
-        return RedisPreviewStore.of(redis, ImportDiff.class);
+        return new ResilientPreviewStore<>(RedisPreviewStore.of(redis, ImportDiff.class));
     }
 
     @Bean

@@ -17,6 +17,7 @@ import com.bank.cutplan.infrastructure.schedule.persistence.ChangeSetMapper;
 import com.bank.cutplan.infrastructure.schedule.persistence.MyBatisBaselineRepository;
 import com.bank.cutplan.infrastructure.schedule.persistence.MyBatisChangeSetRepository;
 import com.bank.cutplan.infrastructure.schedule.preview.RedisPreviewStore;
+import com.bank.cutplan.infrastructure.schedule.preview.ResilientPreviewStore;
 import com.bank.cutplan.infrastructure.task.persistence.DependencyMapper;
 import com.bank.cutplan.infrastructure.task.persistence.MyBatisDependencyRepository;
 import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
@@ -70,12 +71,12 @@ public class ScheduleWiring {
 
     @Bean
     public PreviewStore<SchedulePreview> reschedulePreviewStore(StringRedisTemplate redis) {
-        return RedisPreviewStore.of(redis, SchedulePreview.class);
+        return new ResilientPreviewStore<>(RedisPreviewStore.of(redis, SchedulePreview.class));
     }
 
     @Bean
     public PreviewStore<UndoTicket> undoPreviewStore(StringRedisTemplate redis) {
-        return RedisPreviewStore.of(redis, UndoTicket.class);
+        return new ResilientPreviewStore<>(RedisPreviewStore.of(redis, UndoTicket.class));
     }
 
     @Bean

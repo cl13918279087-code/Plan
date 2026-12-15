@@ -9,6 +9,7 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /**
  * 全局异常处理器。
@@ -38,6 +40,19 @@ public class GlobalExceptionHandler {
      * 那里没有审计库，注入不上就跳过失败审计，不影响错误响应本身。
      */
     private FailureAuditRecorder failureAudit;
+
+    /**
+     * 上传大小上限（MB），只用于错误提示。
+     *
+     * <p>与 {@code spring.servlet.multipart.max-file-size} 保持一致；
+     * 不在这里做实际拦截（拦截由容器完成），只负责把异常渲染成人话。
+     */
+    private long maxFileSizeMb = 32;
+
+    @Value("${cutplan.upload.max-file-size-mb:32}")
+    void setMaxFileSizeMb(long value) {
+        this.maxFileSizeMb = value;
+    }
 
     @Autowired(required = false)
     void setFailureAudit(FailureAuditRecorder recorder) {
@@ -69,6 +84,19 @@ public class GlobalExceptionHandler {
         ErrorCode code = ErrorCode.E10001;
         String message = code.message().replace("{0}", detail);
         log.warn("参数校验失败 traceId={} detail={}", traceId, detail);
+        return ResponseEntity.status(code.httpStatus())
+            .body(ApiResponse.fail(code.name(), message, null, traceId));
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Object>> handleTooLarge(MaxUploadSizeExceededException ex,
+                                                              HttpServletRequest req) {
+        // 超限是用户侧可自解的问题，必须回 413 + 明确上限，不能熬成 500「系统繁忙」：
+        // 用户看到「系统繁忙」只会重试同一个大文件，永远传不上去
+        String traceId = TraceIdFilter.current();
+        ErrorCode code = ErrorCode.E30606;
+        String message = code.message().replace("{0}", String.valueOf(maxFileSizeMb));
+        log.warn("上传超限 traceId={} path={} limit={}MB", traceId, req.getRequestURI(), maxFileSizeMb);
         return ResponseEntity.status(code.httpStatus())
             .body(ApiResponse.fail(code.name(), message, null, traceId));
     }

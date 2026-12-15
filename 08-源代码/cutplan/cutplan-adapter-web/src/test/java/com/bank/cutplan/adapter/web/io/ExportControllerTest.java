@@ -2,11 +2,14 @@ package com.bank.cutplan.adapter.web.io;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -61,10 +64,11 @@ class ExportControllerTest {
     @Test
     @DisplayName("查询进度：已完成时给出下载地址")
     void statusReturnsDownloadUrl() throws Exception {
-        when(service.status(66L)).thenReturn(job(66L, ExportStatus.SUCCEEDED, 120, null, null));
+        when(service.statusFor(66L, 1001L))
+            .thenReturn(job(66L, ExportStatus.SUCCEEDED, 120, null, null));
         when(service.downloadUrl(66L)).thenReturn("https://files/a.xlsx");
 
-        mockMvc.perform(get("/api/v1/exports/66"))
+        mockMvc.perform(get("/api/v1/exports/66").header("X-User-Id", "1001"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.status").value("SUCCEEDED"))
             .andExpect(jsonPath("$.data.totalRows").value(120))
@@ -74,12 +78,46 @@ class ExportControllerTest {
     @Test
     @DisplayName("任务不存在返回 404")
     void unknownJobReturnsNotFound() throws Exception {
-        when(service.status(999L))
+        when(service.statusFor(999L, 1001L))
             .thenThrow(new BusinessException(ErrorCode.E30609, "999"));
 
-        mockMvc.perform(get("/api/v1/exports/999"))
+        mockMvc.perform(get("/api/v1/exports/999").header("X-User-Id", "1001"))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.code").value("E30609"));
+    }
+
+    @Test
+    @DisplayName("下载：校验通过则吐字节并带附件头")
+    void downloadStreamsFile() throws Exception {
+        when(service.downloadContent(66L, 1001L)).thenReturn("xlsx".getBytes());
+
+        mockMvc.perform(get("/api/v1/exports/66/download").header("X-User-Id", "1001"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Disposition",
+                "attachment; filename=\"export-66.xlsx\""))
+            .andExpect(content().bytes("xlsx".getBytes()));
+    }
+
+    @Test
+    @DisplayName("下载：非成员被拒（403）")
+    void downloadDeniedForStranger() throws Exception {
+        when(service.downloadContent(66L, 2002L))
+            .thenThrow(new BusinessException(ErrorCode.E10003, "查看"));
+
+        mockMvc.perform(get("/api/v1/exports/66/download").header("X-User-Id", "2002"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("E10003"));
+    }
+
+    @Test
+    @DisplayName("查进度：非成员被拒（403），不再是裸 jobId 就能查")
+    void statusDeniedForStranger() throws Exception {
+        when(service.statusFor(66L, 2002L))
+            .thenThrow(new BusinessException(ErrorCode.E10003, "查看"));
+
+        mockMvc.perform(get("/api/v1/exports/66").header("X-User-Id", "2002"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("E10003"));
     }
 
     private static ExportJob job(long id, ExportStatus status, Integer rows, String error,

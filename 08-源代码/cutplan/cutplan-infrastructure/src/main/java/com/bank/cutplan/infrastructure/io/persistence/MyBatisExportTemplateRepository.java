@@ -4,12 +4,10 @@ import com.bank.cutplan.io.domain.model.ExportTemplate;
 import com.bank.cutplan.io.domain.repository.ExportTemplateRepository;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.stereotype.Repository;
 
 /**
  * 导出模板仓储的 MyBatis 实现（T-S4-01）。
  */
-@Repository
 public class MyBatisExportTemplateRepository implements ExportTemplateRepository {
 
     private final ExportTemplateMapper mapper;

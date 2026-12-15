@@ -129,9 +129,5 @@ class PoiImportFileReaderTest {
             return CONTENT.get(key);
         }
 
-        @Override
-        public String downloadUrl(String fileToken) {
-            return "local://" + fileToken;
-        }
     }
 }

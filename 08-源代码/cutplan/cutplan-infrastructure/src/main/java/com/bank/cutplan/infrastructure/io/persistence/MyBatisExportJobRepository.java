@@ -3,7 +3,6 @@ package com.bank.cutplan.infrastructure.io.persistence;
 import com.bank.cutplan.io.domain.model.ExportJob;
 import com.bank.cutplan.io.domain.repository.ExportJobRepository;
 import java.util.Optional;
-import org.springframework.stereotype.Repository;
 
 /**
  * 导出任务仓储的 MyBatis 实现（T-S4-03）。
@@ -13,7 +12,6 @@ import org.springframework.stereotype.Repository;
  * 所以「别人已经推进过」时受影响行数为 0，这次推进被忽略——
  * 重复执行同一次推进是安全的（幂等），但状态被跳过是危险的，条件正好挡住后者。
  */
-@Repository
 public class MyBatisExportJobRepository implements ExportJobRepository {
 
     private final ExportJobMapper mapper;

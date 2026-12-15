@@ -478,10 +478,6 @@ class ImportServiceTest {
             return content.getOrDefault(key, new byte[0]);
         }
 
-        @Override
-        public String downloadUrl(String fileToken) {
-            return "local://" + fileToken;
-        }
 
         private java.util.Set<String> keys() {
             return content.keySet();

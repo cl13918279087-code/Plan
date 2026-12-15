@@ -5,12 +5,10 @@ import com.bank.cutplan.messaging.domain.repository.MessageTable;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
-import org.springframework.stereotype.Repository;
 
 /**
  * 本地消息表的 MyBatis 实现（T-S4-09，设计 §8.5）。
  */
-@Repository
 public class MyBatisMessageTable implements MessageTable {
 
     private final OutboxMapper mapper;

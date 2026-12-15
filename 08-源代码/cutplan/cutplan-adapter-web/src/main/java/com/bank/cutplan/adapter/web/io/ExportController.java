@@ -5,6 +5,9 @@ import com.bank.cutplan.adapter.web.common.TraceIdFilter;
 import com.bank.cutplan.application.io.ExportService;
 import com.bank.cutplan.io.domain.model.ExportJob;
 import com.bank.cutplan.io.domain.model.ExportStatus;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -43,11 +46,33 @@ public class ExportController {
 
     /** A-16：查询导出进度。 */
     @GetMapping("/exports/{jobId}")
-    public ApiResponse<ExportResponse> status(@PathVariable long jobId) {
-        ExportJob job = exportService.status(jobId);
+    public ApiResponse<ExportResponse> status(
+        @PathVariable long jobId,
+        @RequestHeader(value = "X-User-Id", required = false) String userId) {
+        ExportJob job = exportService.statusFor(jobId, parseUser(userId));
         String url = job.status() == ExportStatus.SUCCEEDED ? exportService.downloadUrl(jobId) : null;
         return ApiResponse.ok(new ExportResponse(job.id(), job.status(), job.totalRows(),
             job.errorMessage(), url), TraceIdFilter.current());
+    }
+
+    /**
+     * 下载导出文件（T-S5-05）。
+     *
+     * <p>走应用代理而不是把对象存储地址给前端：物理地址会泄露服务器目录，
+     * 也绕过鉴权——拿到 URL 的人不需要任何身份就能下整份计划。
+     * 这里按「发起人本人或计划成员」校验后再吐字节。
+     */
+    @GetMapping("/exports/{jobId}/download")
+    public ResponseEntity<byte[]> download(
+        @PathVariable long jobId,
+        @RequestHeader(value = "X-User-Id", required = false) String userId) {
+        byte[] content = exportService.downloadContent(jobId, parseUser(userId));
+        return ResponseEntity.ok()
+            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"export-" + jobId + ".xlsx\"")
+            .contentType(MediaType.parseMediaType(
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+            .contentLength(content.length)
+            .body(content);
     }
 
     private static long parseUser(String userId) {

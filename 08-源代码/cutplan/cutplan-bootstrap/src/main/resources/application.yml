@@ -5,6 +5,11 @@ server:
     encoding:
       charset: UTF-8
       force: true
+    multipart:
+      # 导入文件上限（T-S5-05）：单份计划 10 万行 xlsx 约 14MB，给 32MB 留余量
+      max-file-size: 32MB
+      max-request-size: 40MB
+      file-size-threshold: 2MB
 
 spring:
   application:
@@ -42,6 +47,14 @@ logging:
     com.bank.cutplan: DEBUG
 
 cutplan:
+  upload:
+    # 与 spring.servlet.multipart.max-file-size 同值，仅用于 413 的提示文案
+    max-file-size-mb: 32
+  security:
+    # 计划级授权模式（T-S5-05）：enforce 拒绝 / audit 只记日志 / off 不判。
+    # 灰度期用 audit 摸影响面，生产必须 enforce——上线检查项见部署手册 T-S5-07。
+    plan-access: ${PLAN_ACCESS_MODE:audit}
+    user-header: X-User-Id
   undo:
     max-steps: 20
     # 撤销预览令牌 3 分钟（设计 §5.6.2）

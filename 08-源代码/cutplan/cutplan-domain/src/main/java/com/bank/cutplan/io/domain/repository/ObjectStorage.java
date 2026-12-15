@@ -24,12 +24,4 @@ public interface ObjectStorage {
      * @return 内容
      */
     byte[] get(String key);
-
-    /**
-     * 取下载地址。
-     *
-     * @param fileToken 文件令牌
-     * @return 下载地址
-     */
-    String downloadUrl(String fileToken);
 }

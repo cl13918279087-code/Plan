@@ -4,12 +4,10 @@ import com.bank.cutplan.io.domain.model.MappingConfig;
 import com.bank.cutplan.io.domain.repository.MappingConfigRepository;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.stereotype.Repository;
 
 /**
  * 字段映射配置仓储的 MyBatis 实现（T-S4-01）。
  */
-@Repository
 public class MyBatisMappingConfigRepository implements MappingConfigRepository {
 
     private final MappingConfigMapper mapper;

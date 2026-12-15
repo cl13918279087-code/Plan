@@ -11,6 +11,8 @@ import com.bank.cutplan.io.domain.repository.InMemoryExportJobRepository;
 import com.bank.cutplan.io.domain.repository.ObjectStorage;
 import com.bank.cutplan.io.domain.repository.PlanExporter;
 import com.bank.cutplan.messaging.domain.repository.InMemoryMessageTable;
+import com.bank.cutplan.plan.domain.PlanRole;
+import com.bank.cutplan.plan.domain.repository.PlanMemberRepository;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
 import java.util.LinkedHashMap;
@@ -32,6 +34,7 @@ class ExportServiceTest {
     private InMemoryMessageTable messageTable;
     private FakeExporter exporter;
     private FakeStorage storage;
+    private FakeMembers members;
     private ExportService service;
 
     @BeforeEach
@@ -40,8 +43,9 @@ class ExportServiceTest {
         messageTable = new InMemoryMessageTable();
         exporter = new FakeExporter();
         storage = new FakeStorage();
+        members = new FakeMembers();
         service = new ExportService(jobRepository, messageTable, event -> encode(event),
-            exporter, storage);
+            exporter, storage, members);
     }
 
     @Test
@@ -116,7 +120,62 @@ class ExportServiceTest {
         service.begin(job.id());
         service.complete(job.id(), "exports/1/a.xlsx", 1);
 
-        assertThat(service.downloadUrl(job.id())).isEqualTo("local://exports/1/a.xlsx");
+        assertThat(service.downloadUrl(job.id()))
+            .isEqualTo("/api/v1/exports/" + job.id() + "/download");
+    }
+
+    @Test
+    @DisplayName("鉴权下载：发起人本人可下")
+    void downloadByOwnerSucceeds() {
+        ExportJob job = service.start(1024L, null, 1001L);
+        service.begin(job.id());
+        service.complete(job.id(), "exports/1024/a.xlsx", 1);
+
+        assertThat(service.downloadContent(job.id(), 1001L)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("鉴权下载：非成员即使知道 jobId 也拿不到（IDOR）")
+    void downloadByStrangerDenied() {
+        ExportJob job = service.start(1024L, null, 1001L);
+        service.begin(job.id());
+        service.complete(job.id(), "exports/1024/a.xlsx", 1);
+
+        assertThatThrownBy(() -> service.downloadContent(job.id(), 2002L))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E10003);
+    }
+
+    @Test
+    @DisplayName("鉴权下载：匿名（无身份）一律拒绝")
+    void downloadAnonymousDenied() {
+        ExportJob job = service.start(1024L, null, 1001L);
+        service.begin(job.id());
+        service.complete(job.id(), "exports/1024/a.xlsx", 1);
+
+        assertThatThrownBy(() -> service.downloadContent(job.id(), 0L))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E10003);
+    }
+
+    @Test
+    @DisplayName("查进度：他人的任务不能查（IDOR）")
+    void statusOfOthersJobDenied() {
+        ExportJob job = service.start(1024L, null, 1001L);
+
+        assertThatThrownBy(() -> service.statusFor(job.id(), 2002L))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E10003);
+        assertThat(service.statusFor(job.id(), 1001L).id()).isEqualTo(job.id());
+    }
+
+    @Test
+    @DisplayName("计划成员可查他人发起的导出")
+    void statusByPlanMemberAllowed() {
+        ExportJob job = service.start(1024L, null, 1001L);
+        members.grant(1024L, 3003L, PlanRole.VIEWER);
+
+        assertThat(service.statusFor(job.id(), 3003L).id()).isEqualTo(job.id());
     }
 
     /** 固定格式的 JSON 编码：只求能被测试断言，不追求通用。 */
@@ -155,9 +214,20 @@ class ExportServiceTest {
             return new byte[0];
         }
 
+    }
+
+    /** 假的成员仓储：默认没有任何成员，测试里显式授权。 */
+    private static final class FakeMembers implements PlanMemberRepository {
+
+        private final Map<String, PlanRole> roles = new LinkedHashMap<>();
+
+        void grant(long planId, long userId, PlanRole role) {
+            roles.put(planId + ":" + userId, role);
+        }
+
         @Override
-        public String downloadUrl(String fileToken) {
-            return "local://" + fileToken;
+        public java.util.Optional<PlanRole> findRole(long planId, long userId) {
+            return java.util.Optional.ofNullable(roles.get(planId + ":" + userId));
         }
     }
 }
