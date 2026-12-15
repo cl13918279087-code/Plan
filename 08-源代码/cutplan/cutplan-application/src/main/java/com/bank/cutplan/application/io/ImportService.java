@@ -469,7 +469,7 @@ public class ImportService {
     public ImportApplyResult apply(long jobId, String previewToken, long operatorId,
                                     boolean confirmed) {
         ImportJob job = ports.jobRepository().findById(jobId)
-            .orElseThrow(() -> new BusinessException(ErrorCode.E30610));
+            .orElseThrow(() -> new BusinessException(ErrorCode.E30610, jobId));
         long planId = job.planId();
         String token = previewToken == null || previewToken.isBlank()
             ? job.previewToken() : previewToken;

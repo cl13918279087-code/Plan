@@ -53,7 +53,9 @@ public class HierarchyValidator {
             return null;
         }
         Task target = taskRepo.findById(targetPk)
-            .orElseThrow(() -> new BusinessException(ErrorCode.E30207));
+            // 把 targetPk 带进文案：这条多是「前端拿着过期树发的请求」，
+            // 不告诉用户是哪个 id，支持只能靠翻日志才能定位
+            .orElseThrow(() -> new BusinessException(ErrorCode.E30207, targetPk));
         if (!Objects.equals(target.planId(), moving.planId())) {
             throw new BusinessException(ErrorCode.E30201);
         }
