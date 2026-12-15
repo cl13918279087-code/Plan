@@ -61,6 +61,32 @@ export const useGanttStore = defineStore('gantt', () => {
     selectedPk.value = pk
   }
 
+  /**
+   * 把视窗对准任务时间范围（首次加载某计划时用）。
+   *
+   * <p>视窗初值是 demo 日期，真实计划往往在几周/几月之后；不校正的话用户打开甘特
+   * 只看到一片空时间轴，以为任务没导进来。两端各留 10% 余量，避免任务条贴边。
+   */
+  function focusOn(times: Array<{ start: number; finish: number }>): void {
+    const valid = times.filter((t) => Number.isFinite(t.start) && Number.isFinite(t.finish))
+    if (valid.length === 0) {
+      return
+    }
+    let min = Infinity
+    let max = -Infinity
+    for (const t of valid) {
+      if (t.start < min) {
+        min = t.start
+      }
+      if (t.finish > max) {
+        max = t.finish
+      }
+    }
+    const pad = Math.max((max - min) * 0.1, 60 * 60 * 1000)
+    viewStart.value = min - pad
+    viewEnd.value = max + pad
+  }
+
   return { viewStart, viewEnd, scale, selectedPk, scaleSpec, spanMs,
-    setScale, zoomIn, zoomOut, scrollBy, select }
+    setScale, zoomIn, zoomOut, scrollBy, select, focusOn }
 })

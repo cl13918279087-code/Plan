@@ -16,9 +16,17 @@ export function fetchChildren(planId: number, parentPk?: number | null): Promise
   })
 }
 
+/** 服务端列表包体：后端为兼容大数据量返回 {total, items}，不是裸数组。 */
+interface TaskListBody {
+  total: number
+  items: TaskVO[]
+}
+
 /** 列表查询：整棵树的扇平视图，按 WBS 顺序（甘特取数与导出走这个）。 */
-export function fetchPlanTasks(planId: number): Promise<TaskVO[]> {
-  return request<TaskVO[]>({ url: `/plans/${planId}/tasks`, method: 'GET' })
+export async function fetchPlanTasks(planId: number): Promise<TaskVO[]> {
+  const body = await request<TaskListBody>({ url: `/plans/${planId}/tasks`, method: 'GET' })
+  // 后端包了一层对象；这里直接吞成数组，调用方按列表用，免得每处都写 .items
+  return body?.items ?? []
 }
 
 /** A-03：部分更新任务字段（PATCH 语义，null 表示不改）。 */

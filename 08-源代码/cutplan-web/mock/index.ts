@@ -189,8 +189,15 @@ function handle(res: ServerResponse, url: URL): boolean {
   return false
 }
 
-/** 返回一组 vite 插件（只在 dev 模式装载）。 */
+/** 返回一组 vite 插件（只在 dev 模式装载）。
+ *
+ * <p>{@code MOCK=off} 时不装载：本地要联调真后端（性能测量、接口回归）时，
+ * 必须能关掉 Mock，否则所有请求都被拦成本地假数据，测出来的数字与真实系统无关。
+ */
 export function mockPlugin(): Plugin[] {
+  if (process.env.MOCK === 'off') {
+    return []
+  }
   return [
     {
       name: 'cutplan-mock',

@@ -43,6 +43,16 @@ onMounted(async () => {
   loading.value = true
   try {
     await taskStore.loadPlan(planId.value)
+    // 真实计划很少就在今天：视窗若不跟着任务走，用户打开甘特只能看到空时间轴。
+    ganttStore.focusOn(
+      taskStore.flatRows
+        .map((pk) => taskStore.get(pk))
+        .filter((t) => t !== undefined && t !== null)
+        .map((t) => ({
+          start: Date.parse(String(t!.planStart)),
+          finish: Date.parse(String(t!.planFinish)),
+        })),
+    )
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
