@@ -5,10 +5,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.bank.cutplan.io.domain.model.ExportJob;
+import com.bank.cutplan.io.domain.model.ImportJob;
+import com.bank.cutplan.io.domain.repository.ExportJobRepository;
+import com.bank.cutplan.io.domain.repository.ImportJobRepository;
 import com.bank.cutplan.plan.domain.PlanRole;
 import com.bank.cutplan.plan.domain.repository.PlanMemberRepository;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.task.domain.repository.TaskRepository;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,10 +32,16 @@ import org.springframework.web.servlet.HandlerMapping;
 class PlanAccessInterceptorTest {
 
     private PlanMemberRepository members;
+    private TaskRepository tasks;
+    private ExportJobRepository exports;
+    private ImportJobRepository imports;
 
     @BeforeEach
     void setUp() {
         members = mock(PlanMemberRepository.class);
+        tasks = mock(TaskRepository.class);
+        exports = mock(ExportJobRepository.class);
+        imports = mock(ImportJobRepository.class);
     }
 
     @Test
@@ -118,7 +129,7 @@ class PlanAccessInterceptorTest {
     }
 
     @Test
-    @DisplayName("非计划范围接口不拦（导出按 jobId 查询走服务层校验）")
+    @DisplayName("非计划范围接口不拦：jobId 反查不到计划就放行，交控制器拒")
     void nonPlanPathIgnored() {
         MockHttpServletRequest request =
             new MockHttpServletRequest("GET", "/api/v1/exports/66/download");
@@ -128,8 +139,66 @@ class PlanAccessInterceptorTest {
             .isTrue();
     }
 
+    @Test
+    @DisplayName("/tasks/{taskPk} 写操作按任务反查计划：非成员拒绝（T-S5-06 越权口子）")
+    void taskPathResolvesPlanAndDeniesStranger() {
+        when(tasks.findById(5005L)).thenReturn(Optional.of(
+            taskIn(1024L)));
+        when(members.findRole(1024L, 9L)).thenReturn(Optional.empty());
+
+        MockHttpServletRequest request = new MockHttpServletRequest("PATCH", "/api/v1/tasks/5005");
+        request.addHeader("X-User-Id", "9");
+        request.setAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE, Map.of("taskPk", "5005"));
+
+        assertThatThrownBy(() -> interceptor(PlanAccessInterceptor.Mode.ENFORCE)
+            .preHandle(request, new MockHttpServletResponse(), new Object()))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E10003);
+    }
+
+    @Test
+    @DisplayName("只读成员改 /tasks/{taskPk}：拒绝（读权限不能改结构）")
+    void taskPathViewerCannotWrite() {
+        when(tasks.findById(5005L)).thenReturn(Optional.of(
+            taskIn(1024L)));
+        when(members.findRole(1024L, 9L)).thenReturn(Optional.of(PlanRole.VIEWER));
+
+        MockHttpServletRequest request = new MockHttpServletRequest("DELETE", "/api/v1/tasks/5005");
+        request.addHeader("X-User-Id", "9");
+        request.setAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE, Map.of("taskPk", "5005"));
+
+        assertThatThrownBy(() -> interceptor(PlanAccessInterceptor.Mode.ENFORCE)
+            .preHandle(request, new MockHttpServletResponse(), new Object()))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E10003);
+    }
+
+    @Test
+    @DisplayName("/imports/{jobId}/apply 按 jobId 反查计划：非成员拒绝")
+    void importApplyResolvesPlanAndDeniesStranger() {
+        when(imports.findById(77L)).thenReturn(Optional.of(
+            ImportJob.create(1024L, "file-token",
+                com.bank.cutplan.io.domain.model.ImportStrategy.REPLACE, 9L)));
+        when(members.findRole(1024L, 9L)).thenReturn(Optional.empty());
+
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/imports/77/apply");
+        request.addHeader("X-User-Id", "9");
+
+        assertThatThrownBy(() -> interceptor(PlanAccessInterceptor.Mode.ENFORCE)
+            .preHandle(request, new MockHttpServletResponse(), new Object()))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E10003);
+    }
+
+    /** 反查用：任意一条属于 planId 的任务。 */
+    private static com.bank.cutplan.task.domain.model.Task taskIn(long planId) {
+        return com.bank.cutplan.task.domain.model.Task.create(planId,
+            com.bank.cutplan.task.domain.model.TaskId.ofSequence(1), "任务",
+            null, com.bank.cutplan.task.domain.model.WbsCode.of("1"), 1);
+    }
+
     private PlanAccessInterceptor interceptor(PlanAccessInterceptor.Mode mode) {
-        return new PlanAccessInterceptor(members, mode, "X-User-Id");
+        return new PlanAccessInterceptor(members, tasks, exports, imports, mode, "X-User-Id");
     }
 
     /** 构造带 URI 模板变量的 GET 请求。 */

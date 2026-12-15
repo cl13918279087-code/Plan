@@ -1,9 +1,12 @@
 package com.bank.cutplan.adapter.web.common;
 
+import com.bank.cutplan.io.domain.repository.ExportJobRepository;
+import com.bank.cutplan.io.domain.repository.ImportJobRepository;
 import com.bank.cutplan.plan.domain.PlanRole;
 import com.bank.cutplan.plan.domain.repository.PlanMemberRepository;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.task.domain.repository.TaskRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
@@ -18,9 +21,21 @@ import org.springframework.web.servlet.HandlerMapping;
 /**
  * 计划级授权拦截器（T-S5-05 安全加固）。
  *
- * <p>设计 §13.1「所有接口默认拒绝」在应用侧落地：任何 {@code /api/v1/plans/{planId}/**}
- * 的请求，调用者必须在 {@code plan_member} 里有该计划的角色；没有记录一律拒绝，
- * 不做「没有成员就当所有人可访问」的兜底——那种兜底在越权评估里等同于没有授权。
+ * <p>设计 §13.1「所有接口默认拒绝」在应用侧落地：请求命中的计划必须是调用者在
+ * {@code plan_member} 里担任角色的计划；没有记录一律拒绝，不做「没有成员就当所有人
+ * 可访问」的兜底——那种兜底在越权评估里等同于没有授权。
+ *
+ * <p>计划从哪来（按优先级）：
+ * <ol>
+ *   <li>路径模板变量 {@code planId}（{@code /plans/{planId}/**}）</li>
+ *   <li>路径正则 {@code /api/v1/plans/{n}}</li>
+ *   <li>{@code /tasks/{taskPk}/**}：用 taskPk 反查任务的 planId</li>
+ *   <li>{@code /exports/{jobId}} 与 {@code /imports/{jobId}/**}：用 jobId 反查 job 的 planId</li>
+ * </ol>
+ *
+ * <p>第三、四条是 T-S5-06 补上的：T-S5-05 只拦了 {@code /plans/**}，而改／删任务、
+ * 上锁、增删依赖、应用导入这些接口都在 {@code /tasks/**} 和 {@code /imports/**} 下，
+ * 实跑验证陌生人头可以直接改任务——授权范围按路径前缀划就是漏。
  *
  * <p>角色到操作的映射只认 {@link PlanRole} 自带的三档判断：
  * 读操作要成员身份即可；写操作要能改结构；基线发布/撤销要计划负责人。
@@ -39,14 +54,29 @@ public class PlanAccessInterceptor implements HandlerInterceptor {
 
     /** 兜底从 URI 取 planId：URI 模板变量拿不到时用。 */
     private static final Pattern PLAN_PATH = Pattern.compile("^/api/v1/plans/(\\d+)(?:/|$)");
+    /** 资源路径：taskPk 反查 planId。 */
+    private static final Pattern TASK_PATH = Pattern.compile("^/api/v1/tasks/(\\d+)(?:/|$)");
+    /** 导出 job：jobId 反查 planId（下载、状态查询）。 */
+    private static final Pattern EXPORT_PATH = Pattern.compile("^/api/v1/exports/(\\d+)(?:/|$)");
+    /** 导入 job：jobId 反查 planId（应用），/api/v1/plans/{planId}/imports 走 PLAN_PATH。 */
+    private static final Pattern IMPORT_PATH = Pattern.compile("^/api/v1/imports/(\\d+)(?:/|$)");
 
     private final PlanMemberRepository memberRepository;
+    private final TaskRepository taskRepository;
+    private final ExportJobRepository exportJobRepository;
+    private final ImportJobRepository importJobRepository;
     private final Mode mode;
     private final String userHeader;
 
-    public PlanAccessInterceptor(PlanMemberRepository memberRepository, Mode mode,
-                                 String userHeader) {
+    public PlanAccessInterceptor(PlanMemberRepository memberRepository,
+                                 TaskRepository taskRepository,
+                                 ExportJobRepository exportJobRepository,
+                                 ImportJobRepository importJobRepository,
+                                 Mode mode, String userHeader) {
         this.memberRepository = memberRepository;
+        this.taskRepository = taskRepository;
+        this.exportJobRepository = exportJobRepository;
+        this.importJobRepository = importJobRepository;
         this.mode = mode;
         this.userHeader = userHeader;
     }
@@ -57,7 +87,7 @@ public class PlanAccessInterceptor implements HandlerInterceptor {
         if (mode == Mode.OFF) {
             return true;
         }
-        Long planId = planIdOf(request);
+        Long planId = resolvePlanId(request);
         if (planId == null) {
             // 不是计划范围接口，交给后续链路
             return true;
@@ -115,22 +145,44 @@ public class PlanAccessInterceptor implements HandlerInterceptor {
             || "OPTIONS".equalsIgnoreCase(method));
     }
 
-    /** 先读 URI 模板变量（最准），拿不到再按路径正则兜底。 */
-    private static Long planIdOf(HttpServletRequest request) {
+    /** 先读 URI 模板变量（最准），拿不到再按路径正则兜底，最后按资源主键反查。 */
+    private Long resolvePlanId(HttpServletRequest request) {
         Object attr = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
-        if (attr instanceof Map<?, ?> vars) {
-            Object value = vars.get("planId");
-            Long parsed = toLong(value);
-            if (parsed != null) {
-                return parsed;
-            }
+        Map<?, ?> vars = attr instanceof Map<?, ?> m ? m : Map.of();
+        Long parsed = toLong(vars.get("planId"));
+        if (parsed != null) {
+            return parsed;
         }
         String uri = request.getRequestURI();
         if (uri == null) {
             return null;
         }
         Matcher matcher = PLAN_PATH.matcher(uri);
-        return matcher.find() ? toLong(matcher.group(1)) : null;
+        if (matcher.find()) {
+            return toLong(matcher.group(1));
+        }
+        Long taskPk = toLong(vars.get("taskPk"));
+        if (taskPk == null) {
+            Matcher m = TASK_PATH.matcher(uri);
+            taskPk = m.find() ? toLong(m.group(1)) : null;
+        }
+        if (taskPk != null) {
+            return taskRepository.findById(taskPk)
+                .map(t -> t.planId()).orElse(null);
+        }
+        Matcher exportMatcher = EXPORT_PATH.matcher(uri);
+        if (exportMatcher.find()) {
+            Long jobId = toLong(exportMatcher.group(1));
+            return jobId == null ? null : exportJobRepository.findById(jobId)
+                .map(j -> j.planId()).orElse(null);
+        }
+        Matcher importMatcher = IMPORT_PATH.matcher(uri);
+        if (importMatcher.find()) {
+            Long jobId = toLong(importMatcher.group(1));
+            return jobId == null ? null : importJobRepository.findById(jobId)
+                .map(j -> j.planId()).orElse(null);
+        }
+        return null;
     }
 
     private static Long toLong(Object value) {
