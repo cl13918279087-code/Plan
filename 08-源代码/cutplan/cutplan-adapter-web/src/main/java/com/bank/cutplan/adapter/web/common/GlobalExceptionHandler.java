@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
@@ -18,8 +19,10 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * 全局异常处理器。
@@ -84,6 +87,36 @@ public class GlobalExceptionHandler {
         ErrorCode code = ErrorCode.E10001;
         String message = code.message().replace("{0}", detail);
         log.warn("参数校验失败 traceId={} detail={}", traceId, detail);
+        return ResponseEntity.status(code.httpStatus())
+            .body(ApiResponse.fail(code.name(), message, null, traceId));
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Object>> handleMethodNotAllowed(
+            HttpRequestMethodNotSupportedException ex, HttpServletRequest req) {
+        // 用错方法的客户端 bug 原来被兜成 500“系统繁忙”：它拉高了错误率、污染了监控的
+        // RED 指标，值班还得去翻堆栈才能发现“只是发错了 GET”。405 自带 Allow 头，
+        // 调用方一眼能看出该用哪个方法。
+        String traceId = TraceIdFilter.current();
+        ErrorCode code = ErrorCode.E10007;
+        String message = code.message().replace("{0}", ex.getMethod());
+        log.warn("方法不支持 traceId={} path={} method={} supported={}", traceId,
+            req.getRequestURI(), ex.getMethod(), ex.getSupportedHttpMethods());
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(code.httpStatus());
+        if (ex.getSupportedHttpMethods() != null) {
+            builder.allow(ex.getSupportedHttpMethods().toArray(new HttpMethod[0]));
+        }
+        return builder.body(ApiResponse.fail(code.name(), message, null, traceId));
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiResponse<Object>> handleNoResource(NoResourceFoundException ex,
+                                                               HttpServletRequest req) {
+        // 路径写错/接口已下线：同样是 500→404。不能回 500，否则调用方会以为是服务端故障而重试
+        String traceId = TraceIdFilter.current();
+        ErrorCode code = ErrorCode.E10008;
+        String message = code.message().replace("{0}", req.getRequestURI());
+        log.warn("接口不存在 traceId={} path={}", traceId, req.getRequestURI());
         return ResponseEntity.status(code.httpStatus())
             .body(ApiResponse.fail(code.name(), message, null, traceId));
     }

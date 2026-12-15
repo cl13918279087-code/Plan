@@ -26,3 +26,10 @@ application-local.yaml
 # 临时产物
 /tmp/
 *.hprof
+
+# 本地导出产物（压测与冒烟生成的 xlsx，体积大且随时可重建）
+data/exports/
+
+# 一次性补丁/排查脚本（一次性用过即弃，不入库）
+scripts/tools/patch_*.py
+scripts/tools/drop_*.py
