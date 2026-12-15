@@ -28,6 +28,24 @@ async function open(planId: number): Promise<void> {
   await planStore.select(planId)
   await router.push({ name: 'gantt', params: { planId: String(planId) } })
 }
+
+/**
+ * 后端给的是 ISO 8601 UTC（`2027-01-04T12:00:00Z`），直接摆到表里像技术字段，
+ * 用户要的是「什么时候割接」。统一按本地时区显示到分钟。
+ */
+function fmt(iso: string): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+const ROLE_TEXT: Record<string, string> = { EDITOR: '编辑', VIEWER: '查看' }
+function roleText(role?: string): string {
+  if (!role) return '—'
+  return ROLE_TEXT[role] ?? role
+}
 </script>
 
 <template>
@@ -35,32 +53,37 @@ async function open(planId: number): Promise<void> {
     <h2>计划列表</h2>
     <p v-if="loading" class="muted">加载中…</p>
     <p v-else-if="error" class="error">{{ error }}</p>
-    <table v-else>
-      <thead>
-        <tr>
-          <th>计划编码</th>
-          <th>计划名称</th>
-          <th>批次</th>
-          <th>状态</th>
-          <th>割接窗口</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="plan in planStore.plans" :key="plan.id">
-          <td>{{ plan.planCode }}</td>
-          <td>{{ plan.planName }}</td>
-          <td>{{ plan.batchNo }}</td>
-          <td>{{ plan.status }}</td>
-          <td class="muted">{{ plan.cutoverStart }} ~ {{ plan.cutoverFinish }}</td>
-          <td>
-            <button @click="open(plan.id)">打开甘特</button>
-          </td>
-        </tr>
-        <tr v-if="planStore.plans.length === 0">
-          <td colspan="6" class="muted">暂无计划</td>
-        </tr>
-      </tbody>
-    </table>
+    <template v-else>
+      <p class="muted">共 {{ planStore.total }} 个计划（仅显示你参与的计划）</p>
+      <table>
+        <thead>
+          <tr>
+            <th>计划编码</th>
+            <th>计划名称</th>
+            <th>批次</th>
+            <th>状态</th>
+            <th>我的角色</th>
+            <th>割接窗口</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="plan in planStore.plans" :key="plan.id">
+            <td>{{ plan.planCode }}</td>
+            <td>{{ plan.planName }}</td>
+            <td>{{ plan.batchNo }}</td>
+            <td>{{ plan.status }}</td>
+            <td>{{ roleText(plan.role) }}</td>
+            <td class="muted">{{ fmt(plan.cutoverStart) }} ~ {{ fmt(plan.cutoverFinish) }}</td>
+            <td>
+              <button @click="open(plan.id)">打开甘特</button>
+            </td>
+          </tr>
+          <tr v-if="planStore.plans.length === 0">
+            <td colspan="7" class="muted">暂无计划（你尚未被加入任何计划）</td>
+          </tr>
+        </tbody>
+      </table>
+    </template>
   </section>
 </template>

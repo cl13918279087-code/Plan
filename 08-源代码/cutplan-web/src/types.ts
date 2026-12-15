@@ -52,6 +52,8 @@ export interface PlanVO {
   calendarId: number | null
   status: string
   planVersion: number
+  /** 我在该计划的角色（仅列表接口返回；详情接口无此字段）。前端据此决定按钮可点性。 */
+  role?: string
 }
 
 /** 甘特视窗数据（A-14）。 */
