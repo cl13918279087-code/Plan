@@ -168,6 +168,23 @@ class MyBatisTaskRepositoryIT {
         }
 
         @Test
+        @DisplayName("countChildren 对顶层（parent_id IS NULL）也要数对")
+        void 顶层节点子数不为零() {
+            // D-02 就是这条：SQL 写成 parent_id = #{parentId}，NULL 时恒假，计数恒为 0，
+            // 于是所有顶层任务的移动都被判「超出同级范围」。
+            // 内存实现用 findByParent 天然正确，所以只有真库能守住。
+            repo.save(newTask("1", null, "1", 1));
+            repo.save(newTask("2", null, "2", 2));
+            repo.save(newTask("3", null, "3", 3));
+            Long parentPk = repo.save(newTask("4", null, "4", 4));
+            repo.save(newTask("5", parentPk, "4.1", 1));
+            session.commit();
+
+            assertThat(repo.countChildren(planId, null)).isEqualTo(4);
+            assertThat(repo.countChildren(planId, parentPk)).isEqualTo(1);
+        }
+
+        @Test
         void 子树查询只返回前缀命中() {
             Task a = newTask("1", null, "1", 1);
             Long aPk = repo.save(a);

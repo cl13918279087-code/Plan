@@ -44,6 +44,12 @@ jobs:
       - name: Gate 5 - architecture rules
         run: mvn -B -pl cutplan-bootstrap -am test -Dtest=ArchitectureTest -DfailIfNoTests=false
 
+      # 门禁 6：错误码占位符（T-S5-06 D-09）。错误码文案里写了 {0} 却没传参，
+      # 用户会直接看到「导入任务不存在：{0}」这种半成品文案。编译、单测、静态检查都不管这事，
+      # 当时全仓 29 个带占位符的码里有 2 处漏传，只靠人眼扫不出来。
+      - name: Gate 6 - error code placeholders
+        run: python3 scripts/tools/check_errorcode_args.py
+
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4

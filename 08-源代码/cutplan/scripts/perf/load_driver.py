@@ -22,7 +22,11 @@ from urllib.parse import urlparse
 
 BASE = "http://127.0.0.1:18080"
 PLAN = 1
-USER = "1"
+# 计划级授权（T-S5-05）上线后，发请求的人必须是该计划成员。
+# 早期结果是在拦截器上线前跑的，用 user 1（plan.created_by）也能过；现在会被 403，
+# 所以统一用 plan1/plan2 都在里的 EDITOR 5001。
+USER = "5001"
+EXPORT_USER = "5001"
 
 
 class Client:
@@ -54,8 +58,11 @@ class Client:
                 pass
             self._local.conn = None
 
-    def request(self, method, path, body=None, timeout=120):
-        headers = {"X-User-Id": USER}
+    def request(self, method, path, body=None, timeout=120, user=None):
+        # 计划级授权上线后（T-S5-05，enforce），发请求的人必须是该计划成员，
+        # 否则一律 403。压测跨计划时（如导出用 10 万行计划）必须显式给成员 id，
+        # 否则测出来的是「被授权拦住」而不是性能。
+        headers = {"X-User-Id": user or USER}
         payload = None
         if body is not None:
             payload = json.dumps(body).encode()
@@ -286,7 +293,7 @@ def sc_export(c, args):
 
     def start_one(i):
         with sem:
-            st, d, ms, _ = c.request("POST", f"/api/v1/plans/2/exports", {})
+            st, d, ms, _ = c.request("POST", f"/api/v1/plans/2/exports", {}, user=EXPORT_USER)
             with lock:
                 if st == 200:
                     jobs.append((d["data"]["jobId"], ms))
@@ -307,7 +314,7 @@ def sc_export(c, args):
         for jid in ids:
             if jid in done:
                 continue
-            st, d, _, _ = c.request("GET", f"/api/v1/exports/{jid}")
+            st, d, _, _ = c.request("GET", f"/api/v1/exports/{jid}", user=EXPORT_USER)
             if st == 200 and d["data"]["status"] in ("SUCCEEDED", "FAILED"):
                 done[jid] = d["data"]["status"]
         if len(done) < len(ids):

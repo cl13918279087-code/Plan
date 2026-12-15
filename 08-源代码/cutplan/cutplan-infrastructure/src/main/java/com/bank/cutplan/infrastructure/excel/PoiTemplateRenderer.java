@@ -70,12 +70,43 @@ public class PoiTemplateRenderer {
 
     private final int windowSize;
 
+    /** POI 临时文件目录。SXSSF 每写满一个窗口就把行刷到磁盘上的临时 XML。 */
+    private final java.nio.file.Path tmpDir;
+
     public PoiTemplateRenderer() {
         this(DEFAULT_WINDOW_SIZE);
     }
 
     public PoiTemplateRenderer(int windowSize) {
+        // 默认给测试用：落在系统临时目录下的应用专属子目录（不带 poifiles 默认目录），
+        // 生产路径由 ExportWiring 按配置注入。
+        this(windowSize, java.nio.file.Paths.get(
+            System.getProperty("java.io.tmpdir"), "cutplan-poi"));
+    }
+
+    /**
+     * @param windowSize SXSSF 滑动窗口行数
+     * @param tmpDir     POI 临时文件目录（必须由应用自己管，不能用系统临时目录）
+     */
+    public PoiTemplateRenderer(int windowSize, java.nio.file.Path tmpDir) {
         this.windowSize = windowSize;
+        this.tmpDir = tmpDir.toAbsolutePath().normalize();
+        try {
+            java.nio.file.Files.createDirectories(this.tmpDir);
+        } catch (IOException e) {
+            throw new UncheckedIOException("创建导出临时目录失败：" + this.tmpDir, e);
+        }
+        // 不能让 POI 用默认的 java.io.tmpdir/poifiles：
+        // T-S5-03 压测里 100 个 10 万行导出连续跑，系统把 /var/folders/.../T/poifiles
+        // 回收掉了，42 个任务抛 NoSuchFileException 直接失败。
+        // 临时文件落在应用目录下，生命周期跟着进程走，系统清理不认识它。
+        org.apache.poi.util.TempFile.setTempFileCreationStrategy(
+            new org.apache.poi.util.DefaultTempFileCreationStrategy(this.tmpDir.toFile()));
+    }
+
+    /** 导出临时目录，便于运维查看与清理。 */
+    public java.nio.file.Path tmpDir() {
+        return tmpDir;
     }
 
     /**
@@ -85,24 +116,38 @@ public class PoiTemplateRenderer {
      * @return .xlsx 字节
      */
     public byte[] render(RenderRequest request) {
+        // 目录可能被人工清理掉，每次渲染前补建（幂等，失败即报错而不是写出半截文件）
+        try {
+            java.nio.file.Files.createDirectories(tmpDir);
+        } catch (IOException e) {
+            throw new UncheckedIOException("导出临时目录不可用：" + tmpDir, e);
+        }
         try (XSSFWorkbook template = new XSSFWorkbook(
-                new ByteArrayInputStream(request.templateBytes()));
-             // POI 5.2.x 只有单参构造器（带压缩临时文件的多参版本是 5.3 才有的）
-             SXSSFWorkbook workbook = new SXSSFWorkbook(windowSize)) {
-            XSSFSheet templateSheet = template.getSheetAt(0);
-            Sheet sheet = workbook.createSheet(templateSheet.getSheetName());
-            CellReference anchor = new CellReference(request.anchorCell());
-            int anchorRow = anchor.getRow();
-            int anchorCol = anchor.getCol();
+                new ByteArrayInputStream(request.templateBytes()))) {
+            // POI 5.2.x 只有单参构造器（带压缩临时文件的多参版本是 5.3 才有的）
+            SXSSFWorkbook workbook = new SXSSFWorkbook(windowSize);
+            try {
+                XSSFSheet templateSheet = template.getSheetAt(0);
+                Sheet sheet = workbook.createSheet(templateSheet.getSheetName());
+                CellReference anchor = new CellReference(request.anchorCell());
+                int anchorRow = anchor.getRow();
+                int anchorCol = anchor.getCol();
 
-            copyTemplateStructure(templateSheet, sheet, request);
-            Map<Integer, CellStyle> styles =
-                buildStyles(templateSheet, workbook, request, anchorRow, anchorCol);
-            writeRows(sheet, request, anchorRow, anchorCol, styles);
-            workbook.setForceFormulaRecalculation(true);
-            sheet.createFreezePane(0, Math.max(0, request.headerRow() - 1));
-            autoSizeColumns(sheet, request, anchorCol);
-            return toBytes(workbook);
+                copyTemplateStructure(templateSheet, sheet, request);
+                Map<Integer, CellStyle> styles =
+                    buildStyles(templateSheet, workbook, request, anchorRow, anchorCol);
+                writeRows(sheet, request, anchorRow, anchorCol, styles);
+                workbook.setForceFormulaRecalculation(true);
+                sheet.createFreezePane(0, Math.max(0, request.headerRow() - 1));
+                autoSizeColumns(sheet, request, anchorCol);
+                return toBytes(workbook);
+            } finally {
+                // dispose() 才是删临时文件的那一步：close() 只把流关掉。
+                // 不调的话每份 10 万行导出的临时 XML（约 40MB）会全部留着，
+                // 100 份就是几个 G —— T-S5-03 压测里就是这样把盘写满的。
+                workbook.dispose();
+                workbook.close();
+            }
         } catch (IOException e) {
             throw new UncheckedIOException("导出文件生成失败", e);
         }

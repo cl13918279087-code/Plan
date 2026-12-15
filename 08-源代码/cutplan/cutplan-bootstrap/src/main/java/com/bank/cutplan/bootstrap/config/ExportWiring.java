@@ -59,8 +59,10 @@ public class ExportWiring {
     }
 
     @Bean
-    public PoiTemplateRenderer poiTemplateRenderer() {
-        return new PoiTemplateRenderer();
+    public PoiTemplateRenderer poiTemplateRenderer(
+            @Value("${cutplan.export.tmp-dir:data/tmp/poi}") String tmpDir) {
+        return new PoiTemplateRenderer(PoiTemplateRenderer.DEFAULT_WINDOW_SIZE,
+                                       java.nio.file.Paths.get(tmpDir));
     }
 
     @Bean

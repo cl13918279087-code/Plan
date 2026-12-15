@@ -9,7 +9,8 @@ import platform
 import subprocess
 import sys
 
-RES = "/tmp/perf_results"
+RES = os.environ.get("PERF_RESULTS") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "results")
 OUT = sys.argv[1] if len(sys.argv) > 1 else "/tmp/performance_report.md"
 
 SCENARIOS = [
@@ -67,7 +68,8 @@ def main():
     w = out.append
     w("# 投产分时计划系统 · T-S5-03 性能压测报告")
     w("")
-    w(f"生成时间：{sh('date \"+%Y-%m-%d %H:%M\"')}（Asia/Shanghai）")
+    stamp = sh("date +%Y-%m-%d\\ %H:%M")
+    w("生成时间：" + stamp + "（Asia/Shanghai）")
     w("")
     w("## 一、压测环境")
     w("")

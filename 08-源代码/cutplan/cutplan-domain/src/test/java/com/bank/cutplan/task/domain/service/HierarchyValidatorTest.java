@@ -246,6 +246,56 @@ class HierarchyValidatorTest {
             expectCode(ErrorCode.E30211,
                 () -> validator.validateMove(a, parent.id(), 3));
         }
+
+        @Test
+        @DisplayName("根节点移到首位放行")
+        void 根节点移到首位放行() {
+            // D-02 的实际受害面：顶层任务（parent_id IS NULL）的每一个移动请求都会先过 V6，
+            // 计数错则一律拒，计划结构调整的主路径直接不可用。
+            // 这里把根节点的四个边界位置锁住，改 countChildren 语义时会立刻报。
+            Task a = add(null, "1", 1);
+            add(null, "2", 2);
+            add(null, "3", 3);
+
+            assertThatCode(() -> validator.validateMove(a, null, 1))
+                .doesNotThrowAnyException();
+        }
+
+        @Test
+        @DisplayName("根节点移到末位放行")
+        void 根节点移到末位放行() {
+            Task a = add(null, "1", 1);
+            add(null, "2", 2);
+            add(null, "3", 3);
+
+            // 同父换序：同级数量 3（含自身），末位就是 3
+            assertThatCode(() -> validator.validateMove(a, null, 3))
+                .doesNotThrowAnyException();
+        }
+
+        @Test
+        @DisplayName("根节点越末位一格被拒")
+        void 根节点越末位一格被拒() {
+            Task a = add(null, "1", 1);
+            add(null, "2", 2);
+            add(null, "3", 3);
+
+            expectCode(ErrorCode.E30211,
+                () -> validator.validateMove(a, null, 4));
+        }
+
+        @Test
+        @DisplayName("子节点跨父升到顶级末位放行（上限为根数+1）")
+        void 子节点跨父升到顶级末位放行() {
+            add(null, "1", 1);
+            add(null, "2", 2);
+            Task parent = add(null, "3", 3);
+            Task child = add(parent.id(), "3.1", 1);
+
+            // 跨父：同级数量 3，可插入位置多一个空位 → 4
+            assertThatCode(() -> validator.validateMove(child, null, 4))
+                .doesNotThrowAnyException();
+        }
     }
 
     @Nested

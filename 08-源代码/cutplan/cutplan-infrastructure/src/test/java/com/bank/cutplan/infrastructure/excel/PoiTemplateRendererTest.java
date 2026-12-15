@@ -201,4 +201,36 @@ class PoiTemplateRendererTest {
             return out.toByteArray();
         }
     }
+
+    @Test
+    @DisplayName("渲染完不残留临时文件（SXSSF 必须 dispose）")
+    void cleansUpTempFiles() throws IOException {
+        // 回归 D-10：SXSSFWorkbook 只 close() 不 dispose()，临时 XML 全留在磁盘上。
+        // 压测时 100 份 10 万行导出叠了几 G，把盘写满。
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("poi-dispose-");
+        try {
+            PoiTemplateRenderer r = new PoiTemplateRenderer(
+                PoiTemplateRenderer.DEFAULT_WINDOW_SIZE, dir);
+            // 窗口 500 行，写 1200 行必定刷盘，能真正产生临时文件
+            r.render(request(template(), rows(1200)));
+
+            try (java.util.stream.Stream<java.nio.file.Path> s =
+                     java.nio.file.Files.list(dir)) {
+                assertThat(s.count())
+                    .as("渲染结束后临时目录里不应有残留文件：%s", dir)
+                    .isZero();
+            }
+        } finally {
+            try (java.util.stream.Stream<java.nio.file.Path> s =
+                     java.nio.file.Files.walk(dir)) {
+                s.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                    try {
+                        java.nio.file.Files.deleteIfExists(p);
+                    } catch (IOException ignored) {
+                        // 清理失败不影响断言结果
+                    }
+                });
+            }
+        }
+    }
 }
