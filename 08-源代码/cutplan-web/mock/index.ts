@@ -121,19 +121,24 @@ function handle(res: ServerResponse, url: URL): boolean {
   const planId = Number(path.match(/^\/plans\/(\d+)/)?.[1] ?? 1)
 
   if (path === '/plans') {
-    send(res, 200, envelope([
-      {
-        id: 1,
-        planCode: 'P-DEMO',
-        planName: '示例投产计划',
-        batchNo: 'B-2026-01',
-        cutoverStart: '2026-12-20T00:00:00+08:00',
-        cutoverFinish: '2026-12-22T00:00:00+08:00',
-        calendarId: 1,
-        status: 'DRAFT',
-        planVersion: 1,
-      },
-    ]))
+    // 与真后端一致：只返回「我参与的计划」的分页体，不返裸数组（D-13）
+    send(res, 200, envelope({
+      total: 1,
+      items: [
+        {
+          id: 1,
+          planCode: 'P-DEMO',
+          planName: '示例投产计划',
+          batchNo: 'B-2026-01',
+          cutoverStart: '2026-12-20T00:00:00+08:00',
+          cutoverFinish: '2026-12-22T00:00:00+08:00',
+          calendarId: 1,
+          status: 'DRAFT',
+          planVersion: 1,
+          role: 'EDITOR',
+        },
+      ],
+    }))
     return true
   }
   if (/^\/plans\/\d+\/tasks$/.test(path)) {

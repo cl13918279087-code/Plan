@@ -26,6 +26,16 @@ if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
 fi
 
 echo "启动实例 $N：port=$PORT jar=$JAR"
+
+# 端口预检（E-4）：上次的进程被 kill 掉了但 pid 文件丢了时，新实例会因端口占用
+# 启动即退出，日志里一大堆栈看不出原因。先直说谁占着。
+if command -v lsof >/dev/null 2>&1; then
+  OCCUPIED="$(lsof -ti tcp:"$PORT" 2>/dev/null | tr '\n' ' ')"
+  if [ -n "$OCCUPIED" ]; then
+    echo "端口 $PORT 已被占用（pid $OCCUPIED），先确认是不是遗留进程再启" >&2
+    exit 1
+  fi
+fi
 # 日志是追加的，不能整文件扫 Started——上一版本留下的那行会让本次秒判就绪。
 # 只认本次启动之后新增的内容。
 LOG_OFFSET=0

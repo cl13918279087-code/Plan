@@ -27,6 +27,18 @@ for P in "$INSTANCE_1_PORT" "$INSTANCE_2_PORT"; do
   probe "$P" || FAIL=1
 done
 
+# 端口通不等于「新起的那个进程在跑」：旧进程还占着端口时探活也是 200，
+# 新版本根本没启动也会报通过（E-4）。pid 文件存在就必须存活。
+for N in 1 2; do
+  PID_FILE="$RUN/instance-$N.pid"
+  [ -f "$PID_FILE" ] || continue
+  PID="$(cat "$PID_FILE")"
+  if ! kill -0 "$PID" 2>/dev/null; then
+    echo "  实例 $N：pid $PID 不存活" >&2
+    FAIL=1
+  fi
+done
+
 if [ "$FAIL" -ne 0 ]; then
   echo "探活失败" >&2
   exit 1

@@ -33,8 +33,13 @@ export const usePlanStore = defineStore('plan', () => {
     return status === 'DRAFT' || status === 'REVIEW'
   })
 
+  /** 列表总数（分页器用）：后端只返回我参与的计划。 */
+  const total = ref(0)
+
   async function loadPlans(): Promise<void> {
-    plans.value = await fetchPlans()
+    const page = await fetchPlans()
+    plans.value = page.items
+    total.value = page.total
   }
 
   async function select(planId: number): Promise<void> {
@@ -46,5 +51,5 @@ export const usePlanStore = defineStore('plan', () => {
     currentPlanId.value = planId
   }
 
-  return { plans, currentPlanId, current, cutoverWindow, editable, loadPlans, select }
+  return { plans, total, currentPlanId, current, cutoverWindow, editable, loadPlans, select }
 })

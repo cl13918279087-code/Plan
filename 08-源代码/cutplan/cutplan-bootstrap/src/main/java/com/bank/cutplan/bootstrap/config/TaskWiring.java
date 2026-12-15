@@ -5,10 +5,13 @@ import com.bank.cutplan.application.task.EditLockService;
 import com.bank.cutplan.application.task.TaskCommandService;
 import com.bank.cutplan.application.task.TaskQueryService;
 import com.bank.cutplan.application.task.TaskStructureService;
+import com.bank.cutplan.infrastructure.plan.persistence.MyBatisPlanListRepository;
 import com.bank.cutplan.infrastructure.plan.persistence.MyBatisPlanRepository;
+import com.bank.cutplan.infrastructure.plan.persistence.PlanListMapper;
 import com.bank.cutplan.infrastructure.plan.persistence.PlanMapper;
 import com.bank.cutplan.infrastructure.task.lock.RedisEditLockStore;
 import com.bank.cutplan.infrastructure.task.persistence.TaskIdMapper;
+import com.bank.cutplan.plan.domain.repository.PlanListRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.shared.audit.AuditLogRepository;
 import com.bank.cutplan.task.domain.repository.DependencyRepository;
@@ -41,6 +44,12 @@ public class TaskWiring {
     @Bean
     public PlanRepository planRepository(PlanMapper mapper) {
         return new MyBatisPlanRepository(mapper);
+    }
+
+    /** 计划列表读模型（D-13）：与详情仓储分开装配，职责不混。 */
+    @Bean
+    public PlanListRepository planListRepository(PlanListMapper mapper) {
+        return new MyBatisPlanListRepository(mapper);
     }
 
     @Bean

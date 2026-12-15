@@ -44,9 +44,12 @@ switch_one() {
 }
 
 case "$TARGET" in
-  1) switch_one 1 ;;
-  2) switch_one 2 ;;
-  both) switch_one 1 && switch_one 2 ;;
+  1) switch_one 1 || exit 1 ;;
+  2) switch_one 2 || exit 1 ;;
+  # 不能写 `switch_one 1 && switch_one 2` 后什么都不接：命令链失败时脚本仍会
+  # 继续跑到下面的 healthcheck，而旧进程还占着端口→端口 200→报「全部探活通过」。
+  # 这就是 E-1 同一类错误：把失败当成功。启动失败必须直接退出。
+  both) { switch_one 1 && switch_one 2; } || exit 1 ;;
   *) echo "只能是 1 / 2 / both" >&2; exit 2 ;;
 esac
 
