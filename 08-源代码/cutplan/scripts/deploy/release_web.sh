@@ -22,10 +22,25 @@ render_nginx() {
   OUT="$OUT_DIR/cutplan.local.conf"
   [ -f "$TEMPLATE" ] || { echo "找不到模板：$TEMPLATE" >&2; exit 1; }
   mkdir -p "$OUT_DIR"
-  # 模板里写的是生产路径 /opt/cutplan；本机演练把它换成真实 DEPLOY_ROOT。
-  # 只替换路径，不动 upstream 与灰度规则——否则演练验的不是同一份配置。
-  sed "s#/opt/cutplan#$DEPLOY_ROOT#g; s#listen 80;#listen ${WEB_PORT:-8080};#" \
+  # 灰度名单：本机演练可用 GRAY_USERS="5001|5002" 覆盖，不必改模板（模板里的
+  # 1001|1002|1003 是生产占位）。
+  GRAY="${GRAY_USERS:-1001|1002|1003}"
+  # BSD sed 对模式末尾的 \$ 当行尾锚点处理，替换时别把 \$ 写进模式——
+  # 只换括号内名单，行尾的 \$ 留给原文。
+  sed "s#/opt/cutplan#$DEPLOY_ROOT#g; s#listen 80;#listen ${WEB_PORT:-8080};#; s#~^(1001|1002|1003)#~^($GRAY)#" \
     "$TEMPLATE" > "$OUT"
+
+  # 全量形态（GRAY_MODE=full）：把实例 2 也拉进稳定池，并把灰度名单清空。
+  # 不这么做的话，全量上线后稳定池仍只有实例 1 一个后端——它一挂全站 502，
+  # 即使实例 2 好好活着。灰度结束必须在 nginx 上做这一步。
+  if [ "${GRAY_MODE:-gray}" = "full" ]; then
+    # 不用 sed -i（BSD 要跟空参数、GNU 不要），改完再 mv，两个平台都能跑
+    sed \
+      -e 's#^    \# CUTPLAN_STABLE_EXTRA.*#    server 127.0.0.1:18081 max_fails=3 fail_timeout=10s;#' \
+      -e 's#^    ~\^.*cutplan_canary;##' \
+      "$OUT" > "$OUT.tmp" && mv -f "$OUT.tmp" "$OUT"
+    echo "全量形态：稳定池 = 18080 + 18081，灰度名单已清空"
+  fi
 
   # 模板是一段「可 include 到 http{} 的片段」（生产上 cp 进 conf.d 就行，
   # 全局的 upstream/map 在 http 层合法），但单独跑 nginx -t 必须有 events/http
@@ -42,7 +57,9 @@ render_nginx() {
     echo "events { worker_connections 256; }"
     echo "http {"
     [ -n "$MIME" ] && echo "  include $MIME;"
-    echo "  access_log $OUT_DIR/access.log;"
+    # 演练日志带上 upstream_addr：否则「两个实例都 200」看不出分流是否真的生效
+    echo '  log_format drill "$status up=$upstream_addr req=$request";'
+    echo "  access_log $OUT_DIR/access.log drill;"
     echo "  client_body_temp_path $OUT_DIR/tmp_body;"
     echo "  proxy_temp_path $OUT_DIR/tmp_proxy;"
     echo "  fastcgi_temp_path $OUT_DIR/tmp_fastcgi;"
