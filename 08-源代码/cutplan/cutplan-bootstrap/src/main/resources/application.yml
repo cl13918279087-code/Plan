@@ -11,6 +11,35 @@ server:
       max-request-size: 40MB
       file-size-threshold: 2MB
 
+# 运维监控口径（T-S5-08）：
+#   - 只开 health / metrics / prometheus，不开 env、heapdump、threaddump 等
+#     会泄露配置或内存内容端点；它们在生产是给攻击者的礼物。
+#   - 指标路径与业务同端口，不另开管理端口：双实例同机时管理端口会撞，
+#     而且多一个端口就多一条要拿防火墙去堵的路。
+#   - 监控系统拿 X-User-Id 下拉指标时不需要身份（/actuator 不进授权拦截器），
+#     所以必须在网关层限制 /actuator/** 只允许监控网段访问。
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      # 双实例同机时，靠这两个标签区分是哪个实例的指标，否则大盘上两个实例的
+      # 数会混成一条线，查故障时分不清是谁在慢
+      application: ${spring.application.name}
+      instance: ${INSTANCE_ID:unknown}
+  health:
+    db:
+      # 连接池探活不要拖慢 K8s/网关的健康检查
+      enabled: true
+
 spring:
   application:
     name: cutplan

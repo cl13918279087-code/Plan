@@ -30,6 +30,17 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-web</artifactId>
     </dependency>
+    <!-- 运维监控：没有指标就没有 RED 大盘，告警规则也只能靠拍脑袋。
+         actuator 出健康与 JVM/HTTP 指标，micrometer 的 prometheus 注册表把它们
+         转成 Prometheus 可掳的格式；只用 /actuator/prometheus，不加额外代理。 -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-registry-prometheus</artifactId>
+    </dependency>
     <dependency>
       <groupId>com.tngtech.archunit</groupId>
       <artifactId>archunit-junit5</artifactId>
