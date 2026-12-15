@@ -25,6 +25,7 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 PROFILE = "/tmp/chrome-perf-profile"
 DEBUG_PORT = 9222
 URL = "http://127.0.0.1:5273/#/plans/1/gantt"
+ORIGIN = "http://127.0.0.1:5273"
 
 
 # ---------------------------------------------------------------- 最小 WS 客户端
@@ -146,7 +147,9 @@ def launch_chrome():
             "--no-default-browser-check", "--window-size=1600,1000",
             "--disable-background-timer-throttling",
             "--disable-renderer-backgrounding",
-            "--disable-backgrounding-occluded-windows", "about:blank"]
+            "--disable-backgrounding-occluded-windows",
+            # 本机系统代理指向已关闭的 127.0.0.1:7897，不压掉就 ERR_CONNECTION_REFUSED
+            "--no-proxy-server", "--proxy-bypass-list=*", "about:blank"]
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(60):
         try:
@@ -167,22 +170,37 @@ def page_ws():
 FIND_BAR = r"""
 (() => {
   const cs = [...document.querySelectorAll('canvas')];
-  if (cs.length < 2) return {error: 'canvas 不足: ' + cs.length};
+  if (cs.length < 2) return {error: 'canvas 不足: ' + cs.length,
+    href: location.href, bodyLen: (document.body ? document.body.innerText.length : -1),
+    body: document.body ? document.body.innerText.slice(0, 200) : ''};
   const bar = cs[1];
   const inter = cs[cs.length - 1];
   const ctx = bar.getContext('2d');
   const dpr = bar.width / Math.max(1, bar.clientWidth);
   const rowH = 28 * dpr;
-  const y = Math.floor(rowH * 0.5);
-  const img = ctx.getImageData(0, y, bar.width, 1).data;
-  let start = -1, end = -1;
-  for (let x = 0; x < bar.width; x++) {
-    if (img[x * 4 + 3] > 0) { if (start < 0) start = x; end = x; }
-  }
   const rect = bar.getBoundingClientRect();
   const r2 = inter.getBoundingClientRect();
-  return {canvasCount: cs.length, dpr, rowH, barStartCss: start < 0 ? -1 : start / dpr,
-          barEndCss: end / dpr, barLeft: rect.left, barTop: rect.top,
+  // 逐行扫条：只取第一行容易拿到 11px 的短条，点不中。扫前 25 行取最宽的一条。
+  let best = null;
+  const rows = Math.min(25, Math.floor(bar.height / rowH));
+  for (let i = 0; i < rows; i++) {
+    const y = Math.floor(rowH * (i + 0.5));
+    const img = ctx.getImageData(0, y, bar.width, 1).data;
+    let start = -1;
+    for (let x = 0; x <= bar.width; x++) {
+      const on = x < bar.width && img[x * 4 + 3] > 0;
+      if (on && start < 0) start = x;
+      if (!on && start >= 0) {
+        const w = x - start;
+        // 60 分钟的任务在 L3（12px/小时）下只有 12px 宽，阈值太高会一个都扫不到
+        if (w >= 6 && (!best || w > best.w)) best = {row: i, start: start, end: x, w: w};
+        start = -1;
+      }
+    }
+  }
+  return {canvasCount: cs.length, dpr, rowH,
+          best: best,
+          barLeft: rect.left, barTop: rect.top,
           barWidth: rect.width, barHeight: rect.height,
           interLeft: r2.left, interTop: r2.top};
 })()
@@ -220,21 +238,32 @@ def main():
         ws = WS(page_ws())
         ws.call("Page.enable")
         ws.call("Runtime.enable")
+        # 身份必须先进 sessionStorage 再进带路由的页面：直接落在 about:blank 上写
+        # sessionStorage 会抛 SecurityError（无源）。分两步导航既干净又不靠时序巧合。
+        ws.call("Page.navigate", {"url": ORIGIN + "/"})
+        time.sleep(4)
+        for _ in range(10):
+            try:
+                ws.evaluate("sessionStorage.setItem('cutplan.userId','5001'); true")
+                break
+            except RuntimeError:
+                time.sleep(1)
         ws.call("Page.navigate", {"url": URL})
+        time.sleep(3)
         # 等任务数据加载（画布上出现像素）
         ready = None
         for _ in range(120):
             time.sleep(1)
             ready = ws.evaluate(FIND_BAR)
-            if ready and ready.get("barStartCss", -1) and ready["barStartCss"] >= 0:
+            if ready and ready.get("best"):
                 break
-        if not ready or ready.get("barStartCss", -1) < 0:
+        if not ready or not ready.get("best"):
             print(json.dumps({"verdict": "INVALID", "reason": "画布上没找到任务条",
                               "detail": ready}, ensure_ascii=False))
             return
-        x = ready["barLeft"] + min(ready["barStartCss"] + 8,
-                                  (ready["barEndCss"] - ready["barStartCss"]) / 2)
-        y = ready["barTop"] + ready["rowH"] / 2
+        b = ready["best"]
+        x = ready["barLeft"] + (b["start"] + b["w"] / 2.0) / ready["dpr"]
+        y = ready["barTop"] + ready["rowH"] * (b["row"] + 0.5)
 
         # 基线：不动的 1 秒
         ws.evaluate(START_SAMPLER)
@@ -284,8 +313,8 @@ def main():
         print(json.dumps({
             "url": URL,
             "chrome": "Google Chrome (CDP, 真实窗口, dpr=%s)" % ready["dpr"],
-            "bar": {"x": round(x, 1), "y": round(y, 1),
-                    "barWidthCss": round(ready["barEndCss"] - ready["barStartCss"], 1)},
+            "bar": {"x": round(x, 1), "y": round(y, 1), "row": b["row"],
+                    "barWidthCss": round(b["w"] / ready["dpr"], 1)},
             "dragMoves": steps, "dragWallSeconds": round(drag_wall, 2),
             "interactionLayerDirtyPixels": engaged,
             "idle": idle_s, "drag": drag_s,
