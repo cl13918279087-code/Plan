@@ -91,9 +91,8 @@ public interface TaskMapper {
     /** 软删子树。已删的不重复计时,返回受影响行数。 */
     int markDeletedSubtree(@Param("planId") Long planId, @Param("prefix") String prefix);
 
-    /** 批量判断哪些父节点还有子任务（树懒加载算 hasChildren）。 */
-    List<Long> findParentIdsWithChildren(@Param("planId") Long planId,
-                                         @Param("parentPks") java.util.Collection<Long> parentPks);
+    /** 哪些父节点还有子任务（树懒加载算 hasChildren）。按 plan 一次扫出。 */
+    List<Long> findParentIdsWithChildren(@Param("planId") Long planId);
     /** 一行 task 的扁平载体。字段用可空包装类型,便于识别库里缺值。 */
     class TaskRow {
         public Long id;

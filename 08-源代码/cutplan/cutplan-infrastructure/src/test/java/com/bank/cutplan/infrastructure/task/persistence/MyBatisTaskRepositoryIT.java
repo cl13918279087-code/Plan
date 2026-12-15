@@ -85,6 +85,7 @@ class MyBatisTaskRepositoryIT {
              Statement st = c.createStatement()) {
             st.execute("TRUNCATE task CASCADE");
             st.execute("DELETE FROM plan_calendar");
+            st.execute("DELETE FROM plan_member");
             st.execute("DELETE FROM plan");
             st.execute("INSERT INTO plan (id, plan_code, plan_name, batch_no,"
                 + " cutover_start, cutover_finish, calendar_id, status, created_by, updated_by)"
@@ -298,6 +299,17 @@ class MyBatisTaskRepositoryIT {
 
             assertThat(repo.findById(rootPk).orElseThrow().wbsCode().value()).isEqualTo("1");
             assertThat(repo.findSubtree(planId, "2.")).hasSize(1);
+        }
+
+        @Test
+        void 顶层子节点计数要算上parent_id为NULL的任务() {
+            // T-S5-06 实跑发现：countChildren 写成 parent_id = #{parentId}，
+            // 传 NULL 时恒假 —— 顶层永远 0 个兄弟，移动/排序校验全拒。
+            repo.save(newTask("1", null, "1", 1));
+            repo.save(newTask("2", null, "2", 2));
+            session.commit();
+
+            assertThat(repo.countChildren(planId, null)).isEqualTo(2);
         }
 
         @Test

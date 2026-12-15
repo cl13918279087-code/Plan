@@ -63,6 +63,7 @@ class PlanRepositoryIT {
              Statement st = c.createStatement()) {
             st.execute("TRUNCATE task CASCADE");
             st.execute("DELETE FROM plan_calendar");
+            st.execute("DELETE FROM plan_member");
             st.execute("DELETE FROM plan");
         }
         session = factory.openSession();

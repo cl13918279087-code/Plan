@@ -77,6 +77,7 @@ class BaselineRepositoryIT {
             // 先清 task：plan 被 task 外键引用，反过来删会报外键冲突
             st.execute("TRUNCATE task CASCADE");
             st.execute("DELETE FROM plan_calendar");
+            st.execute("DELETE FROM plan_member");
             st.execute("DELETE FROM plan");
             st.execute("INSERT INTO plan (id, plan_code, plan_name, batch_no,"
                 + " cutover_start, cutover_finish, calendar_id, status, created_by, updated_by)"

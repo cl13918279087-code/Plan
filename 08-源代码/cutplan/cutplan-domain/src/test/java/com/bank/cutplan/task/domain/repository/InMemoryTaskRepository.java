@@ -236,18 +236,13 @@ public class InMemoryTaskRepository implements TaskRepository {
     }
 
     @Override
-    public java.util.Set<Long> findParentIdsWithChildren(Long planId, java.util.Collection<Long> parentPks) {
+    public java.util.Set<Long> findParentIdsWithChildren(Long planId) {
         java.util.Set<Long> result = new java.util.HashSet<>();
-        if (parentPks == null || parentPks.isEmpty()) {
-            return result;
-        }
         for (Task t : store.values()) {
             if (!t.planId().equals(planId) || t.isDeleted() || t.parentId() == null) {
                 continue;
             }
-            if (parentPks.contains(t.parentId())) {
-                result.add(t.parentId());
-            }
+            result.add(t.parentId());
         }
         return result;
     }

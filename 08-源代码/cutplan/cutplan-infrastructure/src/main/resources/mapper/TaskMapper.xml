@@ -133,17 +133,21 @@
 
   <select id="countChildren" resultType="int">
     SELECT count(1) FROM task
-    WHERE plan_id = #{planId} AND parent_id = #{parentId} AND deleted_at IS NULL
+    WHERE plan_id = #{planId} AND deleted_at IS NULL
+    <!-- 顶层任务 parent_id 为 NULL，写成 parent_id = #{parentId} 会恒假，
+         顶层永远算出 0 个兄弟，移动/排序校验直接全拒（T-S5-06 实跑发现） -->
+    <choose>
+      <when test="parentId == null">AND parent_id IS NULL</when>
+      <otherwise>AND parent_id = #{parentId}</otherwise>
+    </choose>
   </select>
 
-  <!-- 批量判断哪些父节点还有子：一次 IN 查询代替 N 次 countChildren（首屏关键路径） -->
+  <!-- 哪些任务还有子节点：按 plan 一把扫出所有 parent_id。
+       原实现把整棵计划的 id 列表回传当 IN 参数——10 万行就是 10 万个绑定参数，
+       直接撞 PG 的 65535 上限（T-S5-06 实跑 500）。planId 已限定范围，IN 不提供任何过滤力。 -->
   <select id="findParentIdsWithChildren" resultType="long">
     SELECT DISTINCT parent_id FROM task
     WHERE plan_id = #{planId} AND deleted_at IS NULL AND parent_id IS NOT NULL
-      AND parent_id IN
-      <foreach collection="parentPks" item="pk" open="(" separator="," close=")">
-        #{pk}
-      </foreach>
   </select>
 
   <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">

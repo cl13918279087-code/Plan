@@ -7,7 +7,6 @@ import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -44,11 +43,8 @@ public class TaskQueryService {
         if (tasks.isEmpty()) {
             return List.of();
         }
-        Set<Long> parentIds = new HashSet<>(tasks.size());
-        for (Task t : tasks) {
-            parentIds.add(t.id());
-        }
-        Set<Long> withChildren = taskRepo.findParentIdsWithChildren(planId, parentIds);
+        // 只需知道哪些父节点有子节点；按 plan 一次扫出（之前是把本层 id 全当 IN 参数）。
+        Set<Long> withChildren = taskRepo.findParentIdsWithChildren(planId);
         List<TaskNode> nodes = new ArrayList<>(tasks.size());
         for (Task t : tasks) {
             nodes.add(toNode(t, withChildren.contains(t.id())));
@@ -66,11 +62,9 @@ public class TaskQueryService {
     public TaskList list(Long planId) {
         requirePlan(planId);
         List<Task> tasks = taskRepo.findByPlan(planId);
-        Set<Long> parentIds = new HashSet<>(tasks.size());
-        for (Task t : tasks) {
-            parentIds.add(t.id());
-        }
-        Set<Long> withChildren = taskRepo.findParentIdsWithChildren(planId, parentIds);
+        // 10 万行的计划把 id 列表当 IN 参数会超 PG 的 65535 绑定参数上限（T-S5-06 实跑 500）；
+        // 这层过滤本就多余，planId 已限定范围。
+        Set<Long> withChildren = taskRepo.findParentIdsWithChildren(planId);
         List<TaskNode> rows = new ArrayList<>(tasks.size());
         for (Task t : tasks) {
             rows.add(toNode(t, withChildren.contains(t.id())));

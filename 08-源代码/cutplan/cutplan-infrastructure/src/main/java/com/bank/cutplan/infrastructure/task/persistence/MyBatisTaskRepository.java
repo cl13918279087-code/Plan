@@ -226,11 +226,8 @@ public class MyBatisTaskRepository implements TaskRepository {
     }
 
     @Override
-    public java.util.Set<Long> findParentIdsWithChildren(Long planId, java.util.Collection<Long> parentPks) {
-        if (parentPks == null || parentPks.isEmpty()) {
-            return java.util.Set.of();
-        }
-        return new java.util.HashSet<>(mapper.findParentIdsWithChildren(planId, parentPks));
+    public java.util.Set<Long> findParentIdsWithChildren(Long planId) {
+        return new java.util.HashSet<>(mapper.findParentIdsWithChildren(planId));
     }
 
     @Override

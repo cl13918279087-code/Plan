@@ -90,6 +90,7 @@ class TaskMovePerfIT {
             try (Statement st = c.createStatement()) {
                 st.execute("TRUNCATE task CASCADE");
                 st.execute("DELETE FROM plan_calendar");
+                st.execute("DELETE FROM plan_member");
                 st.execute("DELETE FROM plan");
                 st.execute("INSERT INTO plan (id, plan_code, plan_name, batch_no,"
                     + " cutover_start, cutover_finish, calendar_id, status, created_by, updated_by)"

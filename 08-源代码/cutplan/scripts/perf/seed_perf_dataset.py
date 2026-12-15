@@ -27,6 +27,11 @@ def main():
     write_deps(w)
     write_tasks_100k(w)
     w("COMMIT;\n")
+    # 复制装载（COPY）写的是显式 id，不推进序列；不同步就会让下一条普通 INSERT
+    # 撞到 task_pkey 上——冒烟实跑就是这样炸出 500 的。生产做数据迁移同理。
+    w("SELECT setval('task_id_seq', (SELECT COALESCE(MAX(id), 1) FROM task));\n")
+    w("SELECT setval('task_id_seq_global', (SELECT MAX(task_id::bigint) FROM task));\n")
+    w("SELECT setval('dependency_id_seq', (SELECT COALESCE(MAX(id), 1) FROM dependency));\n")
     w("ANALYZE task; ANALYZE dependency;\n")
 
     with open(OUT, "w", encoding="utf-8") as f:

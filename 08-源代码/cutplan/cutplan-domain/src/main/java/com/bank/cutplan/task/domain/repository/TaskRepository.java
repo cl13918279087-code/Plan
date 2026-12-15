@@ -120,7 +120,7 @@ public interface TaskRepository {
      * @param parentPks 待判断的父主键集合
      * @return 其中确实有在册子任务的主键（不含 null）
      */
-    java.util.Set<Long> findParentIdsWithChildren(Long planId, java.util.Collection<Long> parentPks);
+    java.util.Set<Long> findParentIdsWithChildren(Long planId);
 
     /** 该任务的最新 WBS，用于判断前缀是否需要重写。 */
     Optional<WbsCode> findWbsCode(Long taskPk);
