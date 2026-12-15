@@ -1,0 +1,45 @@
+# systemd 单元模板（生产 Linux）。安装：
+#   cp cutplan@.service /etc/systemd/system/
+#   systemctl daemon-reload
+#   systemctl enable --now cutplan@1 cutplan@2
+#
+# 用 @ 模板是因为要跑两个实例：%i 是实例号（1/2）。
+# 参数全部来自 /etc/cutplan/env，不写死在单元里——改配置不用改单元。
+
+[Unit]
+Description=CutPlan 投产分时计划系统 实例 %i
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cutplan
+Group=cutplan
+EnvironmentFile=/etc/cutplan/env
+WorkingDirectory=/opt/cutplan
+# 端口按实例号取：实例 1 → 18080，实例 2 → 18081
+ExecStart=/bin/sh -c 'exec /usr/bin/java $JAVA_OPTS \
+  -Dserver.port=$([ "%i" = "1" ] && echo 18080 || echo 18081) \
+  -jar /opt/cutplan/current/cutplan-bootstrap-1.0.0-SNAPSHOT.jar'
+SuccessExitStatus=143
+
+# 优雅停机：Spring Boot 已开 server.shutdown=graceful，
+# 这里给足时间把在途请求与导出/出箱收尾
+TimeoutStopSec=60
+KillSignal=SIGTERM
+
+# 崩了自动拉起；但 5 分钟内反复崩超过 5 次就放弃，交给告警——
+# 无限重启会把「起不来的坏版本」变成不停重启的噪音
+Restart=on-failure
+RestartSec=5
+StartLimitBurst=5
+StartLimitIntervalSec=300
+
+# 出箱表在库里，两实例靠 FOR UPDATE SKIP LOCKED 互斥，不需要主从角色标记
+LimitNOFILE=65536
+
+StandardOutput=append:/opt/cutplan/logs/instance-%i.log
+StandardError=append:/opt/cutplan/logs/instance-%i.log
+
+[Install]
+WantedBy=multi-user.target
