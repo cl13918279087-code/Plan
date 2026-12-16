@@ -47,6 +47,7 @@ mvn -pl cutplan-bootstrap -am spring-boot:run
 | `config/checkstyle.xml` | 静态检查规则 |
 | `scripts/gen_errorcode.py` | 由详细设计 §10.2 生成 `ErrorCode.java`，禁止手改生成物 |
 | `docs/分支策略.md` | 分支、提交、PR、门禁规则 |
+| `CONTRIBUTING.md` | 上手、自测清单、提 PR 前检查（摘要；细则以上一行文档为准） |
 
 ## 铁律
 
