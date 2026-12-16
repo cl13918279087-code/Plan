@@ -22,12 +22,15 @@ render_nginx() {
   OUT="$OUT_DIR/cutplan.local.conf"
   [ -f "$TEMPLATE" ] || { echo "找不到模板：$TEMPLATE" >&2; exit 1; }
   mkdir -p "$OUT_DIR"
-  # 灰度名单：本机演练可用 GRAY_USERS="5001|5002" 覆盖，不必改模板（模板里的
-  # 1001|1002|1003 是生产占位）。
-  GRAY="${GRAY_USERS:-1001|1002|1003}"
-  # BSD sed 对模式末尾的 \$ 当行尾锚点处理，替换时别把 \$ 写进模式——
-  # 只换括号内名单，行尾的 \$ 留给原文。
-  sed "s#/opt/cutplan#$DEPLOY_ROOT#g; s#listen 80;#listen ${WEB_PORT:-8080};#; s#~^(1001|1002|1003)#~^($GRAY)#" \
+  # 灰度名单：本机演练可用 GRAY_USERS="5001|5002" 覆盖；不传则**保留现有名单**
+  # （渲染配置不该把运行期刚加的灰度用户抹掉，这是“改配置顺手清名单”的经典坑）。
+  MAP_FILE="$OUT_DIR/canary_users.map"
+  if [ -n "${GRAY_USERS:-}" ]; then
+    printf '~^(%s)$  cutplan_canary;\n' "$GRAY_USERS" > "$MAP_FILE"
+  elif [ ! -f "$MAP_FILE" ]; then
+    : > "$MAP_FILE"
+  fi
+  sed "s#/opt/cutplan#$DEPLOY_ROOT#g; s#listen 80;#listen ${WEB_PORT:-8080};#" \
     "$TEMPLATE" > "$OUT"
 
   # 全量形态（GRAY_MODE=full）：把实例 2 也拉进稳定池，并把灰度名单清空。
@@ -37,8 +40,9 @@ render_nginx() {
     # 不用 sed -i（BSD 要跟空参数、GNU 不要），改完再 mv，两个平台都能跑
     sed \
       -e 's#^    \# CUTPLAN_STABLE_EXTRA.*#    server 127.0.0.1:18081 max_fails=3 fail_timeout=10s;#' \
-      -e 's#^    ~\^.*cutplan_canary;##' \
       "$OUT" > "$OUT.tmp" && mv -f "$OUT.tmp" "$OUT"
+    # 全量后灰度名单必须清空：留着等于“全部用户又被打回实例 1”
+    : > "$MAP_FILE"
     echo "全量形态：稳定池 = 18080 + 18081，灰度名单已清空"
   fi
 
@@ -70,6 +74,8 @@ render_nginx() {
   } > "$WRAP"
 
   echo "已渲染：$OUT"
+  COUNT="$(grep -c . "$MAP_FILE" 2>/dev/null || true)"
+  echo "灰度名单：$MAP_FILE（${COUNT:-0} 条）"
   echo "演练用壳：$WRAP"
   echo "校验：nginx -t -c $WRAP -p $OUT_DIR"
   echo "启动：nginx -c $WRAP -p $OUT_DIR　停止：nginx -s stop -c $WRAP -p $OUT_DIR"

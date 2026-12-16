@@ -8,6 +8,7 @@ import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
@@ -20,6 +21,8 @@ import org.springframework.stereotype.Component;
  * 常量表做不到这件事。
  */
 @Component
+@ConditionalOnProperty(name = "cutplan.integration.mode", havingValue = "mock",
+    matchIfMissing = true)
 public class MockChangeTicketGateway implements ChangeTicketGateway {
 
     private final Map<String, ChangeTicket> tickets = new ConcurrentHashMap<>();

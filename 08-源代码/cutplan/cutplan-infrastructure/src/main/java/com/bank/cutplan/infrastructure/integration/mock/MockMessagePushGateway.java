@@ -6,6 +6,7 @@ import com.bank.cutplan.integration.domain.repository.MessagePushGateway;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
@@ -15,6 +16,8 @@ import org.springframework.stereotype.Component;
  * 这正是对端最重要的一个承诺，Mock 必须把它做出来而不是无脑返回成功。
  */
 @Component
+@ConditionalOnProperty(name = "cutplan.integration.mode", havingValue = "mock",
+    matchIfMissing = true)
 public class MockMessagePushGateway implements MessagePushGateway {
 
     private final Map<String, String> sent = new ConcurrentHashMap<>();

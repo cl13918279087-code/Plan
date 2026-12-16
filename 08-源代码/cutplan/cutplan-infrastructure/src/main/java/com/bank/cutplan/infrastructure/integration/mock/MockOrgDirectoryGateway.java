@@ -5,6 +5,7 @@ import com.bank.cutplan.integration.domain.repository.OrgDirectoryGateway;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
@@ -14,6 +15,8 @@ import org.springframework.stereotype.Component;
  * 否则联调阶段会被"查不到人就报错"的实现糊弄过去。
  */
 @Component
+@ConditionalOnProperty(name = "cutplan.integration.mode", havingValue = "mock",
+    matchIfMissing = true)
 public class MockOrgDirectoryGateway implements OrgDirectoryGateway {
 
     private final Map<String, Person> people = Map.of(

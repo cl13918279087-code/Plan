@@ -97,3 +97,18 @@ cutplan:
     scan-interval-ms: 2000
     batch-size: 100
     max-retry: 10
+  integration:
+    # 外部系统接入模式（T-S5-01）：mock=本地适配器（默认）/ http=真实对端。
+    # http 模式下三个 base-url 必须给全，否则启动即失败——不允许生产静默用 Mock。
+    mode: ${CUTPLAN_INTEGRATION_MODE:mock}
+    connect-timeout-ms: 2000
+    request-timeout-ms: 5000
+    ticket:
+      base-url: ${CUTPLAN_TICKET_BASE_URL:}
+      token: ${CUTPLAN_TICKET_TOKEN:}
+    org:
+      base-url: ${CUTPLAN_ORG_BASE_URL:}
+      token: ${CUTPLAN_ORG_TOKEN:}
+    push:
+      base-url: ${CUTPLAN_PUSH_BASE_URL:}
+      token: ${CUTPLAN_PUSH_TOKEN:}
