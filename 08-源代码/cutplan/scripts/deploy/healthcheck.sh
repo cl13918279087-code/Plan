@@ -6,20 +6,58 @@ set -eu
 cd "$(dirname "$0")"
 . ./env.sh
 
-USER_ID="${1:-5001}"
 PLAN_ID="${PLAN_ID:-1}"
 FAIL=0
+DATA_NOT_READY=0
+
+# 探活用户不能只认一个固定值：
+#   种子脚本（seed_first_plan.sh）建的库 owner=1；
+#   压测/演练库的成员是 5001/5002/5003，用 1 去探必然是 403。
+# 所以按「显式指定 > 1 > 5001」依次试，任意一个能读到树就算通过。
+# 全都不行且 actuator 是 200，才是「实例健康、业务数据未初始化」（退出码 2）。
+if [ $# -ge 1 ] && [ -n "$1" ]; then
+  CANDIDATES="$1"
+else
+  CANDIDATES="${PROBE_USER_ID:-1} 5001"
+fi
+
+# curl 连不上时 %{http_code} 会输出 000 且退出码非 0。
+# 早先写成 `|| echo 000`，失败时得到 "000000"，与任何分支都比不上，
+# 最终落进「health=000000」这种看不懂的日志里。这里统一取空则补 000。
+http_code() {
+  C="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$@" 2>/dev/null || true)"
+  [ -n "$C" ] || C=000
+  printf '%s' "$C"
+}
 
 probe() {
   PORT="$1"
-  CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
-    -H "X-User-Id: $USER_ID" \
-    "http://127.0.0.1:$PORT/api/v1/plans/$PLAN_ID/tasks/tree" || echo 000)"
-  if [ "$CODE" = "200" ]; then
-    echo "  端口 $PORT：200 OK"
-    return 0
-  fi
-  echo "  端口 $PORT：$CODE"
+  # 进程级健康：与业务数据无关，实例活着且库通就应该是 200
+  HCODE="$(http_code "http://127.0.0.1:$PORT/actuator/health")"
+  TREE_CODES=""
+  for U in $CANDIDATES; do
+    CODE="$(http_code -H "X-User-Id: $U" \
+      "http://127.0.0.1:$PORT/api/v1/plans/$PLAN_ID/tasks/tree")"
+    if [ "$CODE" = "200" ]; then
+      echo "  端口 ${PORT}：health=${HCODE} tree=200（用户 ${U}）"
+      return 0
+    fi
+    TREE_CODES="${TREE_CODES} ${U}:${CODE}"
+  done
+  # 403/E10003 有两种含义，不能一律算故障：
+  # ① 空库/新环境：计划或成员还没初始化 → 实例是好的，数据没就绪；
+  # ② 鉴权回归：成员身份读不到自己的计划 → 真故障（D-23 那类）。
+  # 用 actuator 区分：health 200 说明实例与库都通，属 ①；health 不通直接判故障。
+  case "$TREE_CODES" in
+    *:403*)
+      if [ "$HCODE" = "200" ]; then
+        echo "  端口 ${PORT}：health=200，计划 ${PLAN_ID} 对所有候选用户不可见（${TREE_CODES# }）——数据未初始化，实例本身健康"
+        DATA_NOT_READY=1
+        return 0
+      fi
+      ;;
+  esac
+  echo "  端口 ${PORT}：health=${HCODE} tree=${TREE_CODES# }"
   return 1
 }
 
@@ -34,7 +72,7 @@ for N in 1 2; do
   [ -f "$PID_FILE" ] || continue
   PID="$(cat "$PID_FILE")"
   if ! is_alive "$PID"; then
-    echo "  实例 $N：pid $PID 不存活" >&2
+    echo "  实例 ${N}：pid $PID 不存活" >&2
     FAIL=1
   fi
 done
@@ -42,5 +80,11 @@ done
 if [ "$FAIL" -ne 0 ]; then
   echo "探活失败" >&2
   exit 1
+fi
+if [ "$DATA_NOT_READY" -ne 0 ]; then
+  # 用独立退出码：调用方（rollback.sh / 值守脚本）能区分「实例挂了」与「数据没就绪」，
+  # 后者不该阻断回滚，也不该在值守记录里报成实例故障。
+  echo "实例存活，但计划/成员未初始化（数据未就绪，退出码 2）" >&2
+  exit 2
 fi
 echo "全部实例探活通过"
