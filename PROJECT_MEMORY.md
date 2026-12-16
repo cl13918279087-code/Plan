@@ -391,6 +391,8 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
 - `TaskTest` 中 `java.time.Duration` 与领域 `Duration` 同名冲突 → 删 import，用全限定名。
 - **`TaskIdGenerator.assignManual` off-by-one（2026-12-13 修）**：原循环 `while (current < target) { gap = nextValue(); void(gap); }` 把 target 自身也登记作废，且测试期望只作废 6..9。改为 `if (gap < target)` 才登记作废，循环仍把序列推到 target（保证下一个自动号不撞手工号）。
 - 已知遗留：`Task.changeTime` 里 `Duration.ofMinutes((int) range.durationMinutes())` 存在 long→int 强转（当前量级不触及）；`Task.ensureEditable(String what)` 的 `what` 参数暂未使用。
+- **D-23 默认不鉴权（2026-12-16 修，`b3a6583`）**：`application.yml` 的 `plan-access` 默认 `audit`，`WebSecurityConfig` 的 `@Value` 兜底 `enforce`，两处不一致 → 裸 `java -jar` 启动全系统不鉴权。默认改 `enforce`。
+- **D-23 改进项 1 落地（2026-12-16 同日）**：`WebSecurityConfig` 的 `@Value` 去掉默认值（默认值只允许在 yml 定义一处，缺失即启动失败）；`user-header` 改 `${USER_HEADER:X-User-Id}`；新增回归用例 `SecurityDefaultsTest` 钉住这两条。`mvn -o clean verify` BUILD SUCCESS，bootstrap 用例 10→12、全量 685→687。
 
 ---
 

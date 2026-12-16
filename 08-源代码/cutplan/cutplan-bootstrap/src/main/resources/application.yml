@@ -88,7 +88,8 @@ cutplan:
     # （不经 start.sh）时全系统不鉴权，匿名可读写任何计划；默认值必须是
     # fail-closed。audit 只能由显式环境变量打开，不能是漏配的结果。
     plan-access: ${PLAN_ACCESS_MODE:enforce}
-    user-header: X-User-Id
+    # 默认值同样只在 yml 定义一处（D-23 改进项），代码侧 @Value 不带默认值
+    user-header: ${USER_HEADER:X-User-Id}
   undo:
     max-steps: 20
     # 撤销预览令牌 3 分钟（设计 §5.6.2）

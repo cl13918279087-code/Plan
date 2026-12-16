@@ -41,8 +41,12 @@ public class WebSecurityConfig implements WebMvcConfigurer {
         TaskRepository taskRepository,
         ExportJobRepository exportJobRepository,
         ImportJobRepository importJobRepository,
-        @Value("${cutplan.security.plan-access:enforce}") String mode,
-        @Value("${cutplan.security.user-header:X-User-Id}") String userHeader) {
+        // 不带默认值（D-23 的改进项）：默认值只在 application.yml 定义一处。
+        // 两处都写默认值时，两边一旦不一致，就会出现「按 yml 跑是 audit、按代码
+        // 默认跑是 enforce」这种谁都没改却行为相反的情况；缺失即启动失败，
+        // 比静默取一个没人校对过的默认值安全。
+        @Value("${cutplan.security.plan-access}") String mode,
+        @Value("${cutplan.security.user-header}") String userHeader) {
         this.memberRepository = memberRepository;
         this.taskRepository = taskRepository;
         this.exportJobRepository = exportJobRepository;
