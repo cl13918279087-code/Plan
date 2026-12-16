@@ -99,7 +99,7 @@ python3 scripts/tools/check_errorcode_args.py     # 门禁 6
 | 4 | 缺陷扫描 | `spotbugs:check` | 阻断合并（高危） |
 | 5 | 架构规则 | `ArchitectureTest` | 阻断合并 |
 | 6 | 错误码占位符 | `scripts/tools/check_errorcode_args.py` | 阻断合并 |
-| 7 | shell 变量与全角标点 | `sh scripts/tools/lint_shell_vars.sh` | 阻断合并 |
+| 7 | 部署脚本自检（`sh -n` 语法 + `$VAR` 定界） | `sh scripts/tools/selftest_deploy.sh` | 阻断合并 |
 
 另有 `ddl-check` 作业：空库顺序执行全部 Flyway 脚本，并抽检三条关键约束
 （依赖仅 FS、审计表只增不改、基线撤销须有理由）。
