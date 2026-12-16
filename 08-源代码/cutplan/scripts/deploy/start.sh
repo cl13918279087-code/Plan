@@ -20,7 +20,7 @@ JAR="$VER_DIR/$APP_JAR_NAME"
 PID_FILE="$RUN/instance-$N.pid"
 LOG_FILE="$LOGS/instance-$N.log"
 
-if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+if [ -f "$PID_FILE" ] && is_alive "$(cat "$PID_FILE")"; then
   echo "实例 $N 已在运行（pid $(cat "$PID_FILE")），先停再启" >&2
   exit 1
 fi
@@ -59,7 +59,7 @@ while [ $i -lt 90 ]; do
     ( cd "$VER_DIR" && pwd -P ) > "$RUN/instance-$N.version"
     exit 0
   fi
-  if ! kill -0 "$PID" 2>/dev/null; then
+  if ! is_alive "$PID"; then
     echo "实例 $N 启动即退出，看日志：$LOG_FILE" >&2
     tail -20 "$LOG_FILE" >&2
     rm -f "$PID_FILE"

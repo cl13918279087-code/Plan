@@ -43,7 +43,7 @@ if [ ! -f "$PID_FILE" ]; then
 fi
 
 PID="$(cat "$PID_FILE")"
-if ! kill -0 "$PID" 2>/dev/null; then
+if ! is_alive "$PID"; then
   echo "实例 $N pid 文件里的进程 $PID 已不存在"
   rm -f "$PID_FILE"
   STRAY="$(port_pid)"
@@ -67,7 +67,7 @@ echo "优雅停止实例 $N（$PID），最多等 30 秒"
 kill "$PID"
 i=0
 while [ $i -lt 30 ]; do
-  if ! kill -0 "$PID" 2>/dev/null; then
+  if ! is_alive "$PID"; then
     echo "实例 $N 已退出（${i}s）"
     rm -f "$PID_FILE"
     exit 0

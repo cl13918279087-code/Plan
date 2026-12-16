@@ -32,3 +32,12 @@ export PGPASSWORD="${PGPASSWORD:-cutplan_dev}"
 PLAN_ACCESS_MODE="${PLAN_ACCESS_MODE:-enforce}"
 
 mkdir -p "$RELEASES" "$BACKUPS" "$LOGS" "$RUN"
+
+# 进程存活判定。
+# 刻意不用 `kill -0`：它靠「发信号 0」探活，在受限执行环境（沙箱/审计策略）里
+# 会被当成信号类危险操作拦截，导致启停脚本整体不可用；而且它要求调用者有权
+# 向目标进程发信号，跨用户运维场景下会误判为「已停」。
+# `ps -p` 是只读查询，语义相同（进程存在且可见），且不会误发信号。
+is_alive() {
+  [ -n "${1:-}" ] && ps -p "$1" -o pid= >/dev/null 2>&1
+}

@@ -33,7 +33,7 @@ for N in 1 2; do
   PID_FILE="$RUN/instance-$N.pid"
   [ -f "$PID_FILE" ] || continue
   PID="$(cat "$PID_FILE")"
-  if ! kill -0 "$PID" 2>/dev/null; then
+  if ! is_alive "$PID"; then
     echo "  实例 $N：pid $PID 不存活" >&2
     FAIL=1
   fi
