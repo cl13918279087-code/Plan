@@ -8,6 +8,7 @@ import ImpactDialog from '@/components/gantt/ImpactDialog.vue'
 import TaskDrawer from '@/components/gantt/TaskDrawer.vue'
 import ImportDialog from '@/components/common/ImportDialog.vue'
 import ExportDialog from '@/components/common/ExportDialog.vue'
+import UndoDialog from '@/components/common/UndoDialog.vue'
 import { useGanttStore } from '@/stores/ganttStore'
 import { useTaskStore } from '@/stores/taskStore'
 import type { DragCommand } from '@/components/gantt/useDrag'
@@ -222,9 +223,17 @@ const editingPk = ref<number | null>(null)
 // 会以为导入没生效并重复导一遍。
 const showImport = ref(false)
 const showExport = ref(false)
+// 撤销栈是计划维度的：多人协同时回退的可能不是我自己的上一步，
+// 所以入口只负责打开弹窗，回退前必须由用户在弹窗里确认一次。
+const showUndo = ref(false)
 
 function onImported(): void {
   // 弹窗本身不关：里面还显示着「新增 12、更新 3」的结果，关不关由用户决定
+  scheduleReload()
+}
+
+/** 回退成功：变更集已落库，整页重拉；WS 广播最多再来一次，被防抖吃掉。 */
+function onUndone(): void {
   scheduleReload()
 }
 
@@ -301,6 +310,7 @@ function onConflictCancel(): void {
       <span v-if="committing" class="muted">处理中…</span>
       <button class="secondary" data-test="open-import" @click="showImport = true">导入</button>
       <button class="secondary" data-test="open-export" @click="showExport = true">导出</button>
+      <button class="secondary" data-test="open-undo" @click="showUndo = true">撤销上一步</button>
     </div>
 
     <p v-if="banner" class="banner" data-test="reschedule-banner">{{ banner }}</p>
@@ -344,6 +354,13 @@ function onConflictCancel(): void {
     />
 
     <ExportDialog v-if="showExport" :plan-id="planId" @close="showExport = false" />
+
+    <UndoDialog
+      v-if="showUndo"
+      :plan-id="planId"
+      @close="showUndo = false"
+      @undone="onUndone"
+    />
 
     <ConflictDialog
       v-if="conflictCtx"
