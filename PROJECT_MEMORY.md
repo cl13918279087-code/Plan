@@ -285,9 +285,9 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
    - **2026-12-16 已闭环三项自主优化**：R-03 锁查询对已删任务报 404（`0cc70fa`）；R-04/R-06 导出重试真正可重试 + 已成功的重复投递跳过（`0cc70fa`）；R-07 甘特排序索引 `idx_task_gantt_order(plan_id, plan_start, wbs_code)`（100001 行 `OFFSET 50000` 456ms→19ms，回归用例断言执行计划含该索引）。
    - **下一步**：①S5-10 还需组织/签字的前置项——systemd 实机、`rollback.sh --db`（需签字）、双机非同机、灰度种子用户、告警接收人；②T-S0-02 收尾（CONTRIBUTING.md + PR 模板）；③回写详细设计 §3.3 与 `ArchitectureTest` 对齐；④持久化 `JAVA_HOME`/`mvn` PATH。
 2. **业务方签字确认排程口径**（M3 硬条件）：黄金用例数据在 `08-源代码/cutplan/cutplan-domain/src/test/resources/golden/`，逐条确认后归档；签字前 M3 不关闭。
-3. M3 门禁前需补的两项（S1 报告 §8 已登记）：IT 容器化（T-S0-02 流水线落地后改 Testcontainers/CI 起 PG）、性能在 M2 联调环境复测。
+3. M3 门禁前需补的两项（S1 报告 §8 已登记）：①**IT 容器化 —— ✅ 2026-12-16 完成**：CI 新增 `integration-tests` 作业，起 `postgres:15-alpine`（空库）+ `redis:7-alpine` 跑全量 `*IT`，本机同命令实测 93/93 通过；用 service 容器而非 Testcontainers（`it.db.*`/`it.redis.*` 已参数化，只需填值）；②性能在 M2 联调环境复测（待环境）。
 4. 回写详细设计 §3.3：修 Infrastructure 层访问规则与 bootstrap 装配的矛盾，与 `ArchitectureTest` 对齐。**✅ 2026-12-16 完成**（MD + HTML 同步：§3.3 改为规则清单表 + L2/L3/L4 关键修正说明 + `@AnalyzeClasses` 不排 jar 的原因；§3.4 修正 Flyway 脚本路径在 `cutplan-infrastructure`、门禁口径改六道；修订记录加 V1.3-r2）
-5. T-S0-02 已收尾：GitHub 远端 + 版本化 pre-push 钩子（免费私有仓无服务端保护规则）；后续补 CONTRIBUTING.md + PR 模板。
+5. T-S0-02 已收尾：GitHub 远端 + 版本化 pre-push 钩子；**✅ 2026-12-16 补齐 CONTRIBUTING.md 与 `.github/pull_request_template.md`**，`docs/分支策略.md` 门禁口径改六道、第七节当前状态更新为远端已存在 public 仓并配保护。
 6. 持久化 `JAVA_HOME` + `mvn` PATH（`~/.zshrc` 或项目 `env.sh`）。**✅ 2026-12-16 完成**：新增 `08-源代码/cutplan/scripts/env.sh`（自动探测 JDK17 / Maven / PG15 客户端，允许 `CP_JDK`/`CP_MAVEN_HOME` 覆盖，不写用户 `~/.zshrc`），README 与 CONTRIBUTING 的快速开始改为 `. ./scripts/env.sh`。实测回显 `JAVA_HOME=/opt/homebrew/opt/openjdk@17`、`mvn 3.9.9`。
 
 ---

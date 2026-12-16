@@ -103,3 +103,60 @@ jobs:
           # 基线撤回必须填理由
           $P "insert into sch_baseline(plan_id,baseline_no,snapshot,task_count,status,published_by,revoked_by,revoked_at,revoke_reason) values (1,1,'{}',0,'REVOKED',1,1,now(),'  ')" >/dev/null 2>&1 \
             && fail "ck_baseline_revoke 未生效" || echo "OK: 基线撤销须有理由"
+
+  # 集成测试（真库 + 真 Redis）。在此之前 IT 从未在 CI 跑过：*IT 默认 skipITs=true，
+  # 而本地也很少有人愿意为了跑几个用例去建空库，结果就是「视窗裁剪是否与视窗有交集」
+  # 「批量写回是否真带乐观锁条件」这类只能在 SQL 里验证的语义，长期没有自动化证据。
+  # 用 service 容器而不是 Testcontainers：属性早就参数化好了（it.db.*/it.redis.*），
+  # 起容器只为了填这几个值，没必要再引一层依赖。
+  integration-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          # IT 自己跑 Flyway，库必须是空的（有表会报 relation "plan" already exists）
+          POSTGRES_DB: cutplan_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 10s
+          --health-timeout 5s --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 10s
+          --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Build dependencies (skip tests)
+        run: mvn -B -T 1C install -DskipTests -DskipITs=true
+
+      # failsafe 在 verify 阶段跑 *IT；-am 保证 reactor 里的依赖模块一起构建
+      - name: Integration tests against real PostgreSQL + Redis
+        run: >-
+          mvn -B -pl cutplan-infrastructure -am verify
+          -DskipITs=false
+          -Dit.db.url=jdbc:postgresql://localhost:5432/cutplan_test
+          -Dit.db.user=postgres
+          -Dit.db.password=postgres
+          -Dit.redis.host=localhost
+          -Dit.redis.port=6379
+
+      - name: Upload failsafe reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failsafe-reports
+          path: '**/target/failsafe-reports/*.xml'
+          retention-days: 7
