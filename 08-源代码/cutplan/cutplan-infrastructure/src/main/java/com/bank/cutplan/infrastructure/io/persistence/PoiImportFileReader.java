@@ -78,7 +78,8 @@ public class PoiImportFileReader implements ImportFileReader {
         return switch (type) {
             case STRING -> cell.getStringCellValue();
             case NUMERIC -> DateUtil.isCellDateFormatted(cell)
-                ? cell.getLocalDateTimeCellValue().toLocalDate()
+                // 不截成 LocalDate：本系统是分时计划，单元格里的 08:30 必须活到分钟（D-26）
+                ? cell.getLocalDateTimeCellValue()
                 : cell.getNumericCellValue();
             case BOOLEAN -> cell.getBooleanCellValue();
             case BLANK, _NONE, ERROR -> null;

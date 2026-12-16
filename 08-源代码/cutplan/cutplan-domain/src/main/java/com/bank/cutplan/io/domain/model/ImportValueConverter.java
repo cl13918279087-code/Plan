@@ -30,7 +30,7 @@ public final class ImportValueConverter {
      */
     public static CellType typeOf(String field) {
         return switch (field) {
-            case "plan_start", "plan_finish" -> CellType.DATE;
+            case "plan_start", "plan_finish" -> CellType.DATETIME;
             case "duration_minutes", "progress" -> CellType.NUMBER;
             case "is_milestone", "time_locked" -> CellType.BOOLEAN;
             default -> CellType.TEXT;
@@ -74,6 +74,7 @@ public final class ImportValueConverter {
             case TEXT -> String.valueOf(value).trim();
             case NUMBER -> toNumber(value);
             case DATE -> toDate(value);
+            case DATETIME -> toDateTime(value);
             case BOOLEAN -> toBoolean(value);
             case DURATION -> toNumber(value);
             case FORMULA -> String.valueOf(value).trim();
@@ -82,6 +83,13 @@ public final class ImportValueConverter {
 
     /** 把领域值转回规范文本。 */
     private static String stringify(CellType type, Object converted) {
+        if (converted instanceof LocalDateTime dateTime) {
+            // 零点仍是纯日期：业务方只填日期的旧模板回写后要长得跟上一次一样，
+            // 不能因为内部改成 DATETIME 就平白多出一截 T00:00
+            return dateTime.toLocalTime().equals(java.time.LocalTime.MIDNIGHT)
+                ? dateTime.toLocalDate().toString()
+                : dateTime.toString();
+        }
         if (converted instanceof LocalDate date) {
             return date.toString();
         }
@@ -131,6 +139,33 @@ public final class ImportValueConverter {
                     throw new IllegalArgumentException("不是日期：" + value);
                 }
             }
+        }
+    }
+
+    private static LocalDateTime toDateTime(Object value) {
+        if (value instanceof LocalDateTime dateTime) {
+            return dateTime;
+        }
+        if (value instanceof LocalDate date) {
+            return date.atStartOfDay();
+        }
+        if (value instanceof java.util.Date date) {
+            return LocalDateTime.ofInstant(date.toInstant(), java.time.ZoneId.systemDefault());
+        }
+        String text = String.valueOf(value).trim();
+        // 带时间的写法先试，失败再退成纯日期（纯日期按零点）
+        String isoish = text.replace(' ', 'T');
+        for (String candidate : List.of(isoish, text)) {
+            try {
+                return LocalDateTime.parse(candidate);
+            } catch (DateTimeParseException ignored) {
+                // 继续试下一种
+            }
+        }
+        try {
+            return toDate(text).atStartOfDay();
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("不是日期时间：" + value);
         }
     }
 

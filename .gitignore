@@ -9,5 +9,8 @@ Thumbs.db
 # 部署演练产物（jar 与备份，不入库）
 deploy-drill/
 
+# E2E 演练时导入/导出落在仓库内的临时对象（文件本体与数据库无关，不入库）
+08-源代码/cutplan/scripts/deploy/data/
+
 # 交付归档包（zip 由 git archive 生成，不入库）
 交付归档/

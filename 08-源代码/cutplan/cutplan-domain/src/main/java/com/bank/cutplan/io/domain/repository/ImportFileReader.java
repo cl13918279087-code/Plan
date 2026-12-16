@@ -28,7 +28,13 @@ public interface ImportFileReader {
      */
     record SheetData(List<List<Object>> rows) {
 
-        /** 候选表头行数：模板前面最多几行可能是标题。 */
-        public static final int CANDIDATE_ROWS = 3;
+        /**
+         * 候选表头行数：模板前面最多几行可能是标题。
+         *
+         * <p>不能取 3：系统自己的默认模板就有 3 行标题（计划名/批次/说明），
+         * 表头落在第 4 行，于是「导出的文件导不回来」——自己造的文件自己认不出（D-28）。
+         * 代价是多扫几行，与整份文件解析相比可以忽略。
+         */
+        public static final int CANDIDATE_ROWS = 10;
     }
 }

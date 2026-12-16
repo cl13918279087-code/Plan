@@ -6,7 +6,7 @@ import com.bank.cutplan.io.domain.model.ExportRow;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import java.time.Instant;
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -38,8 +38,8 @@ public final class PlanExportData {
         columns.add(new ExportColumn(0, "task_id", CellType.TEXT));
         columns.add(new ExportColumn(1, "wbs_code", CellType.TEXT));
         columns.add(new ExportColumn(2, "name", CellType.TEXT));
-        columns.add(new ExportColumn(3, "plan_start", CellType.DATE));
-        columns.add(new ExportColumn(4, "plan_finish", CellType.DATE));
+        columns.add(new ExportColumn(3, "plan_start", CellType.DATETIME));
+        columns.add(new ExportColumn(4, "plan_finish", CellType.DATETIME));
         columns.add(new ExportColumn(5, "duration_minutes", CellType.NUMBER));
         columns.add(new ExportColumn(6, "progress", CellType.NUMBER));
         return List.copyOf(columns);
@@ -56,8 +56,8 @@ public final class PlanExportData {
             // 未排期的任务在库里没有时间区间，导出必须给空单元格而不是抛异常：
             // 导入新建的任务天然没有时间，一条未排期任务不该让整份导出失败
             TimeRange time = task.planTime();
-            values.put("plan_start", time == null ? null : toLocalDate(time.start()));
-            values.put("plan_finish", time == null ? null : toLocalDate(time.finish()));
+            values.put("plan_start", time == null ? null : toLocalDateTime(time.start()));
+            values.put("plan_finish", time == null ? null : toLocalDateTime(time.finish()));
             values.put("duration_minutes", task.duration().minutes());
             values.put("progress", task.progress());
             rows.add(new ExportRow(values));
@@ -65,8 +65,13 @@ public final class PlanExportData {
         return rows;
     }
 
-    /** Instant 转本地日期：导出的是日期粒度，时分秒对业务方没有意义。 */
-    private static LocalDate toLocalDate(Instant instant) {
-        return instant == null ? null : LocalDate.ofInstant(instant, EXPORT_ZONE);
+    /**
+     * Instant 转本地日期时间（到分钟）。
+     *
+     * <p>不能截成日期：本系统是分时计划，导出只给日期的话，业务方把文件改完再导回来，
+     * 所有任务的时间都会落到当日零点（D-27）。
+     */
+    private static LocalDateTime toLocalDateTime(Instant instant) {
+        return instant == null ? null : LocalDateTime.ofInstant(instant, EXPORT_ZONE);
     }
 }

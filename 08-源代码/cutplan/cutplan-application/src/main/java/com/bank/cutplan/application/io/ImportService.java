@@ -33,6 +33,7 @@ import com.bank.cutplan.task.domain.service.WbsOrchestrator;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -715,18 +716,35 @@ public class ImportService {
         Map<String, String> before = new LinkedHashMap<>();
         before.put("name", task.name());
         if (task.planTime() != null) {
-            before.put("plan_start", task.planTime().start().atZone(IMPORT_ZONE).toLocalDate()
-                .toString());
-            before.put("plan_finish", task.planTime().finish().atZone(IMPORT_ZONE).toLocalDate()
-                .toString());
+            // 与导入文本用同一套写法：零点写日期、带时间写 ISO 本地时间。
+            // 两边的「改前/改后」必须是同一种格式，否则用户看到「改前、改后一样」的差异行
+            before.put("plan_start", formatTime(task.planTime().start()));
+            before.put("plan_finish", formatTime(task.planTime().finish()));
         }
         before.put("duration_minutes", String.valueOf(task.duration().minutes()));
         before.put("progress", String.valueOf(task.progress()));
         return before;
     }
 
-    /** 文件里的日期（yyyy-MM-dd）转瞬时值，按导入时区解释。 */
+    /** 瞬时值 → 导入列写法：当日零点写日期（yyyy-MM-dd），否则写本地日期时间。 */
+    private String formatTime(Instant instant) {
+        LocalDateTime local = instant.atZone(IMPORT_ZONE).toLocalDateTime();
+        return local.toLocalTime().equals(java.time.LocalTime.MIDNIGHT)
+            ? local.toLocalDate().toString()
+            : local.toString();
+    }
+
+    /**
+     * 文件里的时间转瞬时值，按导入时区解释。
+     *
+     * <p>两种写法都接：{@code 2026-12-20}（旧模板、只填日期，按当日零点）与
+     * {@code 2026-12-20T08:00}（带分时，兼容空格分隔）。只认日期会把同一行
+     * 的开始与结束压成同一瞬间，于是「开始必须早于结束」恒不成立（D-26）。
+     */
     private Instant toInstant(String date) {
+        if (date != null && date.length() > 10) {
+            return LocalDateTime.parse(date.replace(' ', 'T')).atZone(IMPORT_ZONE).toInstant();
+        }
         return LocalDate.parse(date).atStartOfDay(IMPORT_ZONE).toInstant();
     }
 

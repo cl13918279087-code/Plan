@@ -60,10 +60,14 @@ public class PoiTemplateRenderer {
     /** 日期格式。 */
     private static final String DATE_FORMAT = "yyyy-mm-dd";
 
+    /** 日期时间格式：分时计划必须导到分钟，否则导回来的时间全落在零点（D-27）。 */
+    private static final String DATETIME_FORMAT = "yyyy-mm-dd hh:mm";
+
     /** 样式克隆缓存的类别标记。 */
     private static final int STYLE_PLAIN = 0;
     private static final int STYLE_TEXT = 1;
     private static final int STYLE_DATE = 2;
+    private static final int STYLE_DATETIME = 3;
 
     /** 模板里要复制的列数上限（够用即可，模板列更多时按实际数据列自适应）。 */
     private static final int TEMPLATE_COLUMN_LIMIT = 64;
@@ -251,6 +255,9 @@ public class PoiTemplateRenderer {
         if (type == CellType.DATE) {
             return STYLE_DATE;
         }
+        if (type == CellType.DATETIME) {
+            return STYLE_DATETIME;
+        }
         return STYLE_PLAIN;
     }
 
@@ -267,6 +274,12 @@ public class PoiTemplateRenderer {
             date.cloneStyleFrom(base);
             date.setDataFormat(workbook.createDataFormat().getFormat(DATE_FORMAT));
             return date;
+        }
+        if (type == CellType.DATETIME) {
+            CellStyle dateTime = workbook.createCellStyle();
+            dateTime.cloneStyleFrom(base);
+            dateTime.setDataFormat(workbook.createDataFormat().getFormat(DATETIME_FORMAT));
+            return dateTime;
         }
         CellStyle plain = workbook.createCellStyle();
         plain.cloneStyleFrom(base);
@@ -331,6 +344,7 @@ public class PoiTemplateRenderer {
             case TEXT -> cell.setCellValue(String.valueOf(value));
             case NUMBER -> cell.setCellValue(toNumber(column, value));
             case DATE -> cell.setCellValue(toDate(value));
+            case DATETIME -> cell.setCellValue(toDateTime(value));
             case DURATION -> cell.setCellValue(String.valueOf(value));
             case BOOLEAN -> cell.setCellValue(toBoolean(value));
             case FORMULA -> cell.setCellFormula(toFormula(value));
@@ -363,6 +377,19 @@ public class PoiTemplateRenderer {
             return date;
         }
         throw new IllegalArgumentException("无法识别的日期值：" + value);
+    }
+
+    private static Date toDateTime(Object value) {
+        if (value instanceof LocalDateTime dateTime) {
+            return Date.from(dateTime.atZone(ZoneId.systemDefault()).toInstant());
+        }
+        if (value instanceof LocalDate date) {
+            return Date.from(date.atStartOfDay(ZoneId.systemDefault()).toInstant());
+        }
+        if (value instanceof Date date) {
+            return date;
+        }
+        throw new IllegalArgumentException("无法识别的日期时间值：" + value);
     }
 
     private static boolean toBoolean(Object value) {

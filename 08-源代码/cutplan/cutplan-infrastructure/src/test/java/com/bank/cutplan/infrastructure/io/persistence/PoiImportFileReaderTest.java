@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.bank.cutplan.io.domain.repository.ImportFileReader;
 import java.io.ByteArrayOutputStream;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -54,7 +55,9 @@ class PoiImportFileReaderTest {
         List<Object> row = data.rows().get(1);
         assertThat(row.get(0)).isEqualTo("000001");
         assertThat(row.get(1)).isEqualTo(60.0);
-        assertThat(row.get(2)).isEqualTo(LocalDate.of(2026, 12, 14));
+        // 日期单元格读成 LocalDateTime（零点）：分时计划不能把时间截成日期（D-26），
+        // 只填日期的单元格自然就是当日零点
+        assertThat(row.get(2)).isEqualTo(LocalDateTime.of(2026, 12, 14, 0, 0));
         assertThat(row.get(3)).isEqualTo(true);
     }
 

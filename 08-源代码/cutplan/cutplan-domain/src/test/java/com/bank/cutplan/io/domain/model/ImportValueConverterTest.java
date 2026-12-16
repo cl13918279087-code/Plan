@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -70,9 +71,34 @@ class ImportValueConverterTest {
     @Test
     @DisplayName("字段类型按标准列名固定")
     void typeOfField() {
-        assertThat(ImportValueConverter.typeOf("plan_start")).isEqualTo(CellType.DATE);
+        // 计划起止是分时字段，不能按日期截断（D-26）
+        assertThat(ImportValueConverter.typeOf("plan_start")).isEqualTo(CellType.DATETIME);
         assertThat(ImportValueConverter.typeOf("duration_minutes")).isEqualTo(CellType.NUMBER);
         assertThat(ImportValueConverter.typeOf("task_id")).isEqualTo(CellType.TEXT);
+    }
+
+    @Test
+    @DisplayName("分时时间：带时间的单元格保留到分钟，零点的仍写成纯日期")
+    void convertsDateTime() {
+        assertThat(ImportValueConverter.toText(CellType.DATETIME, "2026-12-20 08:30"))
+            .isEqualTo("2026-12-20T08:30");
+        assertThat(ImportValueConverter.toText(CellType.DATETIME,
+            LocalDateTime.of(2026, 12, 20, 23, 45))).isEqualTo("2026-12-20T23:45");
+        // 只填日期的旧模板 → 零点 → 回写成纯日期，不能多出 T00:00
+        assertThat(ImportValueConverter.toText(CellType.DATETIME, "2026-12-20"))
+            .isEqualTo("2026-12-20");
+        assertThat(ImportValueConverter.toText(CellType.DATETIME,
+            LocalDate.of(2026, 12, 20))).isEqualTo("2026-12-20");
+    }
+
+    @Test
+    @DisplayName("分时时间：同一行的开始/结束不再被压成同一瞬间（D-26 回归）")
+    void keepsStartBeforeFinishWithinOneDay() {
+        Object start = ImportValueConverter.convert(CellType.DATETIME, "2026-12-20 08:00");
+        Object finish = ImportValueConverter.convert(CellType.DATETIME, "2026-12-20 09:00");
+
+        assertThat(start).isInstanceOf(LocalDateTime.class);
+        assertThat(((LocalDateTime) start).isBefore((LocalDateTime) finish)).isTrue();
     }
 
     @Test

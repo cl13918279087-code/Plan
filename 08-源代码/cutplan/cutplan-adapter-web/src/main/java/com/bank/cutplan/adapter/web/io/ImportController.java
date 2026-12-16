@@ -92,10 +92,20 @@ public class ImportController {
 
     private static ImportResponse toResponse(ImportUploadResult result) {
         ImportDiff diff = result.diff();
+        // 错误计数必须从「差异里的错误清单」算，不能直接拿解析阶段的计数：
+        // 清单里既有解析错误（工期不是数字），也有解析通过但校验不过的行
+        // （开始时间不早于结束时间、编号被别的计划占用）。
+        // 只报解析计数会出现 errorCount=0 但 errors 有两条的情况，
+        // 前端按计数拦、后端 apply 按清单拦（E30612），两边结论相反。
+        List<com.bank.cutplan.io.domain.model.ImportRowError> errors = diff.errors();
+        int errorCount = errors.size();
+        int errorRows = (int) errors.stream()
+            .map(com.bank.cutplan.io.domain.model.ImportRowError::row)
+            .distinct()
+            .count();
         return new ImportResponse(result.jobId(), result.previewToken(),
             diff.creates().size(), diff.updates().size(), diff.ignores().size(),
-            diff.deletes().size(), result.errorRows(), result.errorCount(),
-            diff.errors());
+            diff.deletes().size(), errorRows, errorCount, errors);
     }
 
     /**
@@ -107,8 +117,9 @@ public class ImportController {
      * @param updates      待更新条数
      * @param ignores      忽略条数
      * @param deletes      待删除条数（只在 REPLACE 策略下非零）
-     * @param errorRows    出错行数
-     * @param errorCount   行错误条数
+     * @param errorRows    出错行数（解析错误 + 校验错误，按行去重）
+     * @param errorCount   错误条数（与 errors 清单长度一致；两者均上限 200 条，
+     *                     超出时任务表里存的是精确总数）
      * @param errors       行错误明细
      */
     public record ImportResponse(Long jobId, String previewToken, int creates, int updates,
