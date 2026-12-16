@@ -61,7 +61,10 @@ reload_nginx() {
     fi
     if [ -f "$NGINX_DIR/nginx.pid" ]; then
       nginx -s reload -c "$WRAP" -p "$NGINX_DIR" > /dev/null 2>&1 || true
-      echo "已 reload nginx"
+      # reload 不是同步生效：老 worker 要把在飞请求跑完才退，新配置接入有秒级窗口。
+      # 实测过：add 完立即请求，第一次仍落在稳定池。脚本等一拍，少一次「改了没生效」的误判。
+      sleep 1
+      echo "已 reload nginx（1s 后生效）"
     else
       echo "nginx 未运行，仅完成配置校验（演练形态）"
     fi
