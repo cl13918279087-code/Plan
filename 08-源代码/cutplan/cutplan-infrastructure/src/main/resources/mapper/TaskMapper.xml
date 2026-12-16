@@ -123,7 +123,7 @@
       CAST(#{durations,typeHandler=com.bank.cutplan.infrastructure.task.persistence.PgArrayTypeHandler} AS integer[]),
       CAST(#{versions,typeHandler=com.bank.cutplan.infrastructure.task.persistence.PgArrayTypeHandler} AS integer[])
     ) AS u(id, plan_start, plan_finish, duration_minutes, version)
-    WHERE t.id = u.id AND t.version = u.version AND <include refid="notDeletedOfT"/>
+    WHERE t.id = u.id AND t.version = u.version <include refid="notDeletedOfT"/>
   </update>
 
   <!-- prefix 由调用方拼成 "1.2." 形式，末尾带点避免 1.2 误匹配 1.20 -->
