@@ -127,6 +127,41 @@ class GanttWindowQueryIT {
     }
 
     @Test
+    @DisplayName("R-07 视窗取数走排序索引，不再为排序把整计划取出来")
+    void 视窗取数走排序索引() throws Exception {
+        // 行数少了优化器一定选 seq scan（成本模型如此），所以先铺够量
+        List<Task> tasks = new java.util.ArrayList<>();
+        for (int i = 1; i <= 3000; i++) {
+            tasks.add(newTask(String.valueOf(i), String.valueOf(i), i,
+                BASE.plusSeconds(i * 60L), BASE.plusSeconds(i * 60L + 600)));
+        }
+        taskRepo.saveAll(tasks);
+        session.commit();
+
+        String plan;
+        try (Connection c = DriverManager.getConnection(URL, USER, PASSWORD);
+             Statement st = c.createStatement()) {
+            st.execute("ANALYZE task");
+            StringBuilder sb = new StringBuilder();
+            try (java.sql.ResultSet rs = st.executeQuery(
+                "EXPLAIN SELECT id FROM task"
+                    + " WHERE plan_id = " + planId + " AND deleted_at IS NULL"
+                    + " AND plan_finish >= '2000-01-01' AND plan_start <= '2100-01-01'"
+                    + " ORDER BY plan_start ASC, wbs_code ASC LIMIT 200 OFFSET 0")) {
+                while (rs.next()) {
+                    sb.append(rs.getString(1)).append('\n');
+                }
+            }
+            plan = sb.toString();
+        }
+
+        assertThat(plan)
+            .as("索引没被用上说明这条排序又回到了「取全量再排」，深翻页会重新落盘")
+            .contains("idx_task_gantt_order")
+            .doesNotContain("Sort Key");
+    }
+
+    @Test
     @DisplayName("视窗裁剪按「与视窗有交集」：跨边界的任务必须命中")
     void 跨边界任务命中视窗() {
         // 三个任务：完全在视窗内 / 跨左边界 / 跨右边界 / 完全在视窗外
