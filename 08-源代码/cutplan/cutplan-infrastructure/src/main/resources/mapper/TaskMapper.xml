@@ -3,6 +3,12 @@
     "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.bank.cutplan.infrastructure.task.persistence.TaskMapper">
 
+  <!-- 软删过滤：14 处查询都要写同一条件，抽成片段是为了「漏写即错」不再靠 review 记忆。
+       新增查询忘了包含本片段，任务列表就会把已删除任务漏给调用方。
+       带表别名 t 的那处用 notDeletedOfT，别为了复用去改 SQL 别名。 -->
+  <sql id="notDeleted">AND deleted_at IS NULL</sql>
+  <sql id="notDeletedOfT">AND t.deleted_at IS NULL</sql>
+
   <resultMap id="TaskRowMap" type="com.bank.cutplan.infrastructure.task.persistence.TaskMapper$TaskRow">
     <id column="id" property="id"/>
     <result column="task_id" property="taskId"/>
@@ -41,12 +47,12 @@
   </sql>
 
   <select id="findById" resultMap="TaskRowMap">
-    SELECT <include refid="cols"/> FROM task WHERE id = #{id} AND deleted_at IS NULL
+    SELECT <include refid="cols"/> FROM task WHERE id = #{id} <include refid="notDeleted"/>
   </select>
 
   <select id="findByTaskId" resultMap="TaskRowMap">
     SELECT <include refid="cols"/> FROM task
-    WHERE task_id = #{taskId} AND deleted_at IS NULL
+    WHERE task_id = #{taskId} <include refid="notDeleted"/>
   </select>
 
   <select id="countByTaskId" resultType="int">
@@ -55,7 +61,7 @@
 
   <select id="findByParent" resultMap="TaskRowMap">
     SELECT <include refid="cols"/> FROM task
-    WHERE plan_id = #{planId} AND deleted_at IS NULL
+    WHERE plan_id = #{planId} <include refid="notDeleted"/>
     <choose>
       <when test="parentId == null">AND parent_id IS NULL</when>
       <otherwise>AND parent_id = #{parentId}</otherwise>
@@ -65,15 +71,16 @@
 
   <select id="findByPlan" resultMap="TaskRowMap">
     SELECT <include refid="cols"/> FROM task
-    WHERE plan_id = #{planId} AND deleted_at IS NULL
+    WHERE plan_id = #{planId} <include refid="notDeleted"/>
     ORDER BY level ASC, sort_no ASC
   </select>
 
   <!-- 批量取（重算应用前做版本校验）：一次 IN 查询代替 N 次 findById -->
   <select id="findByIds" resultMap="TaskRowMap">
     SELECT <include refid="cols"/> FROM task
-    WHERE deleted_at IS NULL AND id IN
+    WHERE id IN
     <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
+    <include refid="notDeleted"/>
     ORDER BY id ASC
   </select>
 
@@ -84,7 +91,7 @@
   -->
   <select id="findByPlanWindow" resultMap="TaskRowMap">
     SELECT <include refid="cols"/> FROM task
-    WHERE plan_id = #{planId} AND deleted_at IS NULL
+    WHERE plan_id = #{planId} <include refid="notDeleted"/>
     AND plan_finish >= #{windowStart} AND plan_start &lt;= #{windowEnd}
     ORDER BY plan_start ASC, wbs_code ASC
     LIMIT #{limit} OFFSET #{offset}
@@ -92,7 +99,7 @@
 
   <select id="countByPlanWindow" resultType="int">
     SELECT count(1) FROM task
-    WHERE plan_id = #{planId} AND deleted_at IS NULL
+    WHERE plan_id = #{planId} <include refid="notDeleted"/>
     AND plan_finish >= #{windowStart} AND plan_start &lt;= #{windowEnd}
   </select>
 
@@ -116,13 +123,13 @@
       CAST(#{durations,typeHandler=com.bank.cutplan.infrastructure.task.persistence.PgArrayTypeHandler} AS integer[]),
       CAST(#{versions,typeHandler=com.bank.cutplan.infrastructure.task.persistence.PgArrayTypeHandler} AS integer[])
     ) AS u(id, plan_start, plan_finish, duration_minutes, version)
-    WHERE t.id = u.id AND t.version = u.version AND t.deleted_at IS NULL
+    WHERE t.id = u.id AND t.version = u.version AND <include refid="notDeletedOfT"/>
   </update>
 
   <!-- prefix 由调用方拼成 "1.2." 形式，末尾带点避免 1.2 误匹配 1.20 -->
   <select id="findSubtree" resultMap="TaskRowMap">
     SELECT <include refid="cols"/> FROM task
-    WHERE plan_id = #{planId} AND deleted_at IS NULL
+    WHERE plan_id = #{planId} <include refid="notDeleted"/>
       AND wbs_code LIKE #{prefix} || '%'
     ORDER BY level ASC, sort_no ASC
   </select>
@@ -133,7 +140,7 @@
 
   <select id="countChildren" resultType="int">
     SELECT count(1) FROM task
-    WHERE plan_id = #{planId} AND deleted_at IS NULL
+    WHERE plan_id = #{planId} <include refid="notDeleted"/>
     <!-- 顶层任务 parent_id 为 NULL，写成 parent_id = #{parentId} 会恒假，
          顶层永远算出 0 个兄弟，移动/排序校验直接全拒（T-S5-06 实跑发现） -->
     <choose>
@@ -147,7 +154,7 @@
        直接撞 PG 的 65535 上限（T-S5-06 实跑 500）。planId 已限定范围，IN 不提供任何过滤力。 -->
   <select id="findParentIdsWithChildren" resultType="long">
     SELECT DISTINCT parent_id FROM task
-    WHERE plan_id = #{planId} AND deleted_at IS NULL AND parent_id IS NOT NULL
+    WHERE plan_id = #{planId} <include refid="notDeleted"/> AND parent_id IS NOT NULL
   </select>
 
   <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
@@ -193,7 +200,7 @@
       deleted_at = #{deletedAt},
       version = version + 1,
       updated_at = now()
-    WHERE id = #{id} AND version = #{version} AND deleted_at IS NULL
+    WHERE id = #{id} AND version = #{version} <include refid="notDeleted"/>
   </update>
 
   <update id="updateWbs">
@@ -210,14 +217,14 @@
         updated_at = now()
     WHERE plan_id = #{planId}
       AND wbs_code LIKE #{oldPrefix} || '%'
-      AND deleted_at IS NULL
+      <include refid="notDeleted"/>
     <if test="excludePk != null">AND id &lt;&gt; #{excludePk}</if>
   </update>
 
   <update id="markDeletedSubtree">
     UPDATE task SET deleted_at = now(), updated_at = now()
      WHERE plan_id = #{planId}
-       AND deleted_at IS NULL
+       <include refid="notDeleted"/>
        AND (wbs_code = #{prefix} OR wbs_code LIKE #{prefix} || '.%')
   </update>
 
