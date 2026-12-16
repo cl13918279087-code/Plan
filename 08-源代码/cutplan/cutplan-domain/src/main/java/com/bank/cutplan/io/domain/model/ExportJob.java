@@ -31,10 +31,25 @@ public record ExportJob(Long id, Request request, State state, Created created) 
         return new ExportJob(id, request, state, created);
     }
 
-    /** 开始渲染：PENDING → RENDERING。 */
+    /**
+     * 开始渲染：PENDING → RENDERING；重试路径 FAILED → RENDERING。
+     *
+     * <p>为什么要放 FAILED 进来：渲染失败会抛回出箱，出箱按退避重试重新投递，
+     * 而每次重投都会再走一遍这个方法。旧实现只允许 PENDING，于是第一次失败后
+     * 每次重试都在状态机上抛 IllegalStateException——**表面上配了重试，实际
+     * 一次都不会成功**，最后只剩一条 FAILED 和一份死信（R-04/R-06）。
+     */
     public ExportJob start() {
-        requireStatus(ExportStatus.PENDING);
+        if (state.status() != ExportStatus.PENDING && state.status() != ExportStatus.FAILED) {
+            throw new IllegalStateException(
+                "导出任务状态不允许该操作：当前 " + state.status() + "，期望 PENDING 或 FAILED");
+        }
         return withState(new State(ExportStatus.RENDERING, null, null, null, null));
+    }
+
+    /** 已经成功过了：重复投递的消息不该再渲染一遍。 */
+    public boolean isSucceeded() {
+        return state.status() == ExportStatus.SUCCEEDED;
     }
 
     /**

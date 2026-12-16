@@ -178,6 +178,30 @@ class ExportServiceTest {
         assertThat(service.statusFor(job.id(), 3003L).id()).isEqualTo(job.id());
     }
 
+    @Test
+    @DisplayName("R-04 失败后重试：第二次投递能把任务重新推到渲染中")
+    void retryAfterFailureAllowed() {
+        ExportJob job = service.start(1024L, null, 1001L);
+        service.begin(job.id());
+        service.fail(job.id(), "磁盘满");
+
+        assertThat(service.begin(job.id())).isTrue();
+        assertThat(service.status(job.id()).status()).isEqualTo(ExportStatus.RENDERING);
+    }
+
+    @Test
+    @DisplayName("R-06 已成功的任务重复投递被跳过，不再渲染也不覆盖文件令牌")
+    void duplicateDeliveryOfSucceededJobSkipped() {
+        ExportJob job = service.start(1024L, null, 1001L);
+        service.begin(job.id());
+        service.complete(job.id(), "exports/1024/old.xlsx", 3);
+
+        assertThat(service.begin(job.id())).isFalse();
+        ExportJob reloaded = service.status(job.id());
+        assertThat(reloaded.status()).isEqualTo(ExportStatus.SUCCEEDED);
+        assertThat(reloaded.fileToken()).isEqualTo("exports/1024/old.xlsx");
+    }
+
     /** 固定格式的 JSON 编码：只求能被测试断言，不追求通用。 */
     private static String encode(Object event) {
         ExportRequest request = (ExportRequest) event;

@@ -66,6 +66,36 @@ class ExportJobTest {
     }
 
     @Test
+    @DisplayName("R-04 重试：失败的任务允许重新进入渲染中")
+    void retryFromFailedAllowed() {
+        ExportJob failed = ExportJob.create(1024L, null, 1001L).start().fail("模板缺列");
+
+        ExportJob retried = failed.start();
+
+        assertThat(retried.status()).isEqualTo(ExportStatus.RENDERING);
+        assertThat(retried.errorMessage()).isNull();
+    }
+
+    @Test
+    @DisplayName("R-06 已成功的任务不再开始，且 isSucceeded 可判")
+    void succeededCannotRestart() {
+        ExportJob done = ExportJob.create(1024L, null, 1001L).start().succeed("exports/1/a.xlsx", 1);
+
+        assertThat(done.isSucceeded()).isTrue();
+        assertThatThrownBy(done::start)
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("状态不允许");
+    }
+
+    @Test
+    @DisplayName("未完成的任务 isSucceeded 为假")
+    void notSucceededWhileRendering() {
+        ExportJob running = ExportJob.create(1024L, null, 1001L).start();
+
+        assertThat(running.isSucceeded()).isFalse();
+    }
+
+    @Test
     @DisplayName("状态跳着走要报错（两个 worker 同时处理同一任务）")
     void illegalTransitionRejected() {
         ExportJob job = ExportJob.create(1024L, null, 1001L);

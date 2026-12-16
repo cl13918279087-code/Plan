@@ -103,10 +103,11 @@ public class TaskLockController {
         return ApiResponse.ok(body, TraceIdFilter.current());
     }
 
-    /** 锁状态查询：给行级提示用。没有锁时返回 locked=false。 */
+    /** 锁状态查询：给行级提示用。没有锁时返回 locked=false；任务不存在返回 404。 */
     @GetMapping("/tasks/{taskPk}/lock")
     public ApiResponse<Object> status(@PathVariable Long taskPk,
                                       @RequestHeader(value = "X-User-Id", required = false) String userId) {
+        lockService.assertTaskExists(taskPk);
         Optional<EditLockHolder> holder = lockService.holder(taskPk);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("taskPk", taskPk);

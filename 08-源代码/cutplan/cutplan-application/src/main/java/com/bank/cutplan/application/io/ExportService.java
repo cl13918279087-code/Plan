@@ -19,8 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <ol>
  *   <li>{@link #start}：建任务 + <b>同事务</b>写一条出箱消息（业务事务里不能直接调外部，
  *       否则「任务建了但消息丢了」就再也无人认领）；</li>
- *   <li>后台 worker 消费消息 → {@link #begin} 置渲染中 → 渲染 → {@link #complete}
- *       或 {@link #fail}；</li>
+ *   <li>后台 worker 消费消息 → {@link #begin} 置渲染中（已成功的重复投递直接作废）
+ *       → 渲染 → {@link #complete} 或 {@link #fail}；</li>
  *   <li>{@link #status} 供前端查进度。</li>
  * </ol>
  *
@@ -136,11 +136,25 @@ public class ExportService {
             || memberRepository.findRole(job.planId(), operator).isPresent();
     }
 
-    /** 置为渲染中。 */
+    /**
+     * 置为渲染中；任务已经成功过就跳过。
+     *
+     * <p>出箱是至少一次投递：消息被重复认领（或 worker 崩在「渲染完但没回写」之间）
+     * 时会第二次进来。对已成功的任务再渲染一遍既浪费几十秒，也会把 {@code fileToken}
+     * 覆盖成新文件——前端正拿着旧地址下载就会 404。所以这里把「要不要渲染」的判定
+     * 收进应用层，worker 只按返回值办事。
+     *
+     * @param jobId 任务 id
+     * @return true 表示需要渲染；false 表示已成功、本次投递作废
+     */
     @Transactional
-    public void begin(long jobId) {
+    public boolean begin(long jobId) {
         ExportJob job = require(jobId);
+        if (job.isSucceeded()) {
+            return false;
+        }
         jobRepository.save(job.start());
+        return true;
     }
 
     /** 渲染完成，回写文件令牌与行数。 */

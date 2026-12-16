@@ -50,6 +50,22 @@ class EditLockServiceTest {
     }
 
     @Test
+    @DisplayName("R-03 对不存在的任务查锁状态抛 404：不能把「任务没了」当成「没人锁」")
+    void assertTaskExistsRejectsMissingTask() {
+        assertThatThrownBy(() -> service.assertTaskExists(999L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30222);
+    }
+
+    @Test
+    @DisplayName("R-03 存在的任务查锁不抱错，没锁时 holder 为空")
+    void assertTaskExistsPassesForExistingTask() {
+        service.assertTaskExists(TASK_PK);
+        assertThat(service.holder(TASK_PK)).isEmpty();
+    }
+
+    @Test
     @DisplayName("同一用户重复获取不报冲突：刷新页面不该把自己挡在外面")
     void reacquireBySameUserIsAllowed() {
         service.acquire(TASK_PK, "1001", "张三");

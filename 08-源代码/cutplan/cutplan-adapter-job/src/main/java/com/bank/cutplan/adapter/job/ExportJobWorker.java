@@ -40,7 +40,11 @@ public class ExportJobWorker implements MessageHandler {
     @Override
     public void handle(OutboxMessage message) {
         ExportRequest request = payloadDecoder.decode(message.payload(), ExportRequest.class);
-        exportService.begin(request.jobId());
+        if (!exportService.begin(request.jobId())) {
+            // 出箱至少一次：已成功的任务被重复投递时不能再渲染（R-04/R-06）
+            log.info("导出已成功，本次投递作废: jobId={}", request.jobId());
+            return;
+        }
         try {
             PlanExporter.ExportResult result =
                 exportService.render(request.planId(), request.templateId());

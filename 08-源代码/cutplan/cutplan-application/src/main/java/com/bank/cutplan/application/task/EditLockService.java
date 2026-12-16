@@ -92,6 +92,19 @@ public class EditLockService {
         return store.renew(taskPk, operatorId, DEFAULT_TTL);
     }
 
+    /**
+     * 任务不存在就抛 404（E30222）。
+     *
+     * <p>为什么状态查询也要校：不校的话，对已删任务的 pk 会返回 `locked=false`——
+     * 前端看到的是「没人锁，可以改」，而真相是「这行已经没了」。两种语义在界面上
+     * 长得一模一样，却会把用户引向一个不存在的任务（R-03）。
+     */
+    public void assertTaskExists(Long taskPk) {
+        if (taskPk == null || taskRepo.findById(taskPk).isEmpty()) {
+            throw new BusinessException(ErrorCode.E30222);
+        }
+    }
+
     /** 当前持有者；用于行级提示。 */
     public Optional<EditLockHolder> holder(Long taskPk) {
         return store.holder(taskPk);
