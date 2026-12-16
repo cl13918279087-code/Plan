@@ -103,6 +103,42 @@ class ImportServiceTest {
     }
 
     @Test
+    @DisplayName("表头在第 4 行也能识别：默认导出模板上面有 3 行标题（D-28 回归）")
+    void locatesHeaderBelowTitleRows() {
+        // 系统自己导出的文件长这样：3 行标题 + 第 4 行表头
+        reader.rows = List.of(
+            List.of("投产分时计划"),
+            List.of("批次：2026-12-18 割接"),
+            List.of("说明：导出时间 2026-12-17"),
+            List.of("编号", "名称", "计划开始", "计划结束", "工期(分钟)"),
+            List.of("000001", "割接准备", "2026-12-18 20:00", "2026-12-18 21:00", 60));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "export.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        assertThat(result.errorCount()).isZero();
+        assertThat(result.diff().creates()).hasSize(1);
+        assertThat(result.diff().creates().get(0).changes())
+            .containsEntry("plan_start", "2026-12-18T20:00")
+            .containsEntry("plan_finish", "2026-12-18T21:00");
+    }
+
+    @Test
+    @DisplayName("同一天的 20:00 → 21:00 不再误报「开始必须早于结束」（D-26 回归）")
+    void acceptsSameDayWindowWithTime() {
+        reader.rows = List.of(
+            List.of("编号", "名称", "计划开始", "计划结束", "工期(分钟)"),
+            List.of("000001", "割接准备", "2026-12-18 20:00", "2026-12-18 21:00", 60));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        assertThat(result.errorCount()).isZero();
+        assertThat(result.diff().errors()).isEmpty();
+        assertThat(result.diff().creates()).hasSize(1);
+    }
+
+    @Test
     @DisplayName("缺必填列整体拒绝，不逐行报错")
     void rejectsWhenRequiredColumnMissing() {
         reader.rows = List.of(

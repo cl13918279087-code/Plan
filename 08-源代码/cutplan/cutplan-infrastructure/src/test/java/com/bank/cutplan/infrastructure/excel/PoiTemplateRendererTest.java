@@ -9,6 +9,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -136,13 +137,32 @@ class PoiTemplateRendererTest {
         }
     }
 
+    @Test
+    @DisplayName("分时时间列写出到分钟，不丢 20:00（D-27 回归）")
+    void writesDateTimeColumn() throws IOException {
+        List<ExportRow> data = new ArrayList<>();
+        data.add(row(Map.of("task_id", "000001", "name", "割接窗口", "plan_start",
+            LocalDateTime.of(2026, 12, 20, 20, 30), "duration", "1h")));
+
+        byte[] out = renderer.render(request(template(), data));
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(out))) {
+            Cell cell = wb.getSheetAt(0).getRow(4).getCell(2);
+            // 格式必须带时分：写成 yyyy-mm-dd 的话 20:30 会显示成 2026-12-20，
+            // 业务方改完再导回就全落到零点
+            assertThat(cell.getCellStyle().getDataFormatString()).contains("hh:mm");
+            assertThat(cell.getLocalDateTimeCellValue())
+                .isEqualTo(LocalDateTime.of(2026, 12, 20, 20, 30));
+        }
+    }
+
     // ---------- 测试脚手架 ----------
 
     private static RenderRequest request(byte[] template, List<ExportRow> rows) {
         List<ExportColumn> columns = List.of(
             new ExportColumn(0, "task_id", CellType.TEXT),
             new ExportColumn(1, "name", CellType.TEXT),
-            new ExportColumn(2, "plan_start", CellType.DATE),
+            new ExportColumn(2, "plan_start", CellType.DATETIME),
             new ExportColumn(3, "duration", CellType.FORMULA));
         return new RenderRequest(template, "A5", 4, columns, rows);
     }
