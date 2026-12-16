@@ -6,8 +6,9 @@
 ## 0. 五分钟上手
 
 ```bash
-# JDK 17 + Maven 3.9+
-export JAVA_HOME=/opt/homebrew/opt/openjdk@17          # macOS Homebrew；Linux 用发行版路径
+# JDK 17 + Maven 3.9+（本机路径已写在 scripts/env.sh，source 一次即可）
+. ./scripts/env.sh                                      # 会回显 JAVA_HOME / mvn / psql 实际指向
+# Linux 或换机器：export CP_JDK=/path/to/jdk17 CP_MAVEN_HOME=/path/to/maven 再 source
 
 # 本地库（PostgreSQL 15+，库名随意，密码用 PGPASSWORD 传）
 export PGPASSWORD=postgres

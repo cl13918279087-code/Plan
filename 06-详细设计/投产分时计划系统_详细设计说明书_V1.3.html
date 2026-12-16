@@ -69,6 +69,7 @@ tbody tr:nth-child(even) { background: var(--zebra); }
 <tbody>
 <tr><td>V1.0</td><td>2026-12-12</td><td>首次编制。承接架构说明书 V1.1，给出可直接编码与建库的详细设计：模块与依赖规则、领域模型与不变式、九类核心算法伪代码、PostgreSQL DDL、接口 DTO 与错误码、并发与事务实现、前端甘特渲染管线、测试与实施计划</td><td>陈黎</td><td>待定</td></tr>
 <tr><td>V1.3</td><td>2026-12-12</td><td>业务确认剩余 3 项，均按推荐：DD-2 汇总工期不可手工覆盖（A）、DD-6 基线后结构变更须先撤销基线（A，新增撤销基线接口 A-13b 与 E30213）、DD-7 导入整体替换仅管理员（A，新增 E30604）；DD-2/6/7 全部结案</td><td>陈黎</td><td>待定</td></tr>
+<tr><td>V1.3-r2</td><td>2026-12-16</td><td>回写 §3.3 与实现对齐：修正 <code>Infrastructure.mayNotBeAccessedByAnyLayer()</code> 与组合根装配的矛盾（改为「除 Bootstrap 外不得访问」，Bootstrap 用 <code>optionalLayer</code>）；补齐 L1 包范围（含 <code>..shared..</code>）与 L6、adapter→infrastructure、domain→application、<code>@Repository</code> 四条补充规则；记录 <code>@AnalyzeClasses</code> 不排 jar 的原因。§3.4 修正 Flyway 脚本路径（在 <code>cutplan-infrastructure</code> 而非 bootstrap）与质量门禁口径（晋 6 道）</td><td>陈黎</td><td>待定</td></tr>
 <tr><td>V1.2</td><td>2026-12-12</td><td>按业务确认单闭合四项：依赖类型收敛为仅 FS（§3.2 取消枚举、§5.4 正推去掉 switch 与 OR 分支、§3.4 约束表、§5.5.2 唯一性、§6.4 DDL）；前置编号悬空时移除该前置（新增 §5.5.4）；撤销改为多级可配步数 + 预览确认（§5.6.2 重写、错误码 E30402/E30404/E30412 重定义）；确认一期不做资源冲突检测</td><td>陈黎</td><td>待定</td></tr>
 <tr><td>V1.1</td><td>2026-12-12</td><td>业务确认两项关键事项并落入设计：DD-1 编号固定全局流水、不按批次重置（取消 PER_BATCH 序列分支，§5.1/§6.2/§6.9）；DD-5 一个「天」折算 1440 分钟（锁定 <code>dayMinutes</code> 默认与校验区间，§5.7/§6.2）。§13.2 由「待确认」改为「决策记录」</td><td>陈黎</td><td>待定</td></tr>
 </tbody></table></div>
@@ -280,27 +281,26 @@ com.bank.cutplan.task.adapter.web.TaskController</code></pre>
 ├── cutplan-bootstrap/               CutplanApplication, application.yml, db/migration
 └── cutplan-web/src/                 前端工程</code></pre>
 <h3>3.3 依赖规则的可执行校验</h3>
-<p>放在 <code>cutplan-bootstrap</code> 测试目录，构建失败即阻断合并：</p>
-<pre class="ascii"><code>@AnalyzeClasses(packages = "com.bank.cutplan")
-class ArchitectureTest {
-
-    @ArchTest
-    static final ArchRule domainIsFrameworkFree =
-        noClasses().that().resideInAPackage("..domain..")
-            .should().dependOnClassesThat().resideInAnyPackage(
-                "org.springframework..", "com.fasterxml..", "org.apache.ibatis..");
-
-    @ArchTest
-    static final ArchRule layersAreRespected =
-        layeredArchitecture().consideringAllDependencies()
-            .layer("Adapter").definedBy("..adapter..")
-            .layer("Application").definedBy("..application..")
-            .layer("Domain").definedBy("..domain..")
-            .layer("Infrastructure").definedBy("..infrastructure..")
-            .whereLayer("Adapter").mayNotBeAccessedByAnyLayer()
-            .whereLayer("Application").mayOnlyBeAccessedByLayers("Adapter")
-            .whereLayer("Infrastructure").mayNotBeAccessedByAnyLayer();
-}</code></pre>
+<p>位置：<code>cutplan-bootstrap/src/test/java/com/bank/cutplan/bootstrap/architecture/ArchitectureTest.java</code>，<code>mvn test</code> 阶段执行，失败即阻断合并。规则可放宽的唯一途径是 ADR，<strong>不允许在测试里加 <code>@ArchIgnore</code></strong>。</p>
+<p>导入配置有两个容易踩的坑，写在注解上：</p>
+<pre class="ascii"><code>@AnalyzeClasses(
+    packages = "com.bank.cutplan",
+    // 不排除 jar：本项目其余模块在 bootstrap 的测试类路径上是 jar 形式，
+    // 排掉 jar 就等于只扫 bootstrap 自己，规则会集体「空转」而假装通过。
+    importOptions = {ImportOption.DoNotIncludeTests.class})</code></pre>
+<p>规则清单（L 编号沿用 §1.3 架构约束表）：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>规则</th><th>内容</th><th>为什么</th></tr></thead>
+<tbody>
+<tr><td>L1</td><td><code>..domain..</code> 与 <code>..shared..</code> 不得依赖 Spring / Jackson / MyBatis / <code>jakarta.persistence</code> / MyBatis-Plus</td><td>内层必须纯 Java，框架只出现在外层</td></tr>
+<tr><td>L2/L3/L4</td><td>分层方向：Adapter 不可被任何层访问；Application 只可被 Adapter 与 Bootstrap 访问；<strong>Infrastructure 只可被 Bootstrap 访问</strong>；Domain 可被其余四层访问</td><td>依赖只能指向内层</td></tr>
+<tr><td>L6</td><td>标了 <code>@Transactional</code> 的类必须位于 <code>..application..</code></td><td>事务边界由用例层统一把控</td></tr>
+<tr><td>补充 1</td><td>Adapter 不得依赖 Infrastructure</td><td>Adapter 只认 Application 暴露的端口</td></tr>
+<tr><td>补充 2</td><td>Domain/Shared 不得依赖 Application</td><td>内层不得反向依赖外层</td></tr>
+<tr><td>补充 3</td><td>Infrastructure 的类不得自挂 <code>@Repository</code></td><td>见下方 P1 事故说明</td></tr>
+</tbody></table></div>
+<p><strong>L2/L3/L4 的关键修正（与 V1.2 差异）</strong>：原文写 <code>Infrastructure.mayNotBeAccessedByAnyLayer()</code>，与 bootstrap 组合根的职责相矛盾——组合根必须能 <code>new</code> 出仓储实现来把端口接上，否则应用根本起不来。正确的表述是「<strong>除 Bootstrap 外任何层不得访问 Infrastructure</strong>」，<code>Bootstrap</code> 层用 <code>optionalLayer</code> 声明（骨架阶段可以没有类，不应因此让规则空转报警）。</p>
+<p><strong>补充 3 回归的是一次真实启动事故（P1）</strong>：八个 MyBatis 仓储实现既写了 <code>@Repository</code>，又在组合根用 <code>@Bean</code> 显式装配，同一类型出现两个 Bean，应用启动即失败。本项目的装配约定是：仓储实现不挂组件注解，全部由 bootstrap 组合根显式 new 出来——装配关系一眼可见，单测也能直接构造而不必拉 Spring 容器。</p>
 <h3>3.4 构建与版本</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>项</th><th>约定</th></tr></thead>
@@ -308,8 +308,8 @@ class ArchitectureTest {
 <tr><td>JDK</td><td>17（<code>maven.compiler.release=17</code>）</td></tr>
 <tr><td>Spring Boot</td><td>3.2.x，BOM 统一版本</td></tr>
 <tr><td>构建</td><td>Maven 3.9+，<code>-T 1C</code> 并行</td></tr>
-<tr><td>数据库迁移</td><td>Flyway，脚本位于 <code>cutplan-bootstrap/src/main/resources/db/migration</code>，命名 <code>V{yyyyMMdd}{NN}__{desc}.sql</code></td></tr>
-<tr><td>质量门禁</td><td>Checkstyle + SpotBugs + ArchUnit，三项全过才可合并</td></tr>
+<tr><td>数据库迁移</td><td>Flyway，脚本位于 <code>cutplan-infrastructure/src/main/resources/db/migration</code>（资源归属基础设施层，bootstrap 不直接携带 DDL），命名 <code>V{yyyyMMdd}{NN}__{desc}.sql</code>，已提交脚本只增不改</td></tr>
+<tr><td>质量门禁</td><td>Checkstyle + SpotBugs + ArchUnit + 错误码占位符扫描 + <code>ddl-check</code> 作业，六道全过才可合并（清单见 <code>docs/分支策略.md</code> §六）</td></tr>
 <tr><td>镜像</td><td>分层构建，非 root 用户运行</td></tr>
 <tr><td>前端</td><td>Node 20 LTS + Vite 5，产物由 Nginx 托管，不打进后端 jar</td></tr>
 </tbody></table></div>

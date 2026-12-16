@@ -22,8 +22,8 @@ cutplan-bootstrap         启动类、配置装配、ArchUnit 架构校验
 ## 快速开始
 
 ```bash
-# 1. 准备 JDK 17 与 Maven 3.9+
-export JAVA_HOME=/opt/homebrew/opt/openjdk@17
+# 1. 准备 JDK 17 与 Maven 3.9+（本机路径写在 scripts/env.sh，source 一次即可）
+. ./scripts/env.sh
 
 # 2. 建库（需要本地或可连的 PostgreSQL 15+）
 export PGPASSWORD=postgres
