@@ -1,0 +1,137 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import BaselinePanel from '@/components/common/BaselinePanel.vue'
+
+/**
+ * 基线面板（A-13 / A-13b，F-4.9.1）。
+ *
+ * <p>钉住：发布即「以现在为准」（自动撤销旧基线要说出来）、
+ * 撤销必须有理由（没理由不发请求）、撤销后要通知调用方结构锁已解除。
+ */
+
+const listBaselines = vi.fn()
+const publishBaseline = vi.fn()
+const revokeBaseline = vi.fn()
+
+vi.mock('@/api/baseline', () => ({
+  listBaselines: (...args: unknown[]) => listBaselines(...args),
+  publishBaseline: (...args: unknown[]) => publishBaseline(...args),
+  revokeBaseline: (...args: unknown[]) => revokeBaseline(...args),
+}))
+
+function baseline(extra: Record<string, unknown> = {}) {
+  return {
+    baselineId: 11,
+    baselineNo: 1,
+    taskCount: 5010,
+    status: 'ACTIVE',
+    publishedBy: 5001,
+    publishedAt: '2026-12-16T09:00:00+08:00',
+    revokedBy: null,
+    revokedAt: null,
+    revokeReason: null,
+    ...extra,
+  }
+}
+
+async function mountPanel() {
+  const wrapper = mount(BaselinePanel, { props: { planId: 7 } })
+  await flushPromises()
+  return wrapper
+}
+
+describe('BaselinePanel', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('列出基线与状态，已撤销的显示撤销理由', async () => {
+    listBaselines.mockResolvedValue([
+      baseline({ baselineId: 12, baselineNo: 2 }),
+      baseline({
+        baselineId: 11, baselineNo: 1, status: 'REVOKED',
+        revokedBy: 5002, revokedAt: '2026-12-16T10:00:00+08:00', revokeReason: '报批版作废',
+      }),
+    ])
+
+    const wrapper = await mountPanel()
+
+    expect(listBaselines).toHaveBeenCalledWith(7)
+    const text = wrapper.get('[data-test="baseline-list"]').text()
+    expect(text).toContain('B2')
+    expect(text).toContain('生效中')
+    expect(text).toContain('已撤销')
+    expect(text).toContain('报批版作废')
+    expect(text).toContain('5010')
+  })
+
+  it('无基线时给出空态，而不是一张空表', async () => {
+    listBaselines.mockResolvedValue([])
+
+    const wrapper = await mountPanel()
+
+    expect(wrapper.get('[data-test="baseline-empty"]').text()).toContain('尚未发布')
+    expect(wrapper.find('[data-test="baseline-list"]').exists()).toBe(false)
+  })
+
+  it('发布成功要说明顺带撤销了哪条旧基线，并刷新列表', async () => {
+    listBaselines.mockResolvedValue([baseline()])
+    publishBaseline.mockResolvedValue({
+      baselineId: 12, baselineNo: 2, taskCount: 5010, revokedBaselineNo: 1,
+    })
+
+    const wrapper = await mountPanel()
+    listBaselines.mockResolvedValue([
+      baseline({ baselineId: 12, baselineNo: 2 }),
+      baseline({ status: 'REVOKED', revokeReason: '发布新基线时自动撤销' }),
+    ])
+    await wrapper.get('[data-test="baseline-publish"]').trigger('click')
+    await flushPromises()
+
+    expect(publishBaseline).toHaveBeenCalledWith(7, undefined)
+    const notice = wrapper.get('[data-test="baseline-notice"]').text()
+    expect(notice).toContain('B2')
+    expect(notice).toContain('同时撤销了 B1')
+    expect(listBaselines).toHaveBeenCalledTimes(2)
+    expect(wrapper.emitted('changed')).toHaveLength(1)
+  })
+
+  it('发布失败原样展示后端原因（如计划下没有任务）', async () => {
+    listBaselines.mockResolvedValue([])
+    publishBaseline.mockRejectedValue(new Error('计划下没有任务，无法发布基线'))
+
+    const wrapper = await mountPanel()
+    await wrapper.get('[data-test="baseline-publish"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="baseline-error"]').text()).toBe('计划下没有任务，无法发布基线')
+    expect(wrapper.emitted('changed')).toBeUndefined()
+  })
+
+  it('撤销不填理由不发请求', async () => {
+    listBaselines.mockResolvedValue([baseline()])
+
+    const wrapper = await mountPanel()
+    await wrapper.get('[data-test="baseline-revoke"]').trigger('click')
+    await wrapper.get('[data-test="baseline-revoke-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="baseline-error"]').text()).toContain('必须填写理由')
+    expect(revokeBaseline).not.toHaveBeenCalled()
+  })
+
+  it('撤销成功带理由，提示结构锁解除并通知调用方', async () => {
+    listBaselines.mockResolvedValue([baseline()])
+    revokeBaseline.mockResolvedValue(null)
+
+    const wrapper = await mountPanel()
+    await wrapper.get('[data-test="baseline-revoke"]').trigger('click')
+    await wrapper.get('[data-test="baseline-revoke-reason"]').setValue(' 业务要求回退到草案 ')
+    await wrapper.get('[data-test="baseline-revoke-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(revokeBaseline).toHaveBeenCalledWith(7, 11, '业务要求回退到草案')
+    expect(wrapper.get('[data-test="baseline-notice"]').text()).toContain('结构锁已解除')
+    expect(wrapper.emitted('changed')).toHaveLength(1)
+  })
+})

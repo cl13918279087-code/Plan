@@ -9,6 +9,7 @@ import TaskDrawer from '@/components/gantt/TaskDrawer.vue'
 import ImportDialog from '@/components/common/ImportDialog.vue'
 import ExportDialog from '@/components/common/ExportDialog.vue'
 import UndoDialog from '@/components/common/UndoDialog.vue'
+import BaselinePanel from '@/components/common/BaselinePanel.vue'
 import { useGanttStore } from '@/stores/ganttStore'
 import { useTaskStore } from '@/stores/taskStore'
 import type { DragCommand } from '@/components/gantt/useDrag'
@@ -226,6 +227,8 @@ const showExport = ref(false)
 // 撤销栈是计划维度的：多人协同时回退的可能不是我自己的上一步，
 // 所以入口只负责打开弹窗，回退前必须由用户在弹窗里确认一次。
 const showUndo = ref(false)
+// 基线决定计划能不能结构性变更（E30212），所以面板打开/变更后都要重拉一次。
+const showBaseline = ref(false)
 
 function onImported(): void {
   // 弹窗本身不关：里面还显示着「新增 12、更新 3」的结果，关不关由用户决定
@@ -311,6 +314,7 @@ function onConflictCancel(): void {
       <button class="secondary" data-test="open-import" @click="showImport = true">导入</button>
       <button class="secondary" data-test="open-export" @click="showExport = true">导出</button>
       <button class="secondary" data-test="open-undo" @click="showUndo = true">撤销上一步</button>
+      <button class="secondary" data-test="open-baseline" @click="showBaseline = true">基线</button>
     </div>
 
     <p v-if="banner" class="banner" data-test="reschedule-banner">{{ banner }}</p>
@@ -360,6 +364,13 @@ function onConflictCancel(): void {
       :plan-id="planId"
       @close="showUndo = false"
       @undone="onUndone"
+    />
+
+    <BaselinePanel
+      v-if="showBaseline"
+      :plan-id="planId"
+      @close="showBaseline = false"
+      @changed="scheduleReload"
     />
 
     <ConflictDialog
