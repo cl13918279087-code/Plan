@@ -18,16 +18,20 @@ PROJECT = Path("/Users/clzxr/Cework/MyWorkspace/投产分时计划")
 CHECKLIST = PROJECT / "07-实施计划/投产分时计划系统_实施任务清单_V1.0.md"
 
 PHASES = [
-    # 阶段起始周：S0–S4 为历史实际耗时（已全部完成），S5/S6 为 2026-12-14 重排后的压缩基线
+    # 阶段起始周：S0–S4 为历史实际耗时（已全部完成）；S5/S6 按 2026-12-16《紧凑重排实施计划 V1.0》：
+    # S6 的准备物（台账/归档/值守包/陪跑包/复盘初稿）不再等全量上线，与 S5 同期并行开工，
+    # 所以 S6 起始周从 7 提前到 2。
     ("S0", "环境与骨架", 1),
     ("S1", "任务与结构", 1),
     ("S2", "依赖与排程", 1),
     ("S3", "甘特与协同", 2),
     ("S4", "导入导出与基线", 2),
     ("S5", "联调压测上线", 2),
-    ("S6", "上线观察移交", 7),
+    ("S6", "上线观察移交", 2),
 ]
-TOTAL_WEEKS = max(week for _, _, week in PHASES)
+# 紧凑重排后的总周期：W1=2026-12-07 起算，W6 收口（2027-01-09 前）。
+# 不取 max(PHASES) 了：S6 起始周提前后 max 会变成 2，把总周期算成 2 周。
+TOTAL_WEEKS = 6
 
 # 证据根：代码全部位于 08-源代码/ 下，后端 cutplan、前端 cutplan-web
 CODE_ROOT = PROJECT / "08-源代码"
@@ -46,7 +50,7 @@ EVIDENCE = {
     "T-S3-03": [(WEB_ROOT, "src/views/GanttView.vue")],
 }
 
-TASK_RE = re.compile(r"^- \[( |x|X)\]\s+\*\*(T-S(\d)-\d+)\*\*\s*(.*)$")
+TASK_RE = re.compile(r"^- \[( |x|X|~)\]\s+\*\*(T-S(\d)-\d+)\*\*\s*(.*)$")
 KEY_RE = re.compile(r"🔴")
 
 
@@ -57,6 +61,7 @@ class Task:
     done: bool
     text: str
     key: bool
+    started: bool = False   # 清单里写作 [~]：已开工未完成，不计完成但必须出现在关键路径里
 
 
 @dataclass
@@ -89,7 +94,8 @@ def parse() -> list[Phase]:
         if key not in phases:
             continue
         phases[key].tasks.append(
-            Task(tid=tid, phase=key, done=mark.lower() == "x", text=rest.strip(), key=bool(KEY_RE.search(rest)))
+            Task(tid=tid, phase=key, done=mark.lower() == "x", text=rest.strip(),
+                 key=bool(KEY_RE.search(rest)), started=(mark == "~"))
         )
     return [phases[p[0]] for p in PHASES]
 
@@ -133,9 +139,11 @@ def main() -> int:
     lines.append(f"【投产分时计划 · 实施进度】{today}（第 {week} 周 / 共 {TOTAL_WEEKS} 周）")
     lines.append("")
     pct = 0 if total == 0 else round(done * 100 / total)
-    lines.append(f"总进度  {bar(done, total)}  {done}/{total}（{pct}%）")
+    started = sum(1 for t in all_tasks if t.started and not t.done)
+    lines.append(f"总进度  {bar(done, total)}  {done}/{total}（{pct}%）"
+                 + (f"｜进行中 {started} 项" if started else ""))
 
-    # 本周应完成 = 该阶段 due_week >= week 的最早阶段内任务
+    # 本周应完成 = 起始周不晚于当前周的各阶段任务
     due_tasks = [t for p in phases if p.due_week <= week for t in p.tasks]
     due_done = sum(1 for t in due_tasks if t.done)
     if due_tasks:
@@ -154,7 +162,7 @@ def main() -> int:
             continue
         lines.append(f"{p.code} {p.name}   {bar(p.done, p.total, 14)}  {p.done}/{p.total}")
         for t in p.tasks:
-            box = "✅" if t.done else "☐"
+            box = "✅" if t.done else ("◐" if t.started else "☐")
             head = f"  {box} {t.tid} {short(t.text)}"
             lines.append(head)
             # 证据核对
