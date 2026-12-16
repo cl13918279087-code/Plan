@@ -30,10 +30,19 @@ render_nginx() {
   elif [ ! -f "$MAP_FILE" ]; then
     : > "$MAP_FILE"
   fi
+  # 监听端口也不能被「不传就回默认」抹掉：本机 8080 常被别的服务占着，
+  # 演练时通常用 WEB_PORT=18088 起。若这次没传 WEB_PORT 就把已有的 18088
+  # 改回 8080，下一次 nginx reload 直接 bind 失败——而当前进程还跑着旧配置，
+  # 现场看上去一切正常，直到重启才发现。与灰度名单同理：改配置不该丢失运行期设定。
+  PORT="${WEB_PORT:-}"
+  if [ -z "$PORT" ] && [ -f "$OUT" ]; then
+    PORT="$(sed -n 's/^[[:space:]]*listen[[:space:]]*\([0-9]\{1,5\}\);.*$/\1/p' "$OUT" | head -1)"
+  fi
+  PORT="${PORT:-8080}"
   # 端口占位符必须一起渲染：模板写死 18080/18081，而 start.sh 允许换端口，
   # 两处不一致的表现是「实例起来了但 nginx 502」，且只在非默认端口复现。
   sed -e "s#/opt/cutplan#$DEPLOY_ROOT#g" \
-      -e "s#listen 80;#listen ${WEB_PORT:-8080};#" \
+      -e "s#listen 80;#listen ${PORT};#" \
       -e "s#@INSTANCE_1_PORT@#${INSTANCE_1_PORT:-18080}#g" \
       -e "s#@INSTANCE_2_PORT@#${INSTANCE_2_PORT:-18081}#g" \
       "$TEMPLATE" > "$OUT"
