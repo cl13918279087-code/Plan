@@ -6,6 +6,8 @@ import TaskTree from '@/components/tree/TaskTree.vue'
 import VirtualList from '@/components/common/VirtualList.vue'
 import ImpactDialog from '@/components/gantt/ImpactDialog.vue'
 import TaskDrawer from '@/components/gantt/TaskDrawer.vue'
+import ImportDialog from '@/components/common/ImportDialog.vue'
+import ExportDialog from '@/components/common/ExportDialog.vue'
 import { useGanttStore } from '@/stores/ganttStore'
 import { useTaskStore } from '@/stores/taskStore'
 import type { DragCommand } from '@/components/gantt/useDrag'
@@ -216,6 +218,16 @@ function cancelImpact(): void {
 /** 正在编辑的任务主键；null 表示抽屉关闭。 */
 const editingPk = ref<number | null>(null)
 
+// 导入 / 导出弹窗。导入落库后必须重拉树：不重拉，用户看到的还是导入前那张甘特，
+// 会以为导入没生效并重复导一遍。
+const showImport = ref(false)
+const showExport = ref(false)
+
+function onImported(): void {
+  // 弹窗本身不关：里面还显示着「新增 12、更新 3」的结果，关不关由用户决定
+  scheduleReload()
+}
+
 function onTaskClick(taskPk: number): void {
   editingPk.value = taskPk
 }
@@ -287,6 +299,8 @@ function onConflictCancel(): void {
         （{{ ganttStore.scaleSpec.pixelsPerHour }} 像素/小时）</span>
       <span class="muted">共 {{ taskStore.total }} 个任务，展开后 {{ taskStore.flatRows.length }} 行</span>
       <span v-if="committing" class="muted">处理中…</span>
+      <button class="secondary" data-test="open-import" @click="showImport = true">导入</button>
+      <button class="secondary" data-test="open-export" @click="showExport = true">导出</button>
     </div>
 
     <p v-if="banner" class="banner" data-test="reschedule-banner">{{ banner }}</p>
@@ -321,6 +335,15 @@ function onConflictCancel(): void {
       @confirm="confirmImpact"
       @cancel="cancelImpact"
     />
+
+    <ImportDialog
+      v-if="showImport"
+      :plan-id="planId"
+      @close="showImport = false"
+      @applied="onImported"
+    />
+
+    <ExportDialog v-if="showExport" :plan-id="planId" @close="showExport = false" />
 
     <ConflictDialog
       v-if="conflictCtx"

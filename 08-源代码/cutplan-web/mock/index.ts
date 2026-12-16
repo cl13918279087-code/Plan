@@ -115,6 +115,9 @@ function send(res: ServerResponse, status: number, body: string): void {
   res.end(body)
 }
 
+/** 导出轮询计数器：让 Mock 能把 PENDING/RENDERING → SUCCEEDED 真的走过去。 */
+let mockExportPolls = 0
+
 /** 处理一条请求；返回 true 表示已处理。 */
 function handle(res: ServerResponse, url: URL): boolean {
   const path = url.pathname.replace(/^\/api\/v1/, '')
@@ -141,6 +144,47 @@ function handle(res: ServerResponse, url: URL): boolean {
     }))
     return true
   }
+  // 导入 / 导出（A-15 ~ A-18）。Mock 只回固定结果：这里不解析 multipart，
+  // 目的是让前端把「看差异 → 确认 → 应用」的交互跑通，不是在本地验解析逻辑。
+  if (/^\/plans\/\d+\/imports$/.test(path)) {
+    send(res, 200, envelope({
+      jobId: 101,
+      previewToken: 'mock-preview-token',
+      creates: 3,
+      updates: 1,
+      ignores: 0,
+      deletes: 0,
+      errorRows: 1,
+      errorCount: 1,
+      errors: [{ row: 12, column: '工期', message: '不是数字' }],
+    }))
+    return true
+  }
+  if (/^\/imports\/\d+\/apply$/.test(path)) {
+    send(res, 200, envelope({ created: 3, updated: 1, ignored: 0, deleted: 0 }))
+    return true
+  }
+  if (/^\/plans\/\d+\/exports$/.test(path)) {
+    mockExportPolls = 0
+    send(res, 200, envelope({
+      jobId: 202, status: 'PENDING', totalRows: null, errorMessage: null, downloadUrl: null,
+    }))
+    return true
+  }
+  if (/^\/exports\/\d+$/.test(path)) {
+    // 第一次查还在渲染，第二次就成功——前端轮询代码在 Mock 下也能真实跑到两个态
+    mockExportPolls += 1
+    const done = mockExportPolls > 1
+    send(res, 200, envelope({
+      jobId: 202,
+      status: done ? 'SUCCEEDED' : 'RENDERING',
+      totalRows: done ? 128 : null,
+      errorMessage: null,
+      downloadUrl: done ? '/api/v1/exports/202/download' : null,
+    }))
+    return true
+  }
+
   if (/^\/plans\/\d+\/tasks$/.test(path)) {
     send(res, 200, envelope(mockTasks(planId)))
     return true
