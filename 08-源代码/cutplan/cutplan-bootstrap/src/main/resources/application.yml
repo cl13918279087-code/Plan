@@ -82,7 +82,12 @@ cutplan:
   security:
     # 计划级授权模式（T-S5-05）：enforce 拒绝 / audit 只记日志 / off 不判。
     # 灰度期用 audit 摸影响面，生产必须 enforce——上线检查项见部署手册 T-S5-07。
-    plan-access: ${PLAN_ACCESS_MODE:audit}
+    #
+    # 默认 enforce（D-23，2026-12-16 从零拉起验证发现）：此前默认 audit，与
+    # WebSecurityConfig 的 @Value 默认值 enforce 不一致。直接 java -jar 启动
+    # （不经 start.sh）时全系统不鉴权，匿名可读写任何计划；默认值必须是
+    # fail-closed。audit 只能由显式环境变量打开，不能是漏配的结果。
+    plan-access: ${PLAN_ACCESS_MODE:enforce}
     user-header: X-User-Id
   undo:
     max-steps: 20
