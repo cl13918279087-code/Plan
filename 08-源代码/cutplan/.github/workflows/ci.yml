@@ -50,6 +50,12 @@ jobs:
       - name: Gate 6 - error code placeholders
         run: python3 scripts/tools/check_errorcode_args.py
 
+      # 门禁 7：shell 变量紧跟非 ASCII 字符（D-24）。UTF-8 locale 下 bash 把全角标点
+      # 当变量名的一部分，`echo "实例 $N：..."` 在 set -u 下直接 unbound variable 退出；
+      # 本机 C locale 复现不出来，一上 Linux 服务器（LANG=en_US.UTF-8）全线启动失败。
+      - name: Gate 7 - shell variable lint
+        run: sh scripts/tools/lint_shell_vars.sh
+
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4

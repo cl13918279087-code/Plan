@@ -30,8 +30,13 @@ render_nginx() {
   elif [ ! -f "$MAP_FILE" ]; then
     : > "$MAP_FILE"
   fi
-  sed "s#/opt/cutplan#$DEPLOY_ROOT#g; s#listen 80;#listen ${WEB_PORT:-8080};#" \
-    "$TEMPLATE" > "$OUT"
+  # 端口占位符必须一起渲染：模板写死 18080/18081，而 start.sh 允许换端口，
+  # 两处不一致的表现是「实例起来了但 nginx 502」，且只在非默认端口复现。
+  sed -e "s#/opt/cutplan#$DEPLOY_ROOT#g" \
+      -e "s#listen 80;#listen ${WEB_PORT:-8080};#" \
+      -e "s#@INSTANCE_1_PORT@#${INSTANCE_1_PORT:-18080}#g" \
+      -e "s#@INSTANCE_2_PORT@#${INSTANCE_2_PORT:-18081}#g" \
+      "$TEMPLATE" > "$OUT"
 
   # 全量形态（GRAY_MODE=full）：把实例 2 也拉进稳定池，并把灰度名单清空。
   # 不这么做的话，全量上线后稳定池仍只有实例 1 一个后端——它一挂全站 502，
@@ -39,11 +44,11 @@ render_nginx() {
   if [ "${GRAY_MODE:-gray}" = "full" ]; then
     # 不用 sed -i（BSD 要跟空参数、GNU 不要），改完再 mv，两个平台都能跑
     sed \
-      -e 's#^    \# CUTPLAN_STABLE_EXTRA.*#    server 127.0.0.1:18081 max_fails=3 fail_timeout=10s;#' \
+      -e "s#^    \# CUTPLAN_STABLE_EXTRA.*#    server 127.0.0.1:${INSTANCE_2_PORT:-18081} max_fails=3 fail_timeout=10s;#" \
       "$OUT" > "$OUT.tmp" && mv -f "$OUT.tmp" "$OUT"
     # 全量后灰度名单必须清空：留着等于“全部用户又被打回实例 1”
     : > "$MAP_FILE"
-    echo "全量形态：稳定池 = 18080 + 18081，灰度名单已清空"
+    echo "全量形态：稳定池 = ${INSTANCE_1_PORT:-18080} + ${INSTANCE_2_PORT:-18081}，灰度名单已清空"
   fi
 
   # 模板是一段「可 include 到 http{} 的片段」（生产上 cp 进 conf.d 就行，
@@ -75,10 +80,10 @@ render_nginx() {
 
   echo "已渲染：$OUT"
   COUNT="$(grep -c . "$MAP_FILE" 2>/dev/null || true)"
-  echo "灰度名单：$MAP_FILE（${COUNT:-0} 条）"
+  echo "灰度名单：${MAP_FILE}（${COUNT:-0} 条）"
   echo "演练用壳：$WRAP"
   echo "校验：nginx -t -c $WRAP -p $OUT_DIR"
-  echo "启动：nginx -c $WRAP -p $OUT_DIR　停止：nginx -s stop -c $WRAP -p $OUT_DIR"
+  echo "启动：nginx -c $WRAP -p ${OUT_DIR}　停止：nginx -s stop -c $WRAP -p $OUT_DIR"
 }
 
 case "${1:-}" in

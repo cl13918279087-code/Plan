@@ -25,14 +25,14 @@ if [ -f "$PID_FILE" ] && is_alive "$(cat "$PID_FILE")"; then
   exit 1
 fi
 
-echo "启动实例 $N：port=$PORT jar=$JAR"
+echo "启动实例 ${N}：port=$PORT jar=$JAR"
 
 # 端口预检（E-4）：上次的进程被 kill 掉了但 pid 文件丢了时，新实例会因端口占用
 # 启动即退出，日志里一大堆栈看不出原因。先直说谁占着。
 if command -v lsof >/dev/null 2>&1; then
   OCCUPIED="$(lsof -ti tcp:"$PORT" 2>/dev/null | tr '\n' ' ')"
   if [ -n "$OCCUPIED" ]; then
-    echo "端口 $PORT 已被占用（pid $OCCUPIED），先确认是不是遗留进程再启" >&2
+    echo "端口 $PORT 已被占用（pid ${OCCUPIED}），先确认是不是遗留进程再启" >&2
     exit 1
   fi
 fi
@@ -48,7 +48,7 @@ nohup "$JAVA_BIN" $JAVA_OPTS -jar "$JAR" >> "$LOG_FILE" 2>&1 &
 
 PID=$!
 echo $PID > "$PID_FILE"
-echo "pid $PID，日志 $LOG_FILE"
+echo "pid ${PID}，日志 $LOG_FILE"
 
 # 等就绪：只认本次新增日志里的 Started，不认端口能连——端口能连时 Flyway 可能还没跑完
 i=0

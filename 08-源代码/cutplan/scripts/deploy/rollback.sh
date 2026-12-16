@@ -54,5 +54,18 @@ echo "== 起两个实例"
 ./start.sh 1
 ./start.sh 2
 
+# 退出码 2 = 实例健康但计划/成员未初始化（空库或新环境）。
+# 这种情况回滚本身是成功的：进程起来了、库通了，只是没有业务数据可探。
+# 一律当失败会让「空库演练」永远回滚不过，一律当成功又会掩盖真故障——所以分开处理。
+set +e
 ./healthcheck.sh
-echo "== 回滚完成：$(readlink -f "$CURRENT")"
+HC=$?
+set -e
+if [ "$HC" -eq 0 ]; then
+  echo "== 回滚完成：$(readlink -f "$CURRENT")"
+elif [ "$HC" -eq 2 ]; then
+  echo "== 回滚完成（实例健康，但计划/成员未初始化，未做业务探活）：$(readlink -f "$CURRENT")"
+else
+  echo "== 回滚后探活失败，请人工介入（current 已指向 $(readlink -f "$CURRENT")）" >&2
+  exit 1
+fi

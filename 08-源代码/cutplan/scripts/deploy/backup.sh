@@ -26,5 +26,5 @@ else
 fi
 
 SIZE="$(du -h "$OUT" | awk '{print $1}')"
-echo "完成：$OUT（$SIZE）"
+echo "完成：${OUT}（${SIZE}）"
 echo "$OUT"

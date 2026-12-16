@@ -57,13 +57,13 @@ if ! is_alive "$PID"; then
 fi
 
 if [ "$MODE" = "--force" ]; then
-  echo "强制停止实例 $N（$PID）"
+  echo "强制停止实例 ${N}（${PID}）"
   kill -9 "$PID" 2>/dev/null || true
   rm -f "$PID_FILE"
   exit 0
 fi
 
-echo "优雅停止实例 $N（$PID），最多等 30 秒"
+echo "优雅停止实例 ${N}（${PID}），最多等 30 秒"
 kill "$PID"
 i=0
 while [ $i -lt 30 ]; do

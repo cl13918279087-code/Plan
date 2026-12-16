@@ -103,7 +103,7 @@ case "$cmd" in
       echo "--- 实际生效的 map 段 ---"
       sed -n '/^map .*cutplan_pool/,/^}/p' "$CONF"
     else
-      echo "（尚未渲染 $CONF，先跑 ./release_web.sh --render）"
+      echo "（尚未渲染 ${CONF}，先跑 ./release_web.sh --render）"
     fi
     ;;
   promote)
