@@ -36,9 +36,9 @@ for P in "$INSTANCE_1_PORT" "$INSTANCE_2_PORT"; do
   [ -n "$CODE" ] || CODE=000
   if [ "$CODE" = "200" ]; then
     UP=$((UP + 1))
-    add "- 实例 $P：200"
+    add "- 实例 ${P}：200"
   else
-    add "- 实例 $P：**$CODE**"
+    add "- 实例 ${P}：**${CODE}**"
     FAIL=1
   fi
 done
@@ -62,6 +62,8 @@ metric() {
   # $1=端口 $2=指标名 $3=标签过滤(可空)
   # 取最后一个字段当值：标签值里可能带空格（如 id="G1 Eden Space"），
   # 按 $2 取值会拿到 "Eden" 这类碎片，求和应用 $NF。
+  # 注意：中文标点紧跟变量时必须写 ${VAR}——UTF-8 locale 下全角逗号/冒号会被
+  # bash 当成变量名的一部分，`$P：` 直接报 "P？: unbound variable"。
   curl -s --max-time 10 "http://127.0.0.1:$1/actuator/prometheus" 2>/dev/null \
     | grep "^$2" | grep "${3:-}" | awk '{s += $NF} END {if (NR == 0) print "NA"; else printf "%.0f", s}'
 }
