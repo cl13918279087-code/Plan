@@ -53,6 +53,18 @@ public class TaskQueryService {
     }
 
     /**
+     * 任务所属计划；任务不存在时抛 E30222（与锁接口一致口径）。
+     *
+     * <p>只为「写完之后要广播到哪个计划频道」而存在：删除/移动的返回值里
+     * 拿不到 planId，而广播又必须在控制器发生。
+     */
+    public Long planIdOf(Long taskPk) {
+        return taskRepo.findById(taskPk)
+            .orElseThrow(() -> new BusinessException(ErrorCode.E30222))
+            .planId();
+    }
+
+    /**
      * 列表查询：整棵树的扁平视图，按 WBS 顺序。
      *
      * <p>甘特与导出都从这里取数：它们需要的是「一排完整的行」，

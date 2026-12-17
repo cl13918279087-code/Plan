@@ -84,6 +84,12 @@ public class TaskController {
         @Valid @RequestBody CreateTaskRequest req) {
         CreateTaskCommand cmd = req.toCommand(planId);
         TaskCommandService.TaskCreated created = commandService.create(cmd, parseUser(userId));
+        // 新建也要广播：否则别人开着同一计划看不到新行，只能手动刷新
+        eventBus.publish(planId, PlanEvent.TASK_STRUCTURE_CHANGED, PlanEvent.payload(
+            "parentPk", req.parentPk() == null ? 0L : req.parentPk(),
+            "affectedTaskCount", 1,
+            "taskPk", created.taskPk(),
+            "operatorId", userId == null ? "" : userId));
         return ResponseEntity.status(HttpStatus.CREATED)
             .body(ApiResponse.ok(created, TraceIdFilter.current()));
     }
@@ -105,8 +111,15 @@ public class TaskController {
 
     /** A-04：删除任务及其子树。 */
     @DeleteMapping("/tasks/{taskPk}")
-    public ApiResponse<Object> delete(@PathVariable Long taskPk) {
+    public ApiResponse<Object> delete(@PathVariable Long taskPk,
+                                      @RequestHeader(value = "X-User-Id", required = false) String userId) {
+        // 先取 planId：删完就查不到了，而广播要知道推到哪个频道
+        Long planId = queryService.planIdOf(taskPk);
         int affected = commandService.delete(taskPk);
+        eventBus.publish(planId, PlanEvent.TASK_STRUCTURE_CHANGED, PlanEvent.payload(
+            "affectedTaskCount", affected,
+            "deletedTaskPk", taskPk,
+            "operatorId", userId == null ? "" : userId));
         return ApiResponse.ok(java.util.Map.of("affectedTaskCount", affected),
             TraceIdFilter.current());
     }
@@ -118,6 +131,10 @@ public class TaskController {
                                     @Valid @RequestBody MoveTaskRequest req) {
         TaskStructureService.TaskMoved moved =
             structureService.move(taskPk, req.toCommand(), parseUser(userId));
+        eventBus.publish(queryService.planIdOf(taskPk), PlanEvent.TASK_STRUCTURE_CHANGED,
+            PlanEvent.payload("taskPk", taskPk, "wbsCode", moved.wbsCode(),
+                "affectedTaskCount", moved.affectedTaskCount(),
+                "operatorId", userId == null ? "" : userId));
         return ApiResponse.ok(moved, TraceIdFilter.current());
     }
 
