@@ -177,6 +177,25 @@ else
         fi
         if ( cd "$SRC/08-源代码/cutplan" && $MVN -o -B -q $GOAL > "$LOG" 2>&1 ); then
             pass "解包后 $GOAL 成功（新环境可构建）"
+            # -q 把测试统计吞了，但「验证过」必须有一个数字可查：
+            # 从报告 XML 里把总数拉出来，省得交接时只能听一句「跑过了」。
+            if [ "$MODE" = "full" ]; then
+                STATS="$(find "$SRC/08-源代码/cutplan" -path '*/target/*-reports/TEST-*.xml' -type f -print0 2>/dev/null \
+                    | xargs -0 awk 'match($0, /tests="[0-9]+"/) { t += substr($0, RSTART + 7, RLENGTH - 8) }
+                                    match($0, /failures="[0-9]+"/) { f += substr($0, RSTART + 10, RLENGTH - 11) }
+                                    match($0, /errors="[0-9]+"/) { e += substr($0, RSTART + 8, RLENGTH - 9) }
+                                    END { printf "%d %d %d", t, f, e }' 2>/dev/null)"
+                T="$(printf '%s' "$STATS" | cut -d' ' -f1)"
+                FF="$(printf '%s' "$STATS" | cut -d' ' -f2)"
+                EE="$(printf '%s' "$STATS" | cut -d' ' -f3)"
+                if [ -n "$T" ] && [ "$FF" = 0 ] && [ "$EE" = 0 ]; then
+                    pass "测试全绿：${T} 例，0 失败 0 错误"
+                elif [ -n "$T" ]; then
+                    fail "测试有红：${T} 例，失败 $FF，错误 $EE"
+                else
+                    skip "拉不到测试统计（报告目录不在预期位置）"
+                fi
+            fi
         else
             fail "解包后 $GOAL 失败，日志尾部："
             tail -15 "$LOG" | sed 's/^/       /'
