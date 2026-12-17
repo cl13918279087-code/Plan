@@ -23,6 +23,7 @@ def main():
 
     plans = []  # (plan_id, code, name, calendar_id, created_by)
     write_plans(w, plans)
+    write_members(w)
     write_tasks_5000(w)
     write_deps(w)
     write_tasks_100k(w)
@@ -51,6 +52,22 @@ def write_plans(w, plans):
     wp = "'[{\"start\":\"00:00:00\",\"end\":\"23:59:00\"}]'::jsonb"
     w(f"(1,1,'7x24',1440,'{{1,2,3,4,5,6,7}}',{wp},'{{}}',1,1),\n")
     w(f"(2,2,'7x24',1440,'{{1,2,3,4,5,6,7}}',{wp},'{{}}',1,1);\n")
+
+
+def write_members(w):
+    """重建成员角色（TRUNCATE 会一并清掉）。
+
+    <p>必须有 OWNER：基线发布/撤销只对 OWNER 开放（PlanRole.canManageBaseline），
+    而此前种子只靠手工插过 EDITOR/VIEWER，重播一次就全没了——
+    联调时表现为基线接口一律 E10003，看起来像权限 bug，其实是没有数据。
+    """
+    w("INSERT INTO plan_member (plan_id, user_id, role, data_scope, created_by) VALUES\n")
+    rows = []
+    for plan_id in (1, 2):
+        rows.append(f"({plan_id},5001,'OWNER','ALL',1)")
+        rows.append(f"({plan_id},5002,'VIEWER','ALL',1)")
+        rows.append(f"({plan_id},5003,'EDITOR','ALL',1)")
+    w(",\n".join(rows) + ";\n")
 
 
 def write_tasks_5000(w):
