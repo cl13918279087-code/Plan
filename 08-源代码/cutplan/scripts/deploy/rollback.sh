@@ -38,9 +38,32 @@ if [ -n "$DB_FILE" ]; then
   echo "== 先把当前库再备一份（回滚本身也要能回滚）"
   ./backup.sh pre-rollback
   echo "== 恢复数据库：$DB_FILE"
-  # --clean 先删对象再建，避免「表已存在」半途失败
+  # --clean 先删对象再建，避免「表已存在」半途失败。
+  #
+  # 但这里**不能**让 pg_restore 的非零退出码直接中断脚本（教训来自 L-09 库快照演练）：
+  # audit_log 是分区表，子分区 **继承** 父表的 audit_log_YYYYMM_pkey 主键；
+  # pg_restore --clean 会对子表发 `DROP CONSTRAINT IF EXISTS ..._pkey`，PG 回
+  # "cannot drop inherited constraint"，于是 pg_restore 最终返回 1。
+  # 若在 `set -eu` 下放任它中断，会出现最糟的半途状态：库已被 --clean 清空并恢复成
+  # 备份点，而脚本没走到「停实例 / 切软链 / 起实例」——结果**数据回滚了、程序还是新版本**，
+  # 运维还看到一条失败信息，很可能忘了库已经动过。
+  # 所以：只容忍这一条已知噪音，其余任何错误照旧当失败退出。
+  RESTORE_LOG="${LOGS}/restore-$(date +%Y%m%d-%H%M%S).log"
+  mkdir -p "$LOGS"
+  RC=0
   pg_restore -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" \
-    --clean --if-exists --no-owner --no-privileges "$DB_FILE"
+    --clean --if-exists --no-owner --no-privileges "$DB_FILE" > "$RESTORE_LOG" 2>&1 || RC=$?
+  if [ "$RC" -ne 0 ]; then
+    UNEXPECTED="$(grep -E '(ERROR|错误)' "$RESTORE_LOG" \
+      | grep -v 'cannot drop inherited constraint' \
+      | grep -v '恢复过程中忽略的错误数' || true)"
+    if [ -n "$UNEXPECTED" ]; then
+      echo "== 恢复失败（日志 ${RESTORE_LOG}）：" >&2
+      printf '%s\n' "$UNEXPECTED" | head -20 >&2
+      exit 1
+    fi
+    echo "== 已知可容忍：分区子表继承主键使 --clean 报错（rc=${RC}），数据已重建；日志 ${RESTORE_LOG}"
+  fi
 fi
 
 echo "== 停两个实例"
