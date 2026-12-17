@@ -96,6 +96,21 @@ describe('BaselinePanel', () => {
     expect(wrapper.emitted('changed')).toHaveLength(1)
   })
 
+  it('首次发布时后端不回 revokedBaselineNo，提示不能出现 undefined', async () => {
+    // 真实响应：(non_null 序列化) 首次发布只有三个字段
+    listBaselines.mockResolvedValue([])
+    publishBaseline.mockResolvedValue({ baselineId: 1, baselineNo: 1, taskCount: 5012 })
+
+    const wrapper = await mountPanel()
+    await wrapper.get('[data-test="baseline-publish"]').trigger('click')
+    await flushPromises()
+
+    const notice = wrapper.get('[data-test="baseline-notice"]').text()
+    expect(notice).toContain('B1')
+    expect(notice).not.toContain('undefined')
+    expect(notice).not.toContain('同时撤销')
+  })
+
   it('发布失败原样展示后端原因（如计划下没有任务）', async () => {
     listBaselines.mockResolvedValue([])
     publishBaseline.mockRejectedValue(new Error('计划下没有任务，无法发布基线'))

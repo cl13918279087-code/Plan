@@ -61,8 +61,10 @@ async function publish(): Promise<void> {
   notice.value = ''
   try {
     const result = await publishBaseline(props.planId, publishReason.value.trim() || undefined)
+    // 后端 non_null 序列化：没有旧基线时 revokedBaselineNo 整个字段缺席
+    const revoked = result.revokedBaselineNo
     notice.value = `已发布基线 B${result.baselineNo}（${result.taskCount} 个任务）`
-      + (result.revokedBaselineNo === null ? '' : `，同时撤销了 B${result.revokedBaselineNo}`)
+      + (revoked === undefined || revoked === null ? '' : `，同时撤销了 B${revoked}`)
     publishReason.value = ''
     await load()
     emit('changed')

@@ -14,7 +14,11 @@ import { request } from './client'
 /** 基线状态：ACTIVE 生效中，REVOKED 已撤销。 */
 export type BaselineStatus = 'ACTIVE' | 'REVOKED'
 
-/** 基线摘要（列表用，不含快照正文——快照是几十 MB 的 JSON）。 */
+/** 基线摘要（列表用，不含快照正文——快照是几十 MB 的 JSON）。
+ *
+ * <p>撤销类字段在未撤销时由后端 non_null 序列化省略，可能是 undefined，
+ * 展示侧一律用 `?? '—'`，不要判 `=== null`。
+ */
 export interface BaselineSummary {
   baselineId: number
   baselineNo: number
@@ -27,12 +31,15 @@ export interface BaselineSummary {
   revokeReason: string | null
 }
 
-/** 发布结果：revokedBaselineNo 非空表示这次发布顺带撤销了旧基线。 */
+/** 发布结果：revokedBaselineNo 有值表示这次发布顺带撤销了旧基线。
+ *
+ * <p>注意字段可能整个缺席（后端 non_null 序列化），所以既要判 null 也要判
+ * undefined——只判 null 会把「没有旧基线」渲染成「同时撤销了 Bundefined」。 */
 export interface BaselinePublished {
   baselineId: number
   baselineNo: number
   taskCount: number
-  revokedBaselineNo: number | null
+  revokedBaselineNo?: number | null
 }
 
 /** A-13：发布基线（自动撤销旧基线）。 */
