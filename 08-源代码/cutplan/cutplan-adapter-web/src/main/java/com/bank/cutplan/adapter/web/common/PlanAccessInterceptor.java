@@ -182,6 +182,15 @@ public class PlanAccessInterceptor implements HandlerInterceptor {
             return jobId == null ? null : importJobRepository.findById(jobId)
                 .map(j -> j.planId()).orElse(null);
         }
+        // 最后兜底：{@code ?planId=} 查询参数。
+        // /tasks/locks 这类「资源集合 + 计划过滤」的接口路径里没有 planId，
+        // 只靠上面几条正则就会当成「非计划范围」直接放行——E-06 实测陌生人
+        // 能拿到任意计划的全量锁持有者名单。查询参数只能让判定更严，不会放宽，
+        // 所以当兜底用是安全的。
+        Long fromQuery = toLong(request.getParameter("planId"));
+        if (fromQuery != null) {
+            return fromQuery;
+        }
         return null;
     }
 
