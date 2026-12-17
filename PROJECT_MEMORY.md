@@ -269,6 +269,7 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 - D-13 计划列表接口 —— ✅（2026-12-16 实现并真机验证；**补而不滥**：只开 `GET /api/v1/plans`（按成员过滤+分页，`page` 默认 1、`size` 默认 20 上限 100，返回 `{total, items}`，每行带 `role`）与已有的 `GET /plans/{planId}`，不加计划写入口——写属于计划管理流程。**分层落地**：读模型端口 `PlanListRepository` 放 domain（`PlanRepository` 注释已声明不做条件查询，不硬塞）；`PlanListMapper` 的 `JOIN plan_member` + `LIMIT/OFFSET` 写在 SQL 里（查全表再内存筛会把不该看的计划读进 JVM）；infrastructure 实现 + `TaskWiring` 装配。**契约同步修前端**：`src/api/plan.ts` 改为按 `PlanPage{total,items}` 解包（原按裸数组，D-14 同款坑），`planStore` 增 `total`，mock 同步改形状。**实测**：成员 5001 → total=2；非成员 1 → total=0 空表；无身份头 → 403 `E10003`（消息用短名词「查看」，避免拼成半句话）。构建 575 例全绿（含 ArchUnit）。**同时抓出 E-4 部署脚本缺陷**：`switch.sh` 启动失败后不退出，继续跑探活，而 200 来自还占着端口的旧进程 → 谎报「全部实例探活通过」。已修（三分支 `|| exit 1`、healthcheck 加 pid 存活校验、start.sh 启动前 `lsof` 预检端口），负向测试退出码 1）
 
 ### 提交链（新→旧）
+**2026-12-17 15:47（E 组真实链路验证补强，新线）**：`52fac95` E-01 撤销执行路径真库演练 16/16 通过 + `seed_first_plan.sh` 工作时段修复（L-34 闭环）→ `8f78477` verify_host.sh → `e4e48f3` L-14 文档`
 2026-12-17 08:15 前端入口补齐四片：`d755386` A-06 公式值落树表 → `3285002` B 组差距报告 → `ba8f9cb` A-05 冒烟回填 → `630fb3b` 种子补成员(OWNER) → `c993268` 公式花括号示例 → `6d7472f` non_null 缺字段修正 → `235c93f` A-04 公式列面板 → `3380b8b` A-03 基线面板 → `1b65466` A-02 撤销入口 → `974f385` A-01 导出弹窗 mock 清零 → `827655c` 部署脚本自检 selftest_deploy.sh + Gate 7 收敛 → `9eaa0ad` 台账 V1.7/手册/记忆回填 → `931d955` D-26/D-27/D-28 导入导出分时精度与自读（后端）→ `346efab` 前端导入/导出弹窗 + 甘特入口→ 之前：`af05b4d` D-25 探活、`ad3f9fc` 台账 V1.6、`22f094f` 详细设计口径、`ead21c8` D-24 shell 变量 + Gate 7
 S6（2026-12-16）：`56f8250` CR-8 重归档 + 解包验证 → `be14f41` D-23 改进项 1（默认值单点 + SecurityDefaultsTest，687 例）→ `4e606a5` 复盘 + 值守脚本 + 陪跑方案 → `9fca720` 交接清单与 S6-04 记录 → `b3a6583` S6-04 归档与从零拉起验证（D-23 默认 fail-closed + L-23 首计划脚本）
 **归档基线**：`be14f41` → `交付归档/cutplan-be14f41-src.tar.gz`（SHA256 `1c2a827c…6845a`，1.1MB/852 文件）+ zip 备选；从归档包解出跑 `mvn -o verify -DskipITs=false` = 687 例全绿。归档只在里程碑重打，校验和见 `交付归档/SHA256SUMS`。
@@ -283,6 +284,11 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
 ---
 
 ## 8. 下一步（按序执行）
+
+0. **2026-12-17 15:31 起：E 组「真实链路验证补强」（当前主线）**：剩余自研工作已无功能缺口，全部转到「只有单测/Mock 证据」的写路径上做真实环境验证，共 8 片（细化文档 §五）。
+   - **E-01 ✅ 已完成（`52fac95`）**：`scripts/e2e/undo_execute_drill.py` 真库跑通撤销执行全链路 **16/16**（建计划→建任务→重算预览/应用→撤销预览/执行），并验证关键语义「撤销产物不入栈」（二次预览 `E30404`，连点撤销不会弹回）。记录见 `07-实施计划/投产分时计划系统_撤销执行路径真库演练_E-01_V1.0.md`。
+   - **E-01 顺带暴露三个真问题**：L-34 首计划 `work_periods='[]'` 不可排程（已修闭环）；L-35 压测种子显式 id 压掉序列（已手工 setval，待脚本固化）；**L-36 部署包陈旧**——`current` 指向 `20261216-160118`，其 `AND AND` 使重算应用必 500，源码已在 `3bee0b3` 修但未重新发布；本次改用 07:33 最新构建起 **18082** 实例验证。
+   - **下一片**：E-02 导入/导出弹窗浏览器彩排（`scripts/e2e/ui_io_smoke.cjs`）；随后 E-03 编辑锁双身份 → E-04 WS 补发 → E-05 大数据甘特 → E-06 越权矩阵 → E-07 错误码回显 → E-08 收口归档；**E-09 压测种子 setval**、**E-10 切 current + 重启 + 写进巡检**已据 L-35/L-36 插入。
 
 0. **2026-12-17 前端入口补齐（A 组四片已完成）**：撤销入口（AC-21）、基线面板（F-4.9.1）、公式列面板（F-4.5.3）均已接入甘特工具栏，前端 **190 例 + typecheck + build 全绿**；真实实例 HTTP 走查另修三处契约偏差（L-30）。**剩余可自主推进的下一组**：B-01 自定义列能力差距报告、B-02 基线对比视图差距报告（两者都只出报告，不直接开发），然后 C 组到期核对。
    - 单测覆盖：`UndoDialog.spec.ts` 5 例、`BaselinePanel.spec.ts` 7 例、`FormulaPanel.spec.ts` 6 例、`useFormulaValues.spec.ts` 4 例，树表新增 2 例（公式格里缺值显示「—」）；前端合计 **196 例**。
@@ -401,6 +407,10 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
 - **D-23 默认不鉴权（2026-12-16 修，`b3a6583`）**：`application.yml` 的 `plan-access` 默认 `audit`，`WebSecurityConfig` 的 `@Value` 兜底 `enforce`，两处不一致 → 裸 `java -jar` 启动全系统不鉴权。默认改 `enforce`。
 - **D-23 改进项 1 落地（2026-12-16 同日）**：`WebSecurityConfig` 的 `@Value` 去掉默认值（默认值只允许在 yml 定义一处，缺失即启动失败）；`user-header` 改 `${USER_HEADER:X-User-Id}`；新增回归用例 `SecurityDefaultsTest` 钉住这两条。`mvn -o clean verify` BUILD SUCCESS，bootstrap 用例 10→12、全量 685→687。
 - **D-26/D-27/D-28 导入导出时间精度三连（2026-12-17 修，`931d955`）**：同一根因——io 链路把时间当日期。① 导入 `plan_start/plan_finish` 截成 `LocalDate`，同行开始/结束都变 00:00 → 恒报「开始必须早于结束」，且落库全掉零点；② `ImportController` 的 `errorCount` 只算解析错误、`diff.errors()` 含业务校验错误，**两套口径导致前端放行后后端 E30612**；③ 导出写 `yyyy-mm-dd` 单元格格式，导回后时间全丢（导出→改→导回是最常用批量改期路径）；④ `SheetData.CANDIDATE_ROWS=3` 而默认模板表头在第 4 行 → **系统自己导出的文件自己读不回来**（E30601）。修法：新增 `CellType.DATETIME`（只填日期仍按零点、回写仍是纯日期，旧模板行为不变）+ `toInstant` 双写法 + 导出 `yyyy-mm-dd hh:mm` + `CANDIDATE_ROWS` 3→10 + `errorCount` 与 `errors` 同源。实测：导入 `creates=2/errors=0`、库内 20:00→21:00 与 21:00→21:30；导出 5012 行 164KB 带分钟；**导出文件回传导入 `ignores=5012 / errors=0`**。全量 `mvn test` BUILD SUCCESS。
+- **L-34 首计划 `work_periods='[]'` 不可排程（2026-12-17 修，`52fac95`）**：`seed_first_plan.sh` 给 7×24 日历写空工作时段，预览报 `E10001 工作时段不能为空`。全新环境拉起后第一个计划「建得出来、算不出来」，实施人员会误判成部署失败。已改为 `[{"start":"00:00:00","end":"23:59:00"}]`。教训：**任何「从零拉起」脚本必须跑一次真实业务动作才算验证过**。
+- **L-36 部署包陈旧 → `AND AND` 500（2026-12-17 发现）**：`TaskMapper.xml` 的 `notDeletedOfT` 自带 `AND`、调用处又拼一个，`3bee0b3` 已修；但 `deploy-drill/current` 仍指 `releases/20261216-160118`，实跑 `/reschedule/apply` 必 500。教训：**验证前先确认实例版本 vs HEAD**，否则可能在验一个已修缺陷。本次改用 07:33 最新构建起 18082 验证。E-10 处置。
+- **L-35 压测种子未 setval（2026-12-17 发现）**：显式 id 灌 plan/plan_calendar/plan_member 却不推序列，重播后再建计划必撞 `plan_pkey`（`plan_id_seq.last_value=1`）。已手工 setval（plan=2/calendar=2/member=6），E-09 固化到种子脚本。
+- **写 E2E 脚本会踩的真库表名坑**：task 主键列是 `id`（不是 `pk`）；变更集表是 `sch_change_set`（无 `undoable` 列，可撤销 = `undone_by IS NULL AND cause <> 'UNDO'`）；创建任务返回 **201** 不是 200；预览/应用路径是 `/api/v1/plans/{id}/reschedule/preview|apply`、`/undo/preview|undo`。
 
 ---
 
