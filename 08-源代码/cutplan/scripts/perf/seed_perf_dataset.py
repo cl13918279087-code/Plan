@@ -29,7 +29,10 @@ def main():
     write_tasks_100k(w)
     w("COMMIT;\n")
     # 复制装载（COPY）写的是显式 id，不推进序列；不同步就会让下一条普通 INSERT
-    # 撞到 task_pkey 上——冒烟实跑就是这样炸出 500 的。生产做数据迁移同理。
+    # 撞到主键上——冒烟实跑就是这样炸出 500 的。生产做数据迁移同理。
+    # plan / plan_calendar 也写显式 id（plan_member 不写，走序列，无需补）。
+    w("SELECT setval('plan_id_seq', (SELECT COALESCE(MAX(id), 1) FROM plan));\n")
+    w("SELECT setval('plan_calendar_id_seq', (SELECT COALESCE(MAX(id), 1) FROM plan_calendar));\n")
     w("SELECT setval('task_id_seq', (SELECT COALESCE(MAX(id), 1) FROM task));\n")
     w("SELECT setval('task_id_seq_global', (SELECT MAX(task_id::bigint) FROM task));\n")
     w("SELECT setval('dependency_id_seq', (SELECT COALESCE(MAX(id), 1) FROM dependency));\n")
