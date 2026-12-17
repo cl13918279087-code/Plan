@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 import EditLockHint from '@/components/gantt/EditLockHint.vue'
 import type { LockView } from '@/composables/useEditLock'
+import { formatFormulaValue } from '@/composables/useFormulaValues'
+import type { FormulaColumnVO } from '@/api/formula'
 import type { TaskVO } from '@/types'
 
 /**
@@ -20,6 +22,10 @@ const props = defineProps<{
   loading: boolean
   /** 别人正持有这把锁（T-S3-10）：行内提示，不进弹窗。 */
   lock?: LockView | null
+  /** 要展示的公式列（A-06）：列由父层统一下发，保证每行格子对齐。 */
+  formulaColumns?: FormulaColumnVO[]
+  /** 本行的公式值；缺失表示尚未算出或该行没有值。 */
+  formulaValues?: Record<string, number | null>
 }>()
 
 const emit = defineEmits<{
@@ -29,6 +35,16 @@ const emit = defineEmits<{
 
 /** 缩进：顶级不缩，每深一层多 16px。 */
 const indent = computed(() => `${Math.max(0, (props.task?.level ?? 1) - 1) * 16}px`)
+
+/** 公式格：每个列都要占位，缺值时显示「—」——少一个格子会错列。 */
+const cells = computed(() => {
+  const cols = props.formulaColumns ?? []
+  return cols.map((col) => ({
+    key: col.fieldKey,
+    title: col.fieldName,
+    text: formatFormulaValue(props.formulaValues?.[col.fieldKey], col.decimals),
+  }))
+})
 </script>
 
 <template>
@@ -54,6 +70,13 @@ const indent = computed(() => `${Math.max(0, (props.task?.level ?? 1) - 1) * 16}
     <span v-if="task?.isMilestone" class="tree-node__badge" title="里程碑">◆</span>
     <EditLockHint v-if="lock" :lock="lock" compact />
     <span class="tree-node__duration">{{ task?.durationMinutes }} 分</span>
+    <span
+      v-for="cell in cells"
+      :key="cell.key"
+      class="tree-node__formula"
+      :data-test="`formula-${cell.key}`"
+      :title="`${cell.title}：${cell.text || '—'}`"
+    >{{ cell.text || '—' }}</span>
   </div>
 </template>
 
@@ -123,6 +146,16 @@ const indent = computed(() => `${Math.max(0, (props.task?.level ?? 1) - 1) * 16}
 .tree-node__duration {
   flex: 0 0 auto;
   color: #5b6472;
+  font-size: 12px;
+}
+
+/* 公式格：固定最小宽度 + 右对齐，数字列左对齐读起来永远对不上位 */
+.tree-node__formula {
+  flex: 0 0 auto;
+  min-width: 64px;
+  text-align: right;
+  color: #1f3864;
+  font-family: "SF Mono", Menlo, Consolas, monospace;
   font-size: 12px;
 }
 </style>

@@ -110,6 +110,30 @@ describe('任务树虚拟滚动', () => {
     expect(codes[0]).toBe(store.flatRows.map((pk) => store.get(pk)?.wbsCode)[0])
   })
 
+  it('公式列：按列渲染值，缺值显示「—」且每行格子数与列数一致', async () => {
+    setup(3)
+    const columns = [
+      { id: 1, fieldKey: 'float_days', fieldName: '浮动天数', expression: 'DAYS({a},{b})', decimals: 1, sortNo: 0, formulaVersion: 1 },
+      { id: 2, fieldKey: 'pct', fieldName: '占比', expression: '{progress}', decimals: 0, sortNo: 1, formulaVersion: 1 },
+    ]
+    const values = new Map<number, Record<string, number | null>>([[1000, { float_days: 2.5 }]])
+
+    const wrapper = mount(TaskTree, { props: { planId: 1, formulaColumns: columns, formulaValues: values } })
+    await wrapper.vm.$nextTick()
+
+    const firstRow = wrapper.findAll('.tree-node')[0]
+    expect(firstRow.get('[data-test="formula-float_days"]').text()).toBe('2.5')
+    // 第二列对该行没有值：占位为「—」，不能少一个格子（否则后续行错列）
+    expect(firstRow.get('[data-test="formula-pct"]').text()).toBe('—')
+  })
+
+  it('没有公式列时不渲染公式格（默认行为不变）', async () => {
+    setup(2)
+    const wrapper = mount(TaskTree, { props: { planId: 1 } })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findAll('.tree-node__formula')).toHaveLength(0)
+  })
+
   it('挂载后按可见行查一次批量锁，不逐行发请求（T-S3-10 行级提示）', async () => {
     mockBatch.mockClear()
     mockBatch.mockResolvedValue([])

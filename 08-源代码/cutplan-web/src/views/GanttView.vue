@@ -18,6 +18,7 @@ import { createDependency } from '@/api/schedule'
 import type { TaskConflictPayload } from '@/types'
 import { moveTask, updateTask } from '@/api/task'
 import { useEditLock } from '@/composables/useEditLock'
+import { useFormulaValues } from '@/composables/useFormulaValues'
 import { useReschedule } from '@/composables/useReschedule'
 import { useWsStore, type WsEvent } from '@/stores/wsStore'
 
@@ -35,6 +36,8 @@ const props = defineProps<{ planId: string }>()
 
 const ganttStore = useGanttStore()
 const taskStore = useTaskStore()
+const { columns: formulaColumns, values: formulaValues, load: loadFormulaValues }
+  = useFormulaValues()
 const treeList = ref<InstanceType<typeof VirtualList> | null>(null)
 const loading = ref(false)
 const error = ref('')
@@ -48,6 +51,8 @@ onMounted(async () => {
   loading.value = true
   try {
     await taskStore.loadPlan(planId.value)
+    // 公式列值单独取：它只影响树里的附加列，算不出来也不该拖住甘特
+    void loadFormulaValues(planId.value)
     // 真实计划很少就在今天：视窗若不跟着任务走，用户打开甘特只能看到空时间轴。
     ganttStore.focusOn(
       taskStore.flatRows
@@ -328,7 +333,11 @@ function onConflictCancel(): void {
 
     <div v-else class="gantt-layout">
       <aside class="gantt-layout__tree">
-        <TaskTree :plan-id="planId" />
+        <TaskTree
+          :plan-id="planId"
+          :formula-columns="formulaColumns"
+          :formula-values="formulaValues"
+        />
       </aside>
       <div class="gantt-layout__body">
         <GanttCanvas :plan-id="planId" @scroll-sync="onScrollSync"
@@ -380,6 +389,7 @@ function onConflictCancel(): void {
       v-if="showFormula"
       :plan-id="planId"
       @close="showFormula = false"
+      @saved="loadFormulaValues(planId)"
     />
 
     <ConflictDialog

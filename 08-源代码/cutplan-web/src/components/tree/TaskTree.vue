@@ -4,6 +4,7 @@ import VirtualList from '@/components/common/VirtualList.vue'
 import TreeNode from './TreeNode.vue'
 import { useTaskStore } from '@/stores/taskStore'
 import { useEditLock } from '@/composables/useEditLock'
+import type { FormulaColumnVO } from '@/api/formula'
 
 /**
  * 任务树（T-S3-02）。
@@ -22,8 +23,14 @@ import { useEditLock } from '@/composables/useEditLock'
 const props = withDefaults(defineProps<{
   planId: number
   rowHeight?: number
+  /** 要展示的公式列（A-06）。空数组时行里不渲染任何额外格子。 */
+  formulaColumns?: FormulaColumnVO[]
+  /** 每行的公式值，key 是 taskPk。没有的行走「—」。 */
+  formulaValues?: Map<number, Record<string, number | null>>
 }>(), {
   rowHeight: 32,
+  formulaColumns: () => [],
+  formulaValues: () => new Map<number, Record<string, number | null>>(),
 })
 
 const taskStore = useTaskStore()
@@ -136,6 +143,8 @@ onBeforeUnmount(() => {
           :collapsed="taskStore.collapsed.has(taskStore.flatRows[index])"
           :loading="loadingPks.has(taskStore.flatRows[index])"
           :lock="lockedByOther(taskStore.flatRows[index])"
+          :formula-columns="props.formulaColumns"
+          :formula-values="props.formulaValues.get(taskStore.flatRows[index])"
           @toggle="onToggle"
           @select="onSelect"
         />
