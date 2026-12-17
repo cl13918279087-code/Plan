@@ -7,7 +7,7 @@
 #
 # 用法：
 #   sh scripts/deploy/final_archive.sh              # 归档 HEAD，解包后编译验证
-#   sh scripts/deploy/final_archive.sh --full       # 解包后跑完整 verify（含真库 IT，慢）
+#   sh scripts/deploy/final_archive.sh --full       # 解包后跑完整 verify（含真库 IT，自建临时库，慢）
 #   sh scripts/deploy/final_archive.sh --out DIR    # 换输出目录（默认 <仓库>/交付归档）
 #   sh scripts/deploy/final_archive.sh --keep       # 保留解包目录，便于人工翻看
 #
@@ -101,7 +101,13 @@ pass "清单已写 $(basename "$MANIFEST")"
 
 # ---- 5. 解包验证：不看一眼解出来的东西，等于没验证 ----
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cutplan-archive-XXXXXX")" || { fail "mktemp 失败"; exit "$FAIL"; }
-cleanup() { [ "$KEEP" = 1 ] || rm -rf "$WORK"; }
+FULL_DB=""
+cleanup() {
+    # 临时库必须删：留下一个带 schema 的 cutplan_arch_* 库，下次 IT 会因
+    # 「relation plan already exists」集体报错，看起来像代码坏了。
+    [ -n "$FULL_DB" ] && dropdb -h 127.0.0.1 --if-exists "$FULL_DB" 2>/dev/null
+    [ "$KEEP" = 1 ] || rm -rf "$WORK"
+}
 trap cleanup EXIT INT TERM
 
 if tar -xzf "$TAR" -C "$WORK"; then
@@ -150,6 +156,21 @@ else
         LOG="$WORK/build.log"
         if [ "$MODE" = "full" ]; then
             GOAL="verify -DskipITs=false"
+            # 真库 IT 自己带 Flyway 迁移，**只能在全新 schema 上跑**：
+            # 拿在用的 cutplan_test 跑会集体报「relation plan already exists」，
+            # 看起来像代码坏了，实际是库脏了。所以临时建一个用完就删。
+            if command -v createdb >/dev/null 2>&1; then
+                FULL_DB="cutplan_arch_$(date +%H%M%S)$$"
+                if createdb -h 127.0.0.1 "$FULL_DB" 2>/dev/null; then
+                    GOAL="$GOAL -Dit.db.url=jdbc:postgresql://127.0.0.1:5432/$FULL_DB"
+                    pass "临时库 $FULL_DB 已建（用完即删）"
+                else
+                    FULL_DB=""
+                    skip "建不出临时库，IT 改跑默认 cutplan_test（库不干净会报 schema 已存在）"
+                fi
+            else
+                skip "没有 createdb，IT 改跑默认 cutplan_test"
+            fi
             say "      跑完整 verify（含真库 IT），可能要几分钟…"
         else
             GOAL="compile"
