@@ -191,7 +191,7 @@ else
                 if [ -n "$T" ] && [ "$FF" = 0 ] && [ "$EE" = 0 ]; then
                     pass "测试全绿：${T} 例，0 失败 0 错误"
                 elif [ -n "$T" ]; then
-                    fail "测试有红：${T} 例，失败 $FF，错误 $EE"
+                    fail "测试有红：${T} 例，失败 ${FF}，错误 ${EE}"
                 else
                     skip "拉不到测试统计（报告目录不在预期位置）"
                 fi

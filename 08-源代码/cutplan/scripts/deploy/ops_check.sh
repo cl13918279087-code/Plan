@@ -59,10 +59,10 @@ if [ -f "$CUR_JAR" ]; then
     is_alive "$PID" || { printf '实例 %s 版本      进程不在了（pid 文件残留）\n' "$N"; continue; }
     RUN_INODE="$(JAR_INODE_OF_PID "$PID")"
     if [ -z "$RUN_INODE" ]; then
-      echo "!! 实例 $N（pid $PID）找不到已打开的 jar，无法判定版本"; FAIL=1; continue
+      echo "!! 实例 ${N}（pid ${PID}）找不到已打开的 jar，无法判定版本"; FAIL=1; continue
     fi
     if [ "$RUN_INODE" != "$CUR_INODE" ]; then
-      echo "!! 实例 $N 打开的 jar 与 current 不一致（inode $RUN_INODE ≠ $CUR_INODE）——换包后必须重启（L-36/L-49）"
+      echo "!! 实例 ${N} 打开的 jar 与 current 不一致（inode ${RUN_INODE} ≠ ${CUR_INODE}）——换包后必须重启（L-36/L-49）"
       FAIL=1
     else
       printf '实例 %s 版本      与 current 一致\n' "$N"

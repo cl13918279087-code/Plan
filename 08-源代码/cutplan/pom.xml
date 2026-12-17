@@ -22,6 +22,7 @@
 
   <properties>
     <java.version>17</java.version>
+    <jacoco.version>0.8.12</jacoco.version>
     <maven.compiler.source>17</maven.compiler.source>
     <maven.compiler.target>17</maven.compiler.target>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -146,6 +147,83 @@
             <goals>
               <goal>check</goal>
             </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.jacoco</groupId>
+        <artifactId>jacoco-maven-plugin</artifactId>
+        <version>${jacoco.version}</version>
+        <configuration>
+          <excludes>
+            <!-- 生成的错误码常量表、启动类、DTO/请求响应体：无逻辑，算进来只会把覆盖率抬高 -->
+            <exclude>**/ErrorCode.class</exclude>
+            <exclude>**/*Application.class</exclude>
+            <exclude>**/dto/**</exclude>
+            <exclude>**/*Request.class</exclude>
+            <exclude>**/*Response.class</exclude>
+          </excludes>
+        </configuration>
+        <executions>
+          <!-- prepare-agent 只往 surefire 递 JVM 参数，不自己跑东西 -->
+          <execution>
+            <id>jacoco-prepare-agent</id>
+            <goals>
+              <goal>prepare-agent</goal>
+            </goals>
+          </execution>
+          <!-- 绑到 test 阶段出报告，开发本地 `mvn test` 就能看，不必等 verify -->
+          <execution>
+            <id>jacoco-report</id>
+            <phase>test</phase>
+            <goals>
+              <goal>report</goal>
+            </goals>
+          </execution>
+          <!-- IT（failsafe）跑在另一个 JVM。关键：**destFile 指向与单测同一份 jacoco.exec**，
+               两段数据自动累加，verify 后的报告就是「单测 + IT」的真实合并结果。
+               若分开写 jacoco-it.exec，两份报告无法直接相加（covered 可以加，missed 加就重了），
+               之前就是这么算错的——infrastructure 被算成 47%，实际 94%。 -->
+          <execution>
+            <id>jacoco-prepare-agent-integration</id>
+            <configuration>
+              <destFile>${project.build.directory}/jacoco.exec</destFile>
+            </configuration>
+            <goals>
+              <goal>prepare-agent-integration</goal>
+            </goals>
+          </execution>
+          <!-- verify 阶段再出一次报告：此时 jacoco.exec 已含 IT 数据，HTML 才是全的 -->
+          <execution>
+            <id>jacoco-report-verify</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>report</goal>
+            </goals>
+          </execution>
+          <!-- 回归门禁：只防「掉下去」，不是目标值。
+               底线取 0.25 是因为 infrastructure 单测只测 31%（仓储层靠 IT 盖到 94%），
+               若按 overall 设阀，一跑单测就失败，逼人把阀降成没意义的值。 -->
+          <execution>
+            <id>jacoco-check</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>check</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <rule>
+                  <element>BUNDLE</element>
+                  <limits>
+                    <limit>
+                      <counter>LINE</counter>
+                      <value>COVEREDRATIO</value>
+                      <minimum>0.25</minimum>
+                    </limit>
+                  </limits>
+                </rule>
+              </rules>
+            </configuration>
           </execution>
         </executions>
       </plugin>

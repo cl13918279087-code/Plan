@@ -28,9 +28,15 @@ jobs:
       - name: Gate 1 - compile
         run: mvn -B -T 1C clean compile
 
-      # 门禁 2：单元测试
+      # 门禁 2：单元测试（同时产出 JaCoCo 行覆盖率报告 target/site/jacoco）
       - name: Gate 2 - unit test
         run: mvn -B -T 1C test
+
+      # 覆盖率汇总：jacoco 一模块一份 CSV，没人会去加。合计低于 25% 即失败。
+      # 底线取 25% 而不是 70%：本仓库把仓储层交给 IT 盖，单跑 test 时 infrastructure 只有 31%，
+      # 按整体 70% 设阀会让每次单测都红，逼人把阀改成一个没有约束力的数字。
+      - name: Coverage summary (unit)
+        run: python3 scripts/tools/coverage_summary.py
 
       # 门禁 3：静态检查（Checkstyle）
       - name: Gate 3 - checkstyle
@@ -162,10 +168,21 @@ jobs:
           -Dit.redis.host=localhost
           -Dit.redis.port=6379
 
+      - name: Coverage summary (unit + IT)
+        run: python3 scripts/tools/coverage_summary.py
+
       - name: Upload failsafe reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: failsafe-reports
           path: '**/target/failsafe-reports/*.xml'
+          retention-days: 7
+
+      - name: Upload coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-reports
+          path: '**/target/site/jacoco/**'
           retention-days: 7
