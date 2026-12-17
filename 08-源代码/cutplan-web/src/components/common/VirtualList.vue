@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, toRef, watch } from 'vue'
+import { computed, ref, toRef, watch } from 'vue'
 import { useVirtualScroll } from '@/composables/useVirtualScroll'
 
 /**
@@ -29,14 +29,17 @@ const scroll = useVirtualScroll({
   overscan: props.overscan,
 })
 
-/** 当前渲染的行区间（含预渲染）。 */
-const visibleIndexes = (() => {
+/** 当前渲染的行区间（含预渲染）。
+ *
+ * <p>必须是 computed：写成 setup 阶段算一次的普通数组时，滚动或尺寸变化都不会重算，
+ * 结果是「永远只渲染首屏那几行，滚下去一片空白」。（E-05 在 5010 行数据上实测到过） */
+const visibleIndexes = computed(() => {
   const out: number[] = []
   for (let i = scroll.startIndex.value; i <= scroll.endIndex.value; i++) {
     out.push(i)
   }
   return out
-})()
+})
 
 /** 对外暴露滚动能力：甘特与任务树要能互相带纵向滚动。 */
 defineExpose({
