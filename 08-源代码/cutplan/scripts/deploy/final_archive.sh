@@ -40,7 +40,7 @@ fail() { say "FAIL | $*"; FAIL=$((FAIL + 1)); }
 skip() { say "SKIP | $*"; }
 
 # ---- 0. 前置：工作树必须干净 ----
-DIRTY="$(git -C "$GIT_ROOT" status --porcelain --untracked-files=normal)"
+DIRTY="$(git -C "$GIT_ROOT" -c core.quotepath=false status --porcelain --untracked-files=normal)"
 if [ -n "$DIRTY" ]; then
     fail "工作树不干净，拒绝归档（已提交内容才进包）"
     say "$DIRTY" | head -10 | sed 's/^/       /'
