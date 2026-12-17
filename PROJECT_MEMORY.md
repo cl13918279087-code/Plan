@@ -269,7 +269,7 @@ cutplan-domain/src/main/java/com/bank/cutplan/
 - D-13 计划列表接口 —— ✅（2026-12-16 实现并真机验证；**补而不滥**：只开 `GET /api/v1/plans`（按成员过滤+分页，`page` 默认 1、`size` 默认 20 上限 100，返回 `{total, items}`，每行带 `role`）与已有的 `GET /plans/{planId}`，不加计划写入口——写属于计划管理流程。**分层落地**：读模型端口 `PlanListRepository` 放 domain（`PlanRepository` 注释已声明不做条件查询，不硬塞）；`PlanListMapper` 的 `JOIN plan_member` + `LIMIT/OFFSET` 写在 SQL 里（查全表再内存筛会把不该看的计划读进 JVM）；infrastructure 实现 + `TaskWiring` 装配。**契约同步修前端**：`src/api/plan.ts` 改为按 `PlanPage{total,items}` 解包（原按裸数组，D-14 同款坑），`planStore` 增 `total`，mock 同步改形状。**实测**：成员 5001 → total=2；非成员 1 → total=0 空表；无身份头 → 403 `E10003`（消息用短名词「查看」，避免拼成半句话）。构建 575 例全绿（含 ArchUnit）。**同时抓出 E-4 部署脚本缺陷**：`switch.sh` 启动失败后不退出，继续跑探活，而 200 来自还占着端口的旧进程 → 谎报「全部实例探活通过」。已修（三分支 `|| exit 1`、healthcheck 加 pid 存活校验、start.sh 启动前 `lsof` 预检端口），负向测试退出码 1）
 
 ### 提交链（新→旧）
-**2026-12-17 15:47（E 组真实链路验证补强，新线）**：`52fac95` E-01 撤销执行路径真库演练 16/16 通过 + `seed_first_plan.sh` 工作时段修复（L-34 闭环）→ `8f78477` verify_host.sh → `e4e48f3` L-14 文档`
+**2026-12-17 16:12（E 组）**：`b5b7cb8` E-02 导入导出彩排 8/8 + L-37 导出存储绝对化 → `64c5594` 记忆回填 → `52fac95` E-01 撤销演练 16/16 → `8f78477` verify_host.sh → `e4e48f3` L-14 文档`
 2026-12-17 08:15 前端入口补齐四片：`d755386` A-06 公式值落树表 → `3285002` B 组差距报告 → `ba8f9cb` A-05 冒烟回填 → `630fb3b` 种子补成员(OWNER) → `c993268` 公式花括号示例 → `6d7472f` non_null 缺字段修正 → `235c93f` A-04 公式列面板 → `3380b8b` A-03 基线面板 → `1b65466` A-02 撤销入口 → `974f385` A-01 导出弹窗 mock 清零 → `827655c` 部署脚本自检 selftest_deploy.sh + Gate 7 收敛 → `9eaa0ad` 台账 V1.7/手册/记忆回填 → `931d955` D-26/D-27/D-28 导入导出分时精度与自读（后端）→ `346efab` 前端导入/导出弹窗 + 甘特入口→ 之前：`af05b4d` D-25 探活、`ad3f9fc` 台账 V1.6、`22f094f` 详细设计口径、`ead21c8` D-24 shell 变量 + Gate 7
 S6（2026-12-16）：`56f8250` CR-8 重归档 + 解包验证 → `be14f41` D-23 改进项 1（默认值单点 + SecurityDefaultsTest，687 例）→ `4e606a5` 复盘 + 值守脚本 + 陪跑方案 → `9fca720` 交接清单与 S6-04 记录 → `b3a6583` S6-04 归档与从零拉起验证（D-23 默认 fail-closed + L-23 首计划脚本）
 **归档基线**：`be14f41` → `交付归档/cutplan-be14f41-src.tar.gz`（SHA256 `1c2a827c…6845a`，1.1MB/852 文件）+ zip 备选；从归档包解出跑 `mvn -o verify -DskipITs=false` = 687 例全绿。归档只在里程碑重打，校验和见 `交付归档/SHA256SUMS`。
@@ -288,7 +288,10 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
 0. **2026-12-17 15:31 起：E 组「真实链路验证补强」（当前主线）**：剩余自研工作已无功能缺口，全部转到「只有单测/Mock 证据」的写路径上做真实环境验证，共 8 片（细化文档 §五）。
    - **E-01 ✅ 已完成（`52fac95`）**：`scripts/e2e/undo_execute_drill.py` 真库跑通撤销执行全链路 **16/16**（建计划→建任务→重算预览/应用→撤销预览/执行），并验证关键语义「撤销产物不入栈」（二次预览 `E30404`，连点撤销不会弹回）。记录见 `07-实施计划/投产分时计划系统_撤销执行路径真库演练_E-01_V1.0.md`。
    - **E-01 顺带暴露三个真问题**：L-34 首计划 `work_periods='[]'` 不可排程（已修闭环）；L-35 压测种子显式 id 压掉序列（已手工 setval，待脚本固化）；**L-36 部署包陈旧**——`current` 指向 `20261216-160118`，其 `AND AND` 使重算应用必 500，源码已在 `3bee0b3` 修但未重新发布；本次改用 07:33 最新构建起 **18082** 实例验证。
-   - **下一片**：E-02 导入/导出弹窗浏览器彩排（`scripts/e2e/ui_io_smoke.cjs`）；随后 E-03 编辑锁双身份 → E-04 WS 补发 → E-05 大数据甘特 → E-06 越权矩阵 → E-07 错误码回显 → E-08 收口归档；**E-09 压测种子 setval**、**E-10 切 current + 重启 + 写进巡检**已据 L-35/L-36 插入。
+   - **E-02 ✅ 已完成（`b5b7cb8`）**：`scripts/e2e/ui_io_smoke.cjs` 真浏览器经 nginx 18090 **8/8**：导出 5012 行/164KB → 同文件回传导入（SKIP）忽略 5012、错误 0。记录见 `07-实施计划/投产分时计划系统_导入导出彩排_E-02_V1.0.md`。
+   - **E-02 爆出 L-37（已修待发布验证）**：导出异步链路上 `storage-dir` 用相对路径，worker cwd 与实例 cwd 不同 → 下载 500（`NoSuchFileException: data/exports/exports/1/…`）；且 `systemd/env.sample` 的 `CUTPLAN_STORAGE_ROOT` 与代码读的 `cutplan.export.storage-dir` 从未接上。已改 yml/env.sh/start.sh/env.sample，本机 18080 已用 HEAD 新包 + 绝对路径重启验证。
+   - **L-36 已在本机处置**：18080 已换 HEAD 新构建（16:05 起动），旧包导入必报 `E30601`的现象不再出现；E-10 仍需正式发布流程验证一次。
+   - **下一片**：E-03 编辑锁双身份互斥 → E-04 WS 补发 → E-05 大数据甘特 → E-06 越权矩阵 → E-07 错误码回显 → E-08 收口归档；**E-09 压测种子 setval**、**E-10 正式发布流程切换 current**已在队列。
 
 0. **2026-12-17 前端入口补齐（A 组四片已完成）**：撤销入口（AC-21）、基线面板（F-4.9.1）、公式列面板（F-4.5.3）均已接入甘特工具栏，前端 **190 例 + typecheck + build 全绿**；真实实例 HTTP 走查另修三处契约偏差（L-30）。**剩余可自主推进的下一组**：B-01 自定义列能力差距报告、B-02 基线对比视图差距报告（两者都只出报告，不直接开发），然后 C 组到期核对。
    - 单测覆盖：`UndoDialog.spec.ts` 5 例、`BaselinePanel.spec.ts` 7 例、`FormulaPanel.spec.ts` 6 例、`useFormulaValues.spec.ts` 4 例，树表新增 2 例（公式格里缺值显示「—」）；前端合计 **196 例**。
@@ -411,6 +414,7 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
 - **L-36 部署包陈旧 → `AND AND` 500（2026-12-17 发现）**：`TaskMapper.xml` 的 `notDeletedOfT` 自带 `AND`、调用处又拼一个，`3bee0b3` 已修；但 `deploy-drill/current` 仍指 `releases/20261216-160118`，实跑 `/reschedule/apply` 必 500。教训：**验证前先确认实例版本 vs HEAD**，否则可能在验一个已修缺陷。本次改用 07:33 最新构建起 18082 验证。E-10 处置。
 - **L-35 压测种子未 setval（2026-12-17 发现）**：显式 id 灌 plan/plan_calendar/plan_member 却不推序列，重播后再建计划必撞 `plan_pkey`（`plan_id_seq.last_value=1`）。已手工 setval（plan=2/calendar=2/member=6），E-09 固化到种子脚本。
 - **写 E2E 脚本会踩的真库表名坑**：task 主键列是 `id`（不是 `pk`）；变更集表是 `sch_change_set`（无 `undoable` 列，可撤销 = `undone_by IS NULL AND cause <> 'UNDO'`）；创建任务返回 **201** 不是 200；预览/应用路径是 `/api/v1/plans/{id}/reschedule/preview|apply`、`/undo/preview|undo`。
+- **L-37 导出存储相对路径 → 下载 500（2026-12-17 修，`b5b7cb8`）**：导出是异步链路（HTTP 入队 → worker 渲染写文件 → 收请求的实例读文件）。storage-dir 用 `./data/exports`，worker cwd 与实例 cwd 不同就变成两个目录，下载 `NoSuchFileException`。叠加第二个坑：`systemd/env.sample` 写的 `CUTPLAN_STORAGE_ROOT` 与代码 `cutplan.export.storage-dir` **从未接上**，按运维样板配置等于没配。修法：yml 嵌套占位兼容两名字、`env.sh` 导出绝对路径、`start.sh` 启动前 `cd "$DEPLOY_ROOT"`。教训：**异步链路的存储路径必须是绝对路径**，任何依赖 cwd 的相对路径在双实例/独立 worker 形态下必炸。
 
 ---
 
