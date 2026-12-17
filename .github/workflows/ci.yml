@@ -14,6 +14,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: 08-源代码/cutplan
     steps:
       - uses: actions/checkout@v4
 
@@ -76,6 +79,9 @@ jobs:
   ddl-check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: 08-源代码/cutplan
     services:
       postgres:
         image: postgres:15-alpine
@@ -127,6 +133,9 @@ jobs:
   integration-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: 08-源代码/cutplan
     services:
       postgres:
         image: postgres:15-alpine
@@ -185,4 +194,43 @@ jobs:
         with:
           name: jacoco-reports
           path: '**/target/site/jacoco/**'
+          retention-days: 7
+
+  # 前端：199 例 vitest 一直只在本地跑过——CI 里没有 Node 作业，前端挂红了没人知道。
+  # typecheck 与 build 一起跑：vue-tsc 能过、vite build 未必过（模板/动态导入/资源引用），
+  # 而发版用的是 dist 产物，build 挂了才是真发不出去。
+  web-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: 08-源代码/cutplan-web
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: 08-源代码/cutplan-web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck (vue-tsc --noEmit)
+        run: npm run typecheck
+
+      - name: Unit tests (vitest run)
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
+      - name: Upload build output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: '08-源代码/cutplan-web/dist/**'
           retention-days: 7
