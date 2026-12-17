@@ -165,6 +165,20 @@ class ImportServiceTest {
     }
 
     @Test
+    @DisplayName("文件打不开：业务码上抛，任务置 FAILED（不留在 PARSING 转圈）")
+    void marksJobFailedWhenFileUnreadable() {
+        reader.failure = new BusinessException(ErrorCode.E30613);
+
+        assertThatThrownBy(() -> service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30613);
+
+        assertThat(jobs.findById(1L).orElseThrow().status())
+            .isEqualTo(ImportStatus.FAILED);
+    }
+
+    @Test
     @DisplayName("错行不中断：类型转不过去的行记错误，其余行照常解析")
     void collectsRowErrorsWithoutStopping() {
         reader.rows = List.of(
@@ -525,8 +539,14 @@ class ImportServiceTest {
 
         private List<List<Object>> rows = List.of();
 
+        /** 非 null 时直接抛，模拟文件根本打不开。 */
+        private RuntimeException failure;
+
         @Override
         public SheetData read(String fileToken) {
+            if (failure != null) {
+                throw failure;
+            }
             return new SheetData(rows);
         }
     }

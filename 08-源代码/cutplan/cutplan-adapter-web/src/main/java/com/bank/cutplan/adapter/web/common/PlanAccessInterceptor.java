@@ -4,6 +4,7 @@ import com.bank.cutplan.io.domain.repository.ExportJobRepository;
 import com.bank.cutplan.io.domain.repository.ImportJobRepository;
 import com.bank.cutplan.plan.domain.PlanRole;
 import com.bank.cutplan.plan.domain.repository.PlanMemberRepository;
+import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
@@ -62,6 +63,7 @@ public class PlanAccessInterceptor implements HandlerInterceptor {
     private static final Pattern IMPORT_PATH = Pattern.compile("^/api/v1/imports/(\\d+)(?:/|$)");
 
     private final PlanMemberRepository memberRepository;
+    private final PlanRepository planRepository;
     private final TaskRepository taskRepository;
     private final ExportJobRepository exportJobRepository;
     private final ImportJobRepository importJobRepository;
@@ -69,11 +71,13 @@ public class PlanAccessInterceptor implements HandlerInterceptor {
     private final String userHeader;
 
     public PlanAccessInterceptor(PlanMemberRepository memberRepository,
+                                 PlanRepository planRepository,
                                  TaskRepository taskRepository,
                                  ExportJobRepository exportJobRepository,
                                  ImportJobRepository importJobRepository,
                                  Mode mode, String userHeader) {
         this.memberRepository = memberRepository;
+        this.planRepository = planRepository;
         this.taskRepository = taskRepository;
         this.exportJobRepository = exportJobRepository;
         this.importJobRepository = importJobRepository;
@@ -94,6 +98,13 @@ public class PlanAccessInterceptor implements HandlerInterceptor {
         }
         String rawUser = request.getHeader(userHeader);
         long userId = parseUser(rawUser);
+        if (userId <= 0 && mode == Mode.ENFORCE) {
+            // 没有操作人 ≠ 没有这个计划的权限。前者是“请先登录”，后者是“你无权看别人的计划”；
+            // 早先两种情况都抛 E10003，匿名请求会被告知“无该计划的查看权限”，用户得不到重新登录的指引。
+            LOG.warn("未认证请求：plan={} method={} path={}",
+                planId, request.getMethod(), request.getRequestURI());
+            throw new BusinessException(ErrorCode.E10002);
+        }
         boolean mutating = isMutating(request.getMethod());
         String need = needOf(request, mutating);
 
@@ -110,6 +121,13 @@ public class PlanAccessInterceptor implements HandlerInterceptor {
         if (mode == Mode.AUDIT) {
             LOG.warn("授权审计（未拦截）：{} need={}", detail, need);
             return true;
+        }
+        // 计划本身不存在与「有这个计划但我没权限」是两件事。E-07 实测：打开一个已删除
+        // 计划的旧链接，前端收到的是「无该计划的查看权限」，用户会去申请权限而不是刷新列表。
+        // 代价是计划编号是否存在对非成员可见（仅数字存在性，无标题/内容），对内网系统可接受。
+        if (mode == Mode.ENFORCE && planRepository.findById(planId).isEmpty()) {
+            LOG.warn("计划不存在：{} need={}", detail, need);
+            throw new BusinessException(ErrorCode.E20002);
         }
         LOG.warn("授权拒绝：{} need={}", detail, need);
         throw new BusinessException(ErrorCode.E10003, need);

@@ -1,6 +1,7 @@
 package com.bank.cutplan.infrastructure.io.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bank.cutplan.io.domain.repository.ImportFileReader;
 import java.io.ByteArrayOutputStream;
@@ -88,6 +89,16 @@ class PoiImportFileReaderTest {
         ImportFileReader.SheetData data = reader().read(store(file));
 
         assertThat(data.rows().get(1).get(0)).isEqualTo("000123");
+    }
+
+    @Test
+    @DisplayName("不是 xlsx（改了后缀的 csv / 截断文件）：报 E30613，不是 500 系统繁忙")
+    void rejectsNonWorkbookContent() {
+        byte[] notExcel = "编号,名称\n000001,割接准备\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+        assertThatThrownBy(() -> reader().read(store(notExcel)))
+            .isInstanceOf(com.bank.cutplan.shared.BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", com.bank.cutplan.shared.ErrorCode.E30613);
     }
 
     private static PoiImportFileReader reader() {

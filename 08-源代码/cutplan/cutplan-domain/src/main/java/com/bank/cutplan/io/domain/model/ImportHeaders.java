@@ -85,8 +85,7 @@ public final class ImportHeaders {
     }
 
     /** 按别名表反查字段名。 */
-    private static String fieldOf(String normalizedHeader) {
-        for (Map.Entry<String, List<String>> entry : ALIASES.entrySet()) {
+    private static String fieldOf(String normalizedHeader) {        for (Map.Entry<String, List<String>> entry : ALIASES.entrySet()) {
             for (String alias : entry.getValue()) {
                 if (normalize(alias).equals(normalizedHeader)) {
                     return entry.getKey();
@@ -94,6 +93,21 @@ public final class ImportHeaders {
             }
         }
         return null;
+    }
+
+    /**
+     * 字段的中文叫法，用于给用户看的文案。
+     *
+     * <p>E30601 的文案直接填字段键的话，用户看到的是「缺少必填列：task_id、name」——
+     * 他手上的模板里根本没有这两列名，只看到「编号」「名称」，不知道该补什么。
+     * 别名表的第一个就是模板里的写法，拿它当文案。
+     *
+     * @param field 字段名（如 task_id）
+     * @return 中文叫法；无别名时原样返回字段名
+     */
+    public static String displayLabel(String field) {
+        List<String> aliases = ALIASES.get(field);
+        return aliases == null || aliases.isEmpty() ? field : aliases.get(0);
     }
 
     private static Map<String, List<String>> buildAliases() {

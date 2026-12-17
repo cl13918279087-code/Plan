@@ -52,9 +52,9 @@ public class PlanQueryController {
         @RequestHeader(value = "X-User-Id", required = false) String userId) {
         long uid = parseUser(userId);
         if (uid <= 0) {
-            // 用同一个错误码模板「无该计划的{}权限」：传短名词，不要把整句需求塞进去，
-            // 否则拼出来是「无该计划的计划列表需要有效的用户身份权限」这种半句话
-            throw new BusinessException(ErrorCode.E10003, "查看");
+            // 没有身份是「没登录」，不是「没这个计划的权限」。早先复用 E10003 会让
+            // 匿名单看到「无该计划的查看权限」，前端不会引导重新登录。
+            throw new BusinessException(ErrorCode.E10002);
         }
         int offset = (page - 1) * size;
         List<PlanSummaryVO> items = planListRepository.findByMember(uid, offset, size)

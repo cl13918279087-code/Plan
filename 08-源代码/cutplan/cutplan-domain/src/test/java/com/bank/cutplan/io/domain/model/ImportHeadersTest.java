@@ -70,4 +70,13 @@ class ImportHeadersTest {
         assertThat(ImportHeaders.missingRequired(ImportHeaders.match(List.of("编号", "名称"))))
             .isEmpty();
     }
+
+    @Test
+    @DisplayName("缺列文案用中文叫法（模板里写的是「编号」，不是 task_id）")
+    void displayLabelUsesChineseAlias() {
+        assertThat(ImportHeaders.displayLabel("task_id")).isEqualTo("编号");
+        assertThat(ImportHeaders.displayLabel("name")).isEqualTo("名称");
+        // 没有别名表的字段原样返回，不能变成 null 或空串
+        assertThat(ImportHeaders.displayLabel("unknown_field")).isEqualTo("unknown_field");
+    }
 }

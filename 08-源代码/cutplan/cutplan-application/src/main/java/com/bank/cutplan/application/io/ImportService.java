@@ -159,13 +159,23 @@ public class ImportService {
      */
     private ParseOutcome parse(ImportJob job, String fileToken) {
         ImportJob parsing = ports.jobRepository().save(job.startParsing());
-        ImportFileReader.SheetData sheet = fileReader.read(fileToken);
+        ImportFileReader.SheetData sheet;
+        try {
+            sheet = fileReader.read(fileToken);
+        } catch (RuntimeException e) {
+            // 读都读不出来（非 xlsx / 损坏）时任务不能停在 PARSING——列表里会永远转圈。
+            // 置 FAILED 再抛：状态是给人看的「这次导入为什么失败」。
+            ports.jobRepository().save(parsing.failed(List.of()));
+            throw e;
+        }
         List<List<Object>> rows = sheet.rows();
 
         HeaderMatch header = locateHeader(rows);
         if (!header.missing().isEmpty()) {
             ports.jobRepository().save(parsing.failed(List.of()));
-            throw new BusinessException(ErrorCode.E30601, String.join("、", header.missing()));
+            throw new BusinessException(ErrorCode.E30601,
+                header.missing().stream().map(ImportHeaders::displayLabel)
+                    .collect(java.util.stream.Collectors.joining("、")));
         }
         return parseRows(rows, header.headerRowIndex(), header.headerMap());
     }

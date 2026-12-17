@@ -2,9 +2,10 @@ package com.bank.cutplan.infrastructure.io.persistence;
 
 import com.bank.cutplan.io.domain.repository.ImportFileReader;
 import com.bank.cutplan.io.domain.repository.ObjectStorage;
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.poi.ss.usermodel.Cell;
@@ -52,8 +53,11 @@ public class PoiImportFileReader implements ImportFileReader {
                 rows.add(valuesOf(row));
             }
             return new SheetData(rows);
-        } catch (IOException e) {
-            throw new UncheckedIOException("读取导入文件失败：" + fileToken, e);
+        } catch (IOException | RuntimeException e) {
+            // 用户上传一个改了后缀的 csv、或截断的 xlsx，POI 抛的是 IOException /
+            // POIXMLException。这不是系统故障，是文件不合格——必须回 400 的业务码
+            // （E30613），否则前端只会弹「系统繁忙」让用户重试，越重试越茫然。
+            throw new BusinessException(ErrorCode.E30613, e);
         }
     }
 

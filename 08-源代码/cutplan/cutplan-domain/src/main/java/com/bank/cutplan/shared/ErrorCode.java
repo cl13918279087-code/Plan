@@ -139,7 +139,9 @@ public enum ErrorCode {
     /** REPLACE 策略未带确认标记 */
     E30611(400, "整体替换需二次确认（缺少 confirmed）"),
     /** 解析阶段有错行仍试图应用 */
-    E30612(409, "导入文件存在 {0} 行错误，无法应用");
+    E30612(409, "导入文件存在 {0} 行错误，无法应用"),
+    /** 整份文件读不出来（非 xlsx / 已损坏），POI 打开失败 */
+    E30613(400, "导入文件无法解析，请确认为未损坏的 Excel 文件");
 
     private final int httpStatus;
     private final String message;

@@ -2,6 +2,7 @@ package com.bank.cutplan.adapter.web.common;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -9,8 +10,10 @@ import com.bank.cutplan.io.domain.model.ExportJob;
 import com.bank.cutplan.io.domain.model.ImportJob;
 import com.bank.cutplan.io.domain.repository.ExportJobRepository;
 import com.bank.cutplan.io.domain.repository.ImportJobRepository;
+import com.bank.cutplan.plan.domain.Plan;
 import com.bank.cutplan.plan.domain.PlanRole;
 import com.bank.cutplan.plan.domain.repository.PlanMemberRepository;
+import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
@@ -32,6 +35,7 @@ import org.springframework.web.servlet.HandlerMapping;
 class PlanAccessInterceptorTest {
 
     private PlanMemberRepository members;
+    private PlanRepository plans;
     private TaskRepository tasks;
     private ExportJobRepository exports;
     private ImportJobRepository imports;
@@ -39,6 +43,9 @@ class PlanAccessInterceptorTest {
     @BeforeEach
     void setUp() {
         members = mock(PlanMemberRepository.class);
+        plans = mock(PlanRepository.class);
+        // 默认：计划存在。不存在场景由各自用例显式改桩。
+        when(plans.findById(anyLong())).thenReturn(Optional.of(mock(Plan.class)));
         tasks = mock(TaskRepository.class);
         exports = mock(ExportJobRepository.class);
         imports = mock(ImportJobRepository.class);
@@ -108,18 +115,30 @@ class PlanAccessInterceptorTest {
     }
 
     @Test
-    @DisplayName("缺身份头：拒绝（网关没注入就是没登录）")
+    @DisplayName("缺身份头：401 未登录（不是 403 无权限——后者会让前端不引导重新登录）")
     void missingIdentityDenied() {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/plans/1024/tasks");
 
         assertThatThrownBy(() -> interceptor(PlanAccessInterceptor.Mode.ENFORCE)
             .preHandle(request, new MockHttpServletResponse(), new Object()))
             .isInstanceOf(BusinessException.class)
-            .hasFieldOrPropertyWithValue("code", ErrorCode.E10003);
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E10002);
     }
 
     @Test
-    @DisplayName("审计模式：无权限也放行，只记日志（灰度期用）")
+    @DisplayName("计划不存在：404 计划不存在（不是 403 无权限——用户应刷新列表，不是去申请权限）")
+    void nonexistentPlanIsNotFound() {
+        when(plans.findById(1024L)).thenReturn(Optional.empty());
+        when(members.findRole(1024L, 9L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> interceptor(PlanAccessInterceptor.Mode.ENFORCE)
+            .preHandle(get("/api/v1/plans/1024/tasks", "9"), new MockHttpServletResponse(), new Object()))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E20002);
+    }
+
+    @Test
+    @DisplayName("审计模式：计划不存在也不阻嗅，交下游 404")
     void auditModePassesThrough() {
         when(members.findRole(1024L, 9L)).thenReturn(Optional.empty());
 
@@ -198,7 +217,7 @@ class PlanAccessInterceptorTest {
     }
 
     private PlanAccessInterceptor interceptor(PlanAccessInterceptor.Mode mode) {
-        return new PlanAccessInterceptor(members, tasks, exports, imports, mode, "X-User-Id");
+        return new PlanAccessInterceptor(members, plans, tasks, exports, imports, mode, "X-User-Id");
     }
 
     /** 构造带 URI 模板变量的 GET 请求。 */

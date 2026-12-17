@@ -3,6 +3,7 @@ package com.bank.cutplan.adapter.web.common;
 import com.bank.cutplan.io.domain.repository.ExportJobRepository;
 import com.bank.cutplan.io.domain.repository.ImportJobRepository;
 import com.bank.cutplan.plan.domain.repository.PlanMemberRepository;
+import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -30,6 +31,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class WebSecurityConfig implements WebMvcConfigurer {
 
     private final PlanMemberRepository memberRepository;
+    private final PlanRepository planRepository;
     private final TaskRepository taskRepository;
     private final ExportJobRepository exportJobRepository;
     private final ImportJobRepository importJobRepository;
@@ -38,6 +40,7 @@ public class WebSecurityConfig implements WebMvcConfigurer {
 
     public WebSecurityConfig(
         PlanMemberRepository memberRepository,
+        PlanRepository planRepository,
         TaskRepository taskRepository,
         ExportJobRepository exportJobRepository,
         ImportJobRepository importJobRepository,
@@ -48,6 +51,7 @@ public class WebSecurityConfig implements WebMvcConfigurer {
         @Value("${cutplan.security.plan-access}") String mode,
         @Value("${cutplan.security.user-header}") String userHeader) {
         this.memberRepository = memberRepository;
+        this.planRepository = planRepository;
         this.taskRepository = taskRepository;
         this.exportJobRepository = exportJobRepository;
         this.importJobRepository = importJobRepository;
@@ -57,8 +61,8 @@ public class WebSecurityConfig implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(new PlanAccessInterceptor(memberRepository, taskRepository,
-                exportJobRepository, importJobRepository,
+        registry.addInterceptor(new PlanAccessInterceptor(memberRepository, planRepository,
+                taskRepository, exportJobRepository, importJobRepository,
                 PlanAccessInterceptor.Mode.parse(mode), userHeader))
             .addPathPatterns("/api/v1/**");
     }
