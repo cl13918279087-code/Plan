@@ -301,7 +301,8 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
    - **E-08 ✅ 已完成（`f1a4029` 起）**：`scripts/deploy/final_archive.sh` 一条命令完成「干净树校验 → tar.gz+zip → SHA256SUMS → MANIFEST → 解包自证 → 全量测试」，退出码=失败数。实跑：quick 10/10；故意脏树被拒（exit 1）；`--full` 首跑 18 个 IT 报 `relation plan already exists` → **L-48**（IT 只能跑空 schema，改为自建 `cutplan_arch_*` 临时库跑完即删）→ 终跑**解包+空库 698 例全绿**。另修 **L-47**（`$GOT）` 中文紧跟变量名在 UTF-8 locale 下被并进变量名，C locale 下不发作——只有真跑才现形）。
    - **E-05b ✅ 已完成（`0eca0e0`）**：`seed_gantt_deps.py` 给 plan 19 灌 **15000 条 FS 依赖**（叶子按 wbs 排名、只允许名次小→大，差 1/2/3 + 306 条差 4，天然无环）；`gantt_deps_formula_probe.cjs` 真机 **18/18**：依赖层（canvas）像素采样三次非零、滚动重绘 11ms、11 页分页 5010 行 451ms（依赖 14940 条带出）、3 个公式列首行/末行都有值、改工期 60→120 后 `fc_hours` 1.0→2.0、`/values` 5010 行 **0 失败格**。爆 **L-49**：手工对着 `target/*.jar` 起的 18081 实例被后续 `mvn package` 覆盖 jar 后「假活」，懒加载类 `NoClassDefFoundError` → 请求线程死亡 → nginx 504（直连 18080 正常，极易误判为接口慢）；已 kill 重启，规矩：起实例只指向版本目录/软链。
    - **E-09 ✅ 已完成（`53a9203`）**：`seed_perf_dataset.py` 补 `plan_id_seq` / `plan_calendar_id_seq` 的 `setval`；临时库 `cutplan_seedcheck` 从零建 schema 实灌整份种子（5010+100001 任务、15000 依赖），重播后普通 INSERT 拿到 plan=3 / calendar=3 / task=200003，**L-35 转已修**。
-   - **下一片**：E-03b / E-10 队列。**E-03b 锁 TTL 过期接管**、E-10 发布验证（等主机）已在队列。
+   - **E-10a ✅ 已完成（2026-12-17）**：`release.sh` 发布前 `find -newer` 拦旧 jar（L-40 入脚本）+ 写 `GIT_REV`；`ops_check.sh` 新增逐实例版本一致性（比 inode，避开中文路径转义假报）；current 切到 `8df3d24` 构建，双实例改由 `start.sh` 托管（pid 文件 + 绝对导出目录）；新包上 E-05b 18/18、E-03b 7/7 复跑通过。**L-36 已修、L-40 已入脚本**。遗留：本机磁盘 94%（ops_check 因此仍退出码 1）。
+   - **下一片**：E-10 主路径（发布验证）等准生产主机（L-08/L-05）；其余属等外部跟踪项。
 
 0. **2026-12-17 前端入口补齐（A 组四片已完成）**：撤销入口（AC-21）、基线面板（F-4.9.1）、公式列面板（F-4.5.3）均已接入甘特工具栏，前端 **190 例 + typecheck + build 全绿**；真实实例 HTTP 走查另修三处契约偏差（L-30）。**剩余可自主推进的下一组**：B-01 自定义列能力差距报告、B-02 基线对比视图差距报告（两者都只出报告，不直接开发），然后 C 组到期核对。
    - 单测覆盖：`UndoDialog.spec.ts` 5 例、`BaselinePanel.spec.ts` 7 例、`FormulaPanel.spec.ts` 6 例、`useFormulaValues.spec.ts` 4 例，树表新增 2 例（公式格里缺值显示「—」）；前端合计 **196 例**。
