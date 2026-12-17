@@ -291,7 +291,9 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
    - **E-02 ✅ 已完成（`b5b7cb8`）**：`scripts/e2e/ui_io_smoke.cjs` 真浏览器经 nginx 18090 **8/8**：导出 5012 行/164KB → 同文件回传导入（SKIP）忽略 5012、错误 0。记录见 `07-实施计划/投产分时计划系统_导入导出彩排_E-02_V1.0.md`。
    - **E-02 爆出 L-37（已修待发布验证）**：导出异步链路上 `storage-dir` 用相对路径，worker cwd 与实例 cwd 不同 → 下载 500（`NoSuchFileException: data/exports/exports/1/…`）；且 `systemd/env.sample` 的 `CUTPLAN_STORAGE_ROOT` 与代码读的 `cutplan.export.storage-dir` 从未接上。已改 yml/env.sh/start.sh/env.sample，本机 18080 已用 HEAD 新包 + 绝对路径重启验证。
    - **L-36 已在本机处置**：18080 已换 HEAD 新构建（16:05 起动），旧包导入必报 `E30601`的现象不再出现；E-10 仍需正式发布流程验证一次。
-   - **下一片**：E-03 编辑锁双身份互斥 → E-04 WS 补发 → E-05 大数据甘特 → E-06 越权矩阵 → E-07 错误码回显 → E-08 收口归档；**E-09 压测种子 setval**、**E-10 正式发布流程切换 current**已在队列。
+   - **E-03 ✅ 已完成（`863f0fa`）**：`scripts/e2e/lock_probe.py` 双身份（5001 OWNER / 5003 EDITOR）真库 **10/10**：幂等加锁、抢锁 409 `E30221`、非持有人直接 PATCH 被后端拦下（锁是服务端强制）、释放后立即接管、`mine` 标记正确、不存在任务 404 `E30222`。记录：`07-实施计划/投产分时计划系统_编辑锁双身份互斥验证_E-03_V1.0.md`。
+   - **L-38（E-03 抓出，已修）**：`X-User-Name` 是 HTTP 头（latin-1），网关只能 URL 编码传中文，控制器原样拼进提示语 → 用户看到 `%E9%99%88... 正在编辑该任务`。修：`decodeName()` 带 `%` 才解码，解码失败原样返回；补 2 例单测，11/11。
+   - **下一片**：E-04 WebSocket 断线补发/RESYNC → E-05 5010 任务真机甘特 → E-06 越权矩阵 → E-07 错误码回显 → E-08 收口归档；**E-03b 锁 TTL 过期接管**、E-09 压测种子 setval、E-10 发布验证已在队列。
 
 0. **2026-12-17 前端入口补齐（A 组四片已完成）**：撤销入口（AC-21）、基线面板（F-4.9.1）、公式列面板（F-4.5.3）均已接入甘特工具栏，前端 **190 例 + typecheck + build 全绿**；真实实例 HTTP 走查另修三处契约偏差（L-30）。**剩余可自主推进的下一组**：B-01 自定义列能力差距报告、B-02 基线对比视图差距报告（两者都只出报告，不直接开发），然后 C 组到期核对。
    - 单测覆盖：`UndoDialog.spec.ts` 5 例、`BaselinePanel.spec.ts` 7 例、`FormulaPanel.spec.ts` 6 例、`useFormulaValues.spec.ts` 4 例，树表新增 2 例（公式格里缺值显示「—」）；前端合计 **196 例**。
@@ -414,6 +416,7 @@ S1 收尾提交见 `git log`；上一节点 `be0280b` T-S1-09 → `b5f5092` 工�
 - **L-36 部署包陈旧 → `AND AND` 500（2026-12-17 发现）**：`TaskMapper.xml` 的 `notDeletedOfT` 自带 `AND`、调用处又拼一个，`3bee0b3` 已修；但 `deploy-drill/current` 仍指 `releases/20261216-160118`，实跑 `/reschedule/apply` 必 500。教训：**验证前先确认实例版本 vs HEAD**，否则可能在验一个已修缺陷。本次改用 07:33 最新构建起 18082 验证。E-10 处置。
 - **L-35 压测种子未 setval（2026-12-17 发现）**：显式 id 灌 plan/plan_calendar/plan_member 却不推序列，重播后再建计划必撞 `plan_pkey`（`plan_id_seq.last_value=1`）。已手工 setval（plan=2/calendar=2/member=6），E-09 固化到种子脚本。
 - **写 E2E 脚本会踩的真库表名坑**：task 主键列是 `id`（不是 `pk`）；变更集表是 `sch_change_set`（无 `undoable` 列，可撤销 = `undone_by IS NULL AND cause <> 'UNDO'`）；创建任务返回 **201** 不是 200；预览/应用路径是 `/api/v1/plans/{id}/reschedule/preview|apply`、`/undo/preview|undo`。
+- **L-38 X-User-Name 中文名未解码（2026-12-17 修，`863f0fa`）**：HTTP 头只能 latin-1，网关传中文必 URL 编码，后端原样并入提示语 → 用户看到百分号串。旧单测直接塞中文字面量（MockMvc 不做真实编码）所以一直绿。教训：**凡是 HTTP 头里的非 ASCII 值，先问谁编码、谁解码**；单测直接塞中文等于没测。
 - **L-37 导出存储相对路径 → 下载 500（2026-12-17 修，`b5b7cb8`）**：导出是异步链路（HTTP 入队 → worker 渲染写文件 → 收请求的实例读文件）。storage-dir 用 `./data/exports`，worker cwd 与实例 cwd 不同就变成两个目录，下载 `NoSuchFileException`。叠加第二个坑：`systemd/env.sample` 写的 `CUTPLAN_STORAGE_ROOT` 与代码 `cutplan.export.storage-dir` **从未接上**，按运维样板配置等于没配。修法：yml 嵌套占位兼容两名字、`env.sh` 导出绝对路径、`start.sh` 启动前 `cd "$DEPLOY_ROOT"`。教训：**异步链路的存储路径必须是绝对路径**，任何依赖 cwd 的相对路径在双实例/独立 worker 形态下必炸。
 
 ---
