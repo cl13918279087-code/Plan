@@ -112,11 +112,12 @@ async function save(): Promise<void> {
       <h3>公式列 · 计划 {{ planId }}</h3>
 
       <p class="hint">
-        可引用基础字段：
+        引用字段要加花括号：
         <code v-for="field in BASE_FIELDS" :key="field.key" class="field-chip">
           {{ '{' + field.key + '}' }}（{{ field.kind }}）
         </code>
-        ；日期差用 <code>DAYS(结束, 开始)</code>。
+        ；日期差用 <code>DAYS({{ '{plan_finish}' }}, {{ '{plan_start}' }})</code>。
+        公式列之间也可互相引用（如 <code>{{ '{float_days}' }} * 24</code>），保存时会检查成环。
       </p>
 
       <p v-if="loading" class="muted">读取中…</p>
@@ -143,7 +144,7 @@ async function save(): Promise<void> {
             </td>
             <td>
               <input v-model="row.expression" data-test="formula-expression"
-                placeholder="如 DAYS(plan_finish, plan_start)" />
+                placeholder="如 DAYS({plan_finish}, {plan_start})" />
             </td>
             <td>
               <select v-model.number="row.decimals" data-test="formula-decimals">

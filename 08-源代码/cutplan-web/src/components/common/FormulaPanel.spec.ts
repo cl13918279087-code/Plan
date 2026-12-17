@@ -30,8 +30,8 @@ describe('FormulaPanel', () => {
 
   it('加载已有公式列并按顺序渲染', async () => {
     fetchFormulaColumns.mockResolvedValue([
-      { id: 1, fieldKey: 'float_days', fieldName: '浮动天数', expression: 'DAYS(plan_finish, plan_start)', decimals: 0, sortNo: 1, formulaVersion: 1 },
-      { id: 2, fieldKey: 'progress_pct', fieldName: '完成率', expression: 'progress', decimals: 1, sortNo: 2, formulaVersion: 1 },
+      { id: 1, fieldKey: 'float_days', fieldName: '浮动天数', expression: 'DAYS({plan_finish}, {plan_start})', decimals: 0, sortNo: 1, formulaVersion: 1 },
+      { id: 2, fieldKey: 'progress_pct', fieldName: '完成率', expression: '{progress}', decimals: 1, sortNo: 2, formulaVersion: 1 },
     ])
 
     const wrapper = await mountPanel()
@@ -53,14 +53,14 @@ describe('FormulaPanel', () => {
     await wrapper.get('[data-test="formula-add"]').trigger('click')
     await wrapper.get('[data-test="formula-key"]').setValue(' float_days ')
     await wrapper.get('[data-test="formula-name"]').setValue(' 浮动天数 ')
-    await wrapper.get('[data-test="formula-expression"]').setValue(' DAYS(plan_finish, plan_start) ')
+    await wrapper.get('[data-test="formula-expression"]').setValue(' DAYS({plan_finish}, {plan_start}) ')
     await wrapper.get('[data-test="formula-save"]').trigger('click')
     await flushPromises()
 
     expect(saveFormulaColumns).toHaveBeenCalledWith(7, [{
       fieldKey: 'float_days',
       fieldName: '浮动天数',
-      expression: 'DAYS(plan_finish, plan_start)',
+      expression: 'DAYS({plan_finish}, {plan_start})',
       decimals: 0,
     }])
     expect(wrapper.get('[data-test="formula-notice"]').text()).toContain('已保存')
@@ -69,8 +69,8 @@ describe('FormulaPanel', () => {
 
   it('下移只改顺序，保存顺序随之变化', async () => {
     fetchFormulaColumns.mockResolvedValue([
-      { id: 1, fieldKey: 'a_col', fieldName: 'A', expression: 'progress', decimals: 0, sortNo: 1, formulaVersion: 1 },
-      { id: 2, fieldKey: 'b_col', fieldName: 'B', expression: 'progress', decimals: 0, sortNo: 2, formulaVersion: 1 },
+      { id: 1, fieldKey: 'a_col', fieldName: 'A', expression: '{progress}', decimals: 0, sortNo: 1, formulaVersion: 1 },
+      { id: 2, fieldKey: 'b_col', fieldName: 'B', expression: '{progress}', decimals: 0, sortNo: 2, formulaVersion: 1 },
     ])
     saveFormulaColumns.mockResolvedValue({ columns: [], warning: null })
 
@@ -112,8 +112,8 @@ describe('FormulaPanel', () => {
 
   it('删除一行后保存的是剩下的列', async () => {
     fetchFormulaColumns.mockResolvedValue([
-      { id: 1, fieldKey: 'a_col', fieldName: 'A', expression: 'progress', decimals: 0, sortNo: 1, formulaVersion: 1 },
-      { id: 2, fieldKey: 'b_col', fieldName: 'B', expression: 'progress', decimals: 0, sortNo: 2, formulaVersion: 1 },
+      { id: 1, fieldKey: 'a_col', fieldName: 'A', expression: '{progress}', decimals: 0, sortNo: 1, formulaVersion: 1 },
+      { id: 2, fieldKey: 'b_col', fieldName: 'B', expression: '{progress}', decimals: 0, sortNo: 2, formulaVersion: 1 },
     ])
     saveFormulaColumns.mockResolvedValue({ columns: [], warning: null })
 
