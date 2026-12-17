@@ -122,7 +122,7 @@ fi
 # 5a. 文件数必须与 git 跟踪数一致：少了就是 archive 漏了子树（中文目录解包坑的前兆）
 GOT="$(find "$SRC" -type f -o -type l | wc -l | tr -d ' ')"
 if [ "$GOT" = "$TRACKED" ]; then
-    pass "文件数一致（$GOT）"
+    pass "文件数一致（${GOT}）"
 else
     fail "文件数不一致：包内 $GOT / HEAD $TRACKED"
 fi
