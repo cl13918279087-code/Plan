@@ -4,6 +4,8 @@ import com.bank.cutplan.adapter.web.common.ApiResponse;
 import com.bank.cutplan.adapter.web.common.TraceIdFilter;
 import com.bank.cutplan.application.task.EditLockService;
 import com.bank.cutplan.task.domain.repository.EditLockHolder;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -43,13 +45,36 @@ public class TaskLockController {
     public ApiResponse<Object> acquire(@PathVariable Long taskPk,
                                        @RequestHeader(value = "X-User-Id", required = false) String userId,
                                        @RequestHeader(value = "X-User-Name", required = false) String userName) {
-        EditLockService.EditLockAcquired acquired = lockService.acquire(taskPk, userId, userName);
+        EditLockService.EditLockAcquired acquired =
+            lockService.acquire(taskPk, userId, decodeName(userName));
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("taskPk", acquired.taskPk());
         body.put("ownerId", acquired.ownerId());
         body.put("expiresAt", acquired.expiresAt());
         body.put("ttlSeconds", acquired.ttlSeconds());
         return ApiResponse.ok(body, TraceIdFilter.current());
+    }
+
+    /**
+     * X-User-Name 是 HTTP 头，而 HTTP 头按 RFC 只能用 latin-1，**装不下原始中文**。
+     * 网关实际做法是 URL 编码（UTF-8 percent-encoded）后传入，如「陈黎」→
+     * {@code %E9%99%88%E9%BB%8E}。
+     *
+     * <p>不加解码就会把百分号串直接拼进提示语，用户看到的是
+     * 「%E9%99%88%E9%BB%8E 正在编辑该任务」——2026-12-17 E-03 双身份实测撞出来的。
+     *
+     * <p>解码失败（名字里本来就有 `%`）就原样返回，不因为是脏头而拒请求：
+     * 显示名只是提示，不能因为它把编辑能力拦死。
+     */
+    static String decodeName(String raw) {
+        if (raw == null || raw.isBlank() || raw.indexOf('%') < 0) {
+            return raw;
+        }
+        try {
+            return URLDecoder.decode(raw, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return raw;
+        }
     }
 
     /** A-20：释放编辑锁。 */

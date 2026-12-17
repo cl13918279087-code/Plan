@@ -78,6 +78,37 @@ class TaskLockControllerTest {
     }
 
     @Test
+    @DisplayName("E-03 百分比编码的中文名先解码再入库（HTTP 头装不下原始中文）")
+    void acquireDecodesPercentEncodedName() throws Exception {
+        when(lockService.acquire(eq(7L), eq("1001"), eq("陈黎")))
+            .thenReturn(new EditLockService.EditLockAcquired(
+                7L, "1001", Instant.parse("2026-12-17T08:10:00Z"), 30L));
+
+        mockMvc.perform(post("/api/v1/tasks/7/lock")
+                .header("X-User-Id", "1001")
+                .header("X-User-Name", "%E9%99%88%E9%BB%8E"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.ownerId").value("1001"));
+
+        verify(lockService).acquire(eq(7L), eq("1001"), eq("陈黎"));
+    }
+
+    @Test
+    @DisplayName("E-03 名字里本来带 % 或非法编码时原样传出，不把请求拦死")
+    void acquireKeepsRawNameWhenDecodeFails() throws Exception {
+        when(lockService.acquire(eq(7L), eq("1001"), eq("100%达成")))
+            .thenReturn(new EditLockService.EditLockAcquired(
+                7L, "1001", Instant.parse("2026-12-17T08:10:00Z"), 30L));
+
+        mockMvc.perform(post("/api/v1/tasks/7/lock")
+                .header("X-User-Id", "1001")
+                .header("X-User-Name", "100%达成"))
+            .andExpect(status().isOk());
+
+        verify(lockService).acquire(eq(7L), eq("1001"), eq("100%达成"));
+    }
+
+    @Test
     @DisplayName("A-20 释放锁：返回是否确实由本人释放")
     void releaseReportsResult() throws Exception {
         when(lockService.release(eq(7L), eq("1001"))).thenReturn(true);
