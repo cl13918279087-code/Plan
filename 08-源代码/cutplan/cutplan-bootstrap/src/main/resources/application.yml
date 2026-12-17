@@ -99,6 +99,19 @@ cutplan:
     recompute-timeout-ms: 3000
     # 重算预览令牌 5 分钟（设计 §5.6.1）
     preview-ttl-seconds: 300
+  export:
+    # 导出文件落盘目录（L-37，2026-12-17 真机发现）。
+    #
+    # 导出是异步的：HTTP 线程只入队，真正渲染由 job worker 干，下载时再由
+    # 接收到请求的那个实例去读文件。两个进程的工作目录一旦不同（同机多实例、
+    # worker 单独部署、启动目录不一致），相对路径就会让「导出成功」的文件在
+    # 下载时 NoSuchFileException → 前端只看到 500。
+    #
+    # 因此这个值必须是**绝对路径**：start.sh 传 DEPLOY_ROOT 下的绝对目录，
+    # 不依赖任何进程的 cwd。优先读 CUTPLAN_EXPORT_DIR（start.sh / env.sh 导出），
+    # 兼容历史运维样板里的 CUTPLAN_STORAGE_ROOT；两者都没给才回落相对路径。
+    storage-dir: ${CUTPLAN_EXPORT_DIR:${CUTPLAN_STORAGE_ROOT:./data/exports}}
+    tmp-dir: ${CUTPLAN_EXPORT_TMP_DIR:data/tmp/poi}
   outbox:
     scan-interval-ms: 2000
     batch-size: 100

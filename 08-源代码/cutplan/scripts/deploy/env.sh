@@ -17,6 +17,13 @@ APP_JAR_NAME="cutplan-bootstrap-1.0.0-SNAPSHOT.jar"
 JAVA_BIN="${JAVA_BIN:-/opt/homebrew/opt/openjdk@17/bin/java}"
 JAVA_OPTS="${JAVA_OPTS:--Xmx2g -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -Duser.timezone=Asia/Shanghai}"
 
+# 数据目录：导出文件、临时渲染产物都放这里。
+# 必须是绝对路径——导出是异步的（HTTP 入队 → worker 渲染 → 另一实例读文件下载），
+# 进程工作目录不一致时相对路径会让下载 500（L-37，2026-12-17 真机发现）。
+DATA_DIR="${DATA_DIR:-$DEPLOY_ROOT/data}"
+export CUTPLAN_EXPORT_DIR="${CUTPLAN_EXPORT_DIR:-$DATA_DIR/exports}"
+export CUTPLAN_EXPORT_TMP_DIR="${CUTPLAN_EXPORT_TMP_DIR:-$DATA_DIR/tmp/poi}"
+
 # 双实例端口（同机双实例；生产建议分机，端口可都用 18080）
 INSTANCE_1_PORT="${INSTANCE_1_PORT:-18080}"
 INSTANCE_2_PORT="${INSTANCE_2_PORT:-18081}"
@@ -31,7 +38,7 @@ export PGPASSWORD="${PGPASSWORD:-cutplan_dev}"
 # 授权模式：本地开发可 shadow，生产必须 enforce
 PLAN_ACCESS_MODE="${PLAN_ACCESS_MODE:-enforce}"
 
-mkdir -p "$RELEASES" "$BACKUPS" "$LOGS" "$RUN"
+mkdir -p "$RELEASES" "$BACKUPS" "$LOGS" "$RUN" "$CUTPLAN_EXPORT_DIR" "$CUTPLAN_EXPORT_TMP_DIR"
 
 # 进程存活判定。
 # 刻意不用 `kill -0`：它靠「发信号 0」探活，在受限执行环境（沙箱/审计策略）里

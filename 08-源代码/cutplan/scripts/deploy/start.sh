@@ -41,9 +41,15 @@ fi
 LOG_OFFSET=0
 [ -f "$LOG_FILE" ] && LOG_OFFSET=$(wc -c < "$LOG_FILE" | tr -d ' ')
 
+# 启动前固定工作目录到部署根：实例、worker、运维手敲命令的 cwd 不可能永远一致，
+# 任何相对路径（尤其是导出文件存储）都会因此分叉——L-37 就是这么冒出来的。
+# 这里 cd 到 DEPLOY_ROOT，叠加 env.sh 里已导出的 CUTPLAN_EXPORT_DIR 绝对路径，双保险。
+cd "$DEPLOY_ROOT"
+
 DB_USER="$DB_USER" DB_PASSWORD="$PGPASSWORD" DB_HOST="$DB_HOST" DB_PORT="$DB_PORT" \
 DB_NAME="$DB_NAME" SERVER_PORT="$PORT" PLAN_ACCESS_MODE="$PLAN_ACCESS_MODE" \
 INSTANCE_ID="$N" \
+CUTPLAN_EXPORT_DIR="$CUTPLAN_EXPORT_DIR" CUTPLAN_EXPORT_TMP_DIR="$CUTPLAN_EXPORT_TMP_DIR" \
 nohup "$JAVA_BIN" $JAVA_OPTS -jar "$JAR" >> "$LOG_FILE" 2>&1 &
 
 PID=$!
