@@ -44,9 +44,12 @@ PLAN_ID="$($PSQL -c "INSERT INTO plan (plan_code, plan_name, batch_no, cutover_s
                           0, 'DRAFT', $OWNER_ID, $OWNER_ID)
                   RETURNING id")"
 
+# work_periods 必须给真实工作时段：空数组会让排程预览直接报 E10001「工作时段不能为空」，
+# 全新环境拉起后第一个计划就成了「建得出来、算不出来」——D-31 实测发现。
 CAL_ID="$($PSQL -c "INSERT INTO plan_calendar (plan_id, cal_name, day_minutes, work_week, work_periods,
                            created_by, updated_by)
-                  VALUES ($PLAN_ID, '7x24 连续作业', 1440, '{1,2,3,4,5,6,7}', '[]', $OWNER_ID, $OWNER_ID)
+                  VALUES ($PLAN_ID, '7x24 连续作业', 1440, '{1,2,3,4,5,6,7}',
+                          '[{\"start\":\"00:00:00\",\"end\":\"23:59:00\"}]', $OWNER_ID, $OWNER_ID)
                   RETURNING id")"
 
 $PSQL -c "UPDATE plan SET calendar_id = $CAL_ID WHERE id = $PLAN_ID" >/dev/null
