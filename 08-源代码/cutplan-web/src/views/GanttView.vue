@@ -93,9 +93,16 @@ function scheduleReload(): void {
   }
   reloadTimer = window.setTimeout(() => {
     reloadTimer = null
-    void taskStore.loadPlan(planId.value).catch((e: unknown) => {
-      error.value = e instanceof Error ? e.message : String(e)
-    })
+    void taskStore.loadPlan(planId.value)
+      .then(() => {
+        // 公式值跟着任务数据走：时间/工期/进度一变，算出来的值就变了。
+        // 不在这里重取的话，撤销或重排之后树里会挂着一屏「昨天的数」，
+        // 而界面又刚刚整体刷新过——这种「看起来是新的、其实是旧数」最难被发现。
+        void loadFormulaValues(planId.value)
+      })
+      .catch((e: unknown) => {
+        error.value = e instanceof Error ? e.message : String(e)
+      })
   }, RELOAD_DEBOUNCE_MS)
 }
 
@@ -259,6 +266,9 @@ function closeDrawer(): void {
 async function onDrawerSaved(): Promise<void> {
   try {
     await taskStore.loadPlan(planId.value)
+    // 抽屉里改的多半就是工期/进度/起止时间——正是公式列的输入。
+    // 用户改完抬头看树里那列还挂着旧值，会直接怀疑「保存没生效」。
+    void loadFormulaValues(planId.value)
   } catch (e) {
     commandError.value = e instanceof Error ? e.message : String(e)
   }
