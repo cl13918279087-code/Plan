@@ -22,6 +22,11 @@ import java.util.regex.Pattern;
 public record MappingConfig(Long id, long templateId, String templateFingerprint,
                             List<CellMapping> cells, Instant createdAt, long createdBy) {
 
+    public MappingConfig {
+        // EI_EXPOSE_REP2：cells 直接存外部列表，调用方改原列表会改掉映射配置
+        cells = cells == null ? List.of() : List.copyOf(cells);
+    }
+
     /** 单元格引用格式。 */
     private static final Pattern CELL_REFERENCE = Pattern.compile("^[A-Z]{1,3}[0-9]{1,7}$");
 

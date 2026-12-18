@@ -121,9 +121,17 @@ public class TaskQueryService {
         boolean milestone, boolean timeLocked, String status, int progress,
         Long ownerId, List<Long> executorIds, int version, boolean hasChildren
     ) {
+
+        public TaskNode {
+            executorIds = executorIds == null ? List.of() : List.copyOf(executorIds);
+        }
     }
 
     /** 扁平列表视图。 */
     public record TaskList(int total, List<TaskNode> items) {
+
+        public TaskList {
+            items = items == null ? List.of() : List.copyOf(items);
+        }
     }
 }

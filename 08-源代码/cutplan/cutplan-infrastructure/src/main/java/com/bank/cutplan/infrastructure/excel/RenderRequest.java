@@ -17,6 +17,8 @@ public record RenderRequest(byte[] templateBytes, String anchorCell, int headerR
                              List<ExportColumn> columns, List<ExportRow> rows) {
 
     public RenderRequest {
+        // 防御性拷贝：模板字节来自调用方缓冲，直接持有会让渲染结果随对方复用而变
+        templateBytes = templateBytes == null ? null : templateBytes.clone();
         if (templateBytes == null || templateBytes.length == 0) {
             throw new IllegalArgumentException("模板内容不能为空");
         }
@@ -25,5 +27,11 @@ public record RenderRequest(byte[] templateBytes, String anchorCell, int headerR
         }
         columns = columns == null ? List.of() : List.copyOf(columns);
         rows = rows == null ? List.of() : List.copyOf(rows);
+    }
+
+    /** 模板字节（每次都返回副本，调用方改返回值不会影响已构造的请求）。 */
+    @Override
+    public byte[] templateBytes() {
+        return templateBytes == null ? null : templateBytes.clone();
     }
 }

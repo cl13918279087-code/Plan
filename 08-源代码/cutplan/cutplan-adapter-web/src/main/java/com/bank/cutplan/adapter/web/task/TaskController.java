@@ -78,6 +78,11 @@ public class TaskController {
 
     /** A-02：新建任务。 */
     @PostMapping("/plans/{planId}/tasks")
+    /** 事件载荷里的 parentPk：空父节点按 0 表示「顶级」，先装箱一次避免反复拆装。 */
+    private static long parentPkOf(CreateTaskRequest req) {
+        return req.parentPk() == null ? 0L : req.parentPk();
+    }
+
     public ResponseEntity<ApiResponse<Object>> create(
         @PathVariable Long planId,
         @RequestHeader(value = "X-User-Id", required = false) String userId,
@@ -86,7 +91,7 @@ public class TaskController {
         TaskCommandService.TaskCreated created = commandService.create(cmd, parseUser(userId));
         // 新建也要广播：否则别人开着同一计划看不到新行，只能手动刷新
         eventBus.publish(planId, PlanEvent.TASK_STRUCTURE_CHANGED, PlanEvent.payload(
-            "parentPk", req.parentPk() == null ? 0L : req.parentPk(),
+            "parentPk", parentPkOf(req),
             "affectedTaskCount", 1,
             "taskPk", created.taskPk(),
             "operatorId", userId == null ? "" : userId));
@@ -179,6 +184,10 @@ public class TaskController {
         ConstraintType constraintType,
         Instant constraintDate
     ) {
+
+        public CreateTaskRequest {
+            executorIds = executorIds == null ? java.util.List.of() : java.util.List.copyOf(executorIds);
+        }
         CreateTaskCommand toCommand(Long planId) {
             return new CreateTaskCommand(planId, parentPk, name, stageId, systemId,
                 durationValue, durationUnit, ownerId, executorIds, milestone, manualTaskId,
@@ -222,5 +231,8 @@ public class TaskController {
         @NotEmpty(message = "orderedTaskPks 不能为空")
         List<@NotNull Long> orderedTaskPks
     ) {
+    public ReorderTasksRequest {
+        orderedTaskPks = orderedTaskPks == null ? java.util.List.of() : java.util.List.copyOf(orderedTaskPks);
+    }
     }
 }

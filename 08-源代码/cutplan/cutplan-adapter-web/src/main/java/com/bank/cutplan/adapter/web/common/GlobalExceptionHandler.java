@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -103,8 +104,11 @@ public class GlobalExceptionHandler {
         log.warn("方法不支持 traceId={} path={} method={} supported={}", traceId,
             req.getRequestURI(), ex.getMethod(), ex.getSupportedHttpMethods());
         ResponseEntity.BodyBuilder builder = ResponseEntity.status(code.httpStatus());
-        if (ex.getSupportedHttpMethods() != null) {
-            builder.allow(ex.getSupportedHttpMethods().toArray(new HttpMethod[0]));
+        // 只取一次：getSupportedHttpMethods() 声明上可为 null，调用两次时 SpotBugs
+        // 无法保证第二次非空（NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE）。
+        Set<HttpMethod> supported = ex.getSupportedHttpMethods();
+        if (supported != null) {
+            builder.allow(supported.toArray(new HttpMethod[0]));
         }
         return builder.body(ApiResponse.fail(code.name(), message, null, traceId));
     }

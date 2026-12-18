@@ -59,7 +59,8 @@ public class WsConfig implements WebSocketConfigurer {
             Long planId = parseLong(firstNonNull(params.getFirst("planId"), pathPlanId(uri.getPath())));
             String userId = firstNonNull(request.getHeaders().getFirst("X-User-Id"),
                 params.getFirst("userId"));
-            attributes.put("planId", planId == null ? 0L : planId);
+            long planIdValue = planId == null ? 0L : planId;
+            attributes.put("planId", planIdValue);
             attributes.put("userId", userId == null ? "anonymous" : userId);
             return planId != null && planId > 0;
         }

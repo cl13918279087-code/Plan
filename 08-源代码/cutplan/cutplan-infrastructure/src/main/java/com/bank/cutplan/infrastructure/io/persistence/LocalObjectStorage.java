@@ -26,7 +26,12 @@ public class LocalObjectStorage implements ObjectStorage {
     public String put(String key, byte[] content) {
         Path target = resolve(key);
         try {
-            Files.createDirectories(target.getParent());
+            // key 不含子目录时 resolve 出来的路径就在根下，getParent() 返回 null，
+            // 直接 createDirectories 会 NPE（SpotBugs NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE）。
+            Path parent = target.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
             Files.write(target, content);
         } catch (IOException e) {
             throw new UncheckedIOException("导出文件落盘失败：" + key, e);

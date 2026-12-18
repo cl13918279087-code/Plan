@@ -44,6 +44,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>第 4 条的实现要点：可撤销窗口按「原始变更集（cause≠UNDO）的倒数第 N 个」算，
  * 而不是按「还没被撤销的有几个」算。后者会随回退一起滑动，永远触发不了上限。
  */
+// 不能标 final：Spring 用 CGLIB 生成子类做代理（事务/审计切面），final 会让启动失败。
+// 构造器校验抛异常的 CT_CONSTRUCTOR_THROW 在排除清单里单独说明。
 public class UndoService {
 
     /** 令牌用途前缀，与重算预览的令牌互不干扰。 */

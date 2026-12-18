@@ -49,7 +49,9 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
  * <p>样式只克隆一次并缓存：每行每列都 {@code cloneStyleFrom} 的话，
  * 样式表会按「行数 × 列数」膨胀，导出到一半就 OOM。
  */
-public class PoiTemplateRenderer {
+// final：构造器里校验窗口大小会抛异常（CT_CONSTRUCTOR_THROW），可继承时半初始化实例
+// 有被 finalize 攻击看到的可能；本类无继承需求。
+public final class PoiTemplateRenderer {
 
     /** SXSSF 滑动窗口大小（设计 §5.9.2：窗口 500 行，避免 OOM）。 */
     public static final int DEFAULT_WINDOW_SIZE = 500;

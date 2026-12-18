@@ -101,10 +101,12 @@ public class PlanEventWebSocketHandler extends TextWebSocketHandler {
 
     /** 从握手 URI 的查询串取参数（路径变量由 {@link WsConfig} 先归一成查询串）。 */
     private static long longParam(WebSocketSession session, String name) {
-        if (session.getUri() == null) {
+        // 取一次：getUri() 声明为可空，连写两次会让 SpotBugs 认为第二次可能为空
+        java.net.URI uri = session.getUri();
+        if (uri == null) {
             return 0L;
         }
-        String query = session.getUri().getQuery();
+        String query = uri.getQuery();
         if (query == null) {
             return 0L;
         }

@@ -10,6 +10,7 @@ import com.bank.cutplan.application.formula.FormulaEvaluationResult;
 import com.bank.cutplan.application.formula.FormulaEvaluationService;
 import com.bank.cutplan.application.formula.FormulaRow;
 import java.math.BigDecimal;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -100,6 +101,9 @@ public class FormulaColumnController {
 
     /** 保存请求体。 */
     public record SaveRequest(List<Item> columns) {
+    public SaveRequest {
+        columns = columns == null ? List.of() : List.copyOf(columns);
+    }
 
         /** 单列配置。 */
         public record Item(String fieldKey, String fieldName, String expression, Integer decimals) {
@@ -113,15 +117,25 @@ public class FormulaColumnController {
 
     /** 保存结果。 */
     public record SaveResponse(List<FormulaColumnView> columns, String warning) {
+    public SaveResponse {
+        columns = columns == null ? List.of() : List.copyOf(columns);
+    }
     }
 
     /** 求值结果。 */
     public record ValuesResponse(List<FormulaColumnView> columns, List<Row> rows, int failedCells,
                                  boolean truncated) {
+    public ValuesResponse {
+        columns = columns == null ? List.of() : List.copyOf(columns);
+        rows = rows == null ? List.of() : List.copyOf(rows);
+    }
     }
 
     /** 一行结果（只带请求的列）。 */
     public record Row(long taskPk, String taskId, Map<String, BigDecimal> values) {
+    public Row {
+        values = values == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(values));
+    }
 
         static Row of(FormulaRow row, List<FormulaColumnView> visible) {
             Map<String, BigDecimal> filtered = new LinkedHashMap<>();

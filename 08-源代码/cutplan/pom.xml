@@ -127,6 +127,20 @@
           <parameters>true</parameters>
         </configuration>
       </plugin>
+      <!-- Gate 4 的 SpotBugs：不绑定生命周期，只由 CI/本地显式调用
+           （mvn com.github.spotbugs:spotbugs-maven-plugin:4.8.3.1:check）。
+           这里的 configuration 是为那次命令行调用准备的——排除规则逐条列在
+           spotbugs-exclude.xml，只收「已做防御性拷贝、工具无法建模」的误报。 -->
+      <plugin>
+        <groupId>com.github.spotbugs</groupId>
+        <artifactId>spotbugs-maven-plugin</artifactId>
+        <version>4.8.3.1</version>
+        <configuration>
+          <excludeFilterFile>${maven.multiModuleProjectDirectory}/spotbugs-exclude.xml</excludeFilterFile>
+          <effort>Default</effort>
+          <threshold>Medium</threshold>
+        </configuration>
+      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-checkstyle-plugin</artifactId>

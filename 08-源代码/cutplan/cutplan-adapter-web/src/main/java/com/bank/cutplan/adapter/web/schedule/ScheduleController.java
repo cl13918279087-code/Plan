@@ -149,6 +149,9 @@ public class ScheduleController {
         @NotEmpty(message = "seeds 不能为空") List<@Valid SeedRequest> seeds,
         ChangeCause cause
     ) {
+    public PreviewRequest {
+        seeds = seeds == null ? java.util.List.of() : java.util.List.copyOf(seeds);
+    }
         /** 缺省成因按人工编辑处理。 */
         public ChangeCause cause() {
             return cause == null ? ChangeCause.MANUAL : cause;

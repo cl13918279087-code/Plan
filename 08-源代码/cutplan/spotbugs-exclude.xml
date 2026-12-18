@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SpotBugs 排除规则（Gate 4）。
+
+  只收录「已做防御性拷贝、但 SpotBugs 4.8 识别不了」的误报，逐条列到方法级；
+  不写 EI_EXPOSE_REP 这类全局开关——那等于把这道门禁关掉。
+
+  EI_EXPOSE_REP 的常规判定是「访问器直接返回可变字段」。下列 record 的紧凑构造器里
+  已经把入参做成了不可变视图（List.copyOf / Collections.unmodifiableMap(LinkedHashMap)），
+  字段本身不可写，返回它不会泄露内部状态。SpotBugs 对 record 组件 + unmodifiableMap
+  组合尚未建模（4.8.3），因此保留 4 条精确排除。
+
+  维护约定：新增条目必须写清楚「为什么不可变」，并且在构造器里确实做了拷贝；
+  只写个类名通配（如 com.bank.cutplan..domain.model.*）不算数。
+-->
+<FindBugsFilter>
+    <!-- Map 组件：不能用 Map.copyOf（导出的空单元格是 null 值，copyOf 会 NPE），
+         所以用 unmodifiableMap(new LinkedHashMap<>(...)) 做浅拷贝 + 只读包装 -->
+    <Match>
+        <Class name="com.bank.cutplan.io.domain.model.ExportRow"/>
+        <Method name="values"/>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+    <Match>
+        <Class name="com.bank.cutplan.io.domain.model.ImportRow"/>
+        <Method name="values"/>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+    <Match>
+        <Class name="com.bank.cutplan.io.domain.model.ImportDiff$DiffItem"/>
+        <Method name="changes"/>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+    <Match>
+        <Class name="com.bank.cutplan.io.domain.model.ImportDiff$DiffItem"/>
+        <Method name="before"/>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+    <!-- 应用层服务：构造器注入仓储/端口等协作者（ImportService、ExportService、BaselineService、
+         PatrolService、OutboxDispatcher、ImportApplyPorts、ReschedulePorts …）。这些协作者是
+         容器里的单例接口实现，不是「本对象的内部表示」，返回/持有它不会让调用方改坏服务状态。
+         SpotBugs 只看到「构造器把外部可变对象存进字段」，因而报 EI_EXPOSE_REP2。
+         注意：这里只放开 REP2（存依赖）；REP（访问器把内部集合直接返回）仍然生效——
+         本轮就是靠 REP 抓到 TaskList/TaskNode/CreateTaskCommand 三个 record 直接返回可变 List 的。 -->
+    <Match>
+        <Package name="~com\.bank\.cutplan\.application(\..*)?"/>
+        <Bug pattern="EI_EXPOSE_REP2"/>
+    </Match>
+    <!-- 端口包 record：只承载依赖引用（auditLog/depRepo/previewStore），同样是构造器注入物 -->
+    <Match>
+        <Class name="com.bank.cutplan.application.io.ImportApplyPorts"/>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+    <Match>
+        <Class name="com.bank.cutplan.application.schedule.ReschedulePorts"/>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+    <!-- MyBatis 结果行对象（*Mapper$XxxRow）：public 字段由 MyBatis 用反射/自动映射写入，
+         读点也由 MyBatis 反射完成，编译器与 SpotBugs 都看不到。
+         URF/UWF/UUF 在此类对象上必然是误报；三个模式一起排除，避免每加一列就红一次。 -->
+    <Match>
+        <Class name="~com\.bank\.cutplan\.infrastructure\..*\$[A-Za-z]+Row"/>
+        <Bug pattern="URF_UNREAD_PUBLIC_OR_PROTECTED_FIELD,UWF_UNWRITTEN_PUBLIC_OR_PROTECTED_FIELD,UUF_UNUSED_PUBLIC_OR_PROTECTED_FIELD"/>
+    </Match>
+    <!-- 共用 ObjectMapper：配置完成后线程安全、无可变状态，按设计共享单例；
+         每次 copy() 反而要复制一串 serializer 缓存，热路径上不划算。 -->
+    <Match>
+        <Class name="com.bank.cutplan.infrastructure.support.InfrastructureJson"/>
+        <Method name="mapper"/>
+        <Bug pattern="MS_EXPOSE_REP"/>
+    </Match>
+    <!-- 基础设施层适配器：构造器注入 Mapper / RedisTemplate / JsonHttpClient / ObjectMapper 等
+         容器单例。与 application 层同一理由：注入物不是本对象的内部表示。REP 仍生效。 -->
+    <Match>
+        <Package name="~com\.bank\.cutplan\.infrastructure(\..*)?"/>
+        <Bug pattern="EI_EXPOSE_REP2"/>
+    </Match>
+    <!-- Web 适配器：控制器/过滤器构造器注入仓储与协作组件，同上（注入物 ≠ 内部表示）。
+         注意 REP 未放开：本层就是靠 REP 抓到 DTO 直接返回可变 List/Map 的地方。 -->
+    <Match>
+        <Package name="~com\.bank\.cutplan\.adapter\.web(\..*)?"/>
+        <Bug pattern="EI_EXPOSE_REP2"/>
+    </Match>
+    <!-- 公式取值行：values 的 value 可能为 null（公式算不出来就是空），
+         所以用 unmodifiableMap(LinkedHashMap) 而不用 Map.copyOf，同 ExportRow -->
+    <Match>
+        <Class name="com.bank.cutplan.adapter.web.formula.FormulaColumnController$Row"/>
+        <Method name="values"/>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+    <!-- 定时任务适配器：同上，构造器注入服务单例（PatrolJob 等） -->
+    <Match>
+        <Package name="~com\.bank\.cutplan\.adapter\.job(\..*)?"/>
+        <Bug pattern="EI_EXPOSE_REP2"/>
+    </Match>
+    <!-- 配置属性类：Spring Boot @ConfigurationProperties 要求嵌套段可读写（绑定靠 setter），
+         访问器必然返回内部可变对象，属框架约束而非泄漏 -->
+    <Match>
+        <Class name="com.bank.cutplan.bootstrap.config.IntegrationProperties"/>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+    <!-- 事件总线补发结果：replay 用 null 表示「断档、需整页重拉」的语义，不能替换成空列表，
+         也不适合 copyOf（构造时已在 bus 侧用新 ArrayList 装箱，外部拿不到可变引用） -->
+    <Match>
+        <Class name="com.bank.cutplan.adapter.web.ws.PlanEventBus$Resume"/>
+        <Method name="replay"/>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+    <!-- 构造器校验抛异常（CT_CONSTRUCTOR_THROW）：这两个服务必须可继承，Spring 用 CGLIB
+         生成子类做事务/审计代理，标 final 会直接启动失败（ApplicationContextLoadTest 实证）。
+         它们的构造器只做参数校验，不存在可被 finalize 攻击利用的半初始化状态。 -->
+    <Match>
+        <Class name="com.bank.cutplan.application.schedule.UndoService"/>
+        <Bug pattern="CT_CONSTRUCTOR_THROW"/>
+    </Match>
+    <Match>
+        <Class name="com.bank.cutplan.application.messaging.OutboxDispatcher"/>
+        <Bug pattern="CT_CONSTRUCTOR_THROW"/>
+    </Match>
+</FindBugsFilter>

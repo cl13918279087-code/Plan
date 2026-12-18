@@ -1,6 +1,7 @@
 package com.bank.cutplan.application.formula;
 
 import java.math.BigDecimal;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -40,14 +41,26 @@ public final class FormulaValueCache {
         }
         this.capacity = capacity;
         this.ttlMillis = ttlMillis;
-        this.entries = new LinkedHashMap<String, Entry>(16, 0.75f, true) {
-            private static final long serialVersionUID = 1L;
+        // 用普通 LinkedHashMap + put 后手工淘汰：不再继承 HashMap 覆写 removeEldestEntry。
+        // 匿名子类里的裸 size() 会与外层/父类同名方法混淆（SpotBugs IA_AMBIGUOUS，High），
+        // 而这里只需要「访问序 LRU + 容量上限」，手工淘汰三行就够，语义也更直白。
+        this.entries = new LinkedHashMap<>(16, 0.75f, true);
+    }
 
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<String, Entry> eldest) {
-                return size() > FormulaValueCache.this.capacity;
+    /**
+     * 超出容量就按访问序淘汰最久未用的条目。
+     *
+     * <p>访问序由 {@code LinkedHashMap(..., true)} 保证：{@code keySet()} 的第一个就是最久未访问的。
+     */
+    private void evictIfNeeded() {
+        while (entries.size() > capacity) {
+            Iterator<String> eldest = entries.keySet().iterator();
+            if (!eldest.hasNext()) {
+                return;
             }
-        };
+            eldest.next();
+            eldest.remove();
+        }
     }
 
     /**
@@ -71,6 +84,7 @@ public final class FormulaValueCache {
     /** 写入缓存（同键覆盖）。 */
     public synchronized void put(String key, Map<String, BigDecimal> values) {
         entries.put(key, new Entry(values, System.currentTimeMillis() + ttlMillis));
+        evictIfNeeded();
     }
 
     /** 当前条目数（测试与监控用）。 */

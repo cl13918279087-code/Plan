@@ -125,6 +125,9 @@ public class ImportController {
     public record ImportResponse(Long jobId, String previewToken, int creates, int updates,
                                  int ignores, int deletes, int errorRows, int errorCount,
                                  List<com.bank.cutplan.io.domain.model.ImportRowError> errors) {
+    public ImportResponse {
+        errors = errors == null ? java.util.List.of() : java.util.List.copyOf(errors);
+    }
     }
 
     /** 应用导入的请求体。 */

@@ -119,6 +119,16 @@ public record ImportJob(Long id, Request request, State state, Created created) 
      */
     public record State(ImportStatus status, Integer totalRows, Integer errorRows,
                         List<ImportRowError> errors, String previewToken) {
+
+        public State {
+            errors = errors == null ? List.of() : List.copyOf(errors);
+        }
+
+        /** 错误明细（只读）。 */
+        @Override
+        public List<ImportRowError> errors() {
+            return errors;
+        }
     }
 
     /**

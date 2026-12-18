@@ -36,4 +36,10 @@ public record TaskSnapshot(
     int version,
     Instant deletedAt
 ) {
+
+    public TaskSnapshot {
+        // SpotBugs EI_EXPOSE_REP2：record 的 List 组件默认可变，仓储读回来的列表
+        // 若被调用方改掉会污染快照。拷贝一次成本可忽略（每任务几条执行人）。
+        executorIds = executorIds == null ? List.of() : List.copyOf(executorIds);
+    }
 }

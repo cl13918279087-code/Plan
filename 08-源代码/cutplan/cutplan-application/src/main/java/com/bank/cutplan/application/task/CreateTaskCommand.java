@@ -44,4 +44,8 @@ public record CreateTaskCommand(
     ConstraintType constraintType,
     Instant constraintDate
 ) {
+
+    public CreateTaskCommand {
+        executorIds = executorIds == null ? List.of() : List.copyOf(executorIds);
+    }
 }

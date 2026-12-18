@@ -1,5 +1,6 @@
 package com.bank.cutplan.io.domain.repository;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -27,6 +28,18 @@ public interface ImportFileReader {
      * @param rows 全部行的单元格值；下标 0 对应 Excel 第 1 行
      */
     record SheetData(List<List<Object>> rows) {
+
+        public SheetData(List<List<Object>> rows) {
+            // 深拷贝：外层不可变，每行也各自 copyOf。解析器把行交给下游后还要复用缓冲，
+            // 不拷贝的话下游拿到的是随时会被改写的视图。
+            List<List<Object>> copy = new ArrayList<>();
+            if (rows != null) {
+                for (List<Object> row : rows) {
+                    copy.add(row == null ? List.of() : List.copyOf(row));
+                }
+            }
+            this.rows = List.copyOf(copy);
+        }
 
         /**
          * 候选表头行数：模板前面最多几行可能是标题。

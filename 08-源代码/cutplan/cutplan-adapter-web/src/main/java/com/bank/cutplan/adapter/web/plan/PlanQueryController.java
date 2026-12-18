@@ -72,6 +72,9 @@ public class PlanQueryController {
 
     /** 分页体：与任务列表同形状（total + items），前端不用为两种列表写两套解包。 */
     public record PlanPage(long total, List<PlanSummaryVO> items) {
+    public PlanPage {
+        items = items == null ? List.of() : List.copyOf(items);
+    }
     }
 
     /** 列表行：比详情少了 calendarId / planVersion，多了「我的角色」。 */

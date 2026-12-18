@@ -27,6 +27,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>投递失败不抛异常：失败要落到「改期重试」的状态更新上，
  * 若把异常抛出去让整个事务回滚，重试次数与下次重试时间就一起丢了。
  */
+// 不能标 final：Spring 用 CGLIB 生成子类做代理（事务/审计切面），final 会让启动失败。
+// 构造器校验抛异常的 CT_CONSTRUCTOR_THROW 在排除清单里单独说明。
 public class OutboxDispatcher {
 
     private final MessageTable messageTable;
