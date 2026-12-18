@@ -93,3 +93,33 @@ mvn -B -q checkstyle:check                                    → exit 0
   `mvn -B -Pspotbugs -DskipTests -Djacoco.skip=true verify`（完整反应堆构建，模块间 `target/classes` 依赖天然可见）。
 - 实证：用**全新本地仓库**复跑同一条命令（`-Dmaven.repo.local=/tmp/m2g4`，等价于 CI 的干净环境）→ `BUILD SUCCESS`，七个模块的 `spotbugs-check` 全部执行到。
 - 口径：凡是「干净环境可能不同」的门禁，验证必须用空仓库或 CI 实跑，不能用本机 `~/.m2` 的残留当证据。
+
+## 7 后续轮次：门禁后面的门禁也是第一次跑
+
+Gate 4 通了以后，后面三个门禁（5/6/7）才第一次真正被执行——它们各自都藏着同类问题：
+
+| 轮次 | run | 结果 | 暴露的问题 | 处置 |
+| --- | --- | --- | --- | --- |
+| 第 1 轮 | `50185909612` | build 红 | Gate 4 spotbugs 存量 120 条 | 见 §2 |
+| 第 2 轮 | `50188664578` | build 红 | 裸目标 `spotbugs:check` 干净仓库拿不到兄弟模块 jar（**L-56**） | `-Pspotbugs` 绑 `verify` |
+| 第 3 轮 | `50189585924` | build 红、integration 红 | Gate 5：`-DfailIfNoTests` 是 surefire 2.x 参数，3.2.5 只认 `failIfNoSpecifiedTests`，`-am` 让上游无该测试类的模块直接红；integration：central 429 | 换参数；两条 mvn 加 wagon 重试 |
+| 第 4 轮 | `50190255997` | build 红 | Gate 6：`check_errorcode_args.py` 里 `ROOT` 写死 `/Users/clzxr/...`，CI 必 FileNotFoundError | 改 `Path(__file__).resolve().parents[2]` |
+| 第 5 轮 | `50190957501` | **全绿 4/4** | — | — |
+
+第 5 轮明细（可复核）：
+
+```
+build               ✓ 2m8s   Gate 1 compile / Gate 2 单测 / 覆盖率 / Gate 3 checkstyle
+                             / Gate 4 spotbugs / Gate 5 ArchUnit / Gate 6 占位符 / Gate 7 部署脚本自检
+integration-tests   ✓ 1m46s  真 PostgreSQL + Redis，*IT 全过
+ddl-check           ✓ 29s   空库跑基线 DDL + 关键约束校验
+web-test            ✓ 39s   typecheck + vitest 199 + build
+```
+
+## 8 口径更新（写进纪律）
+
+1. **「门禁绿」必须附 run id 或命令输出**，不接受只写结论（L-53）。
+2. **本机 `~/.m2` 里的残留会遮住干净环境的问题**：涉及依赖解析的门禁，验证要么用空仓库（`-Dmaven.repo.local=…`），要么以 CI 实跑为准（L-56）。
+3. **门禁是一条链，前面的红会遮住后面从未被执行过的事实**：本轮 Gate 5/6/7 全部是「第一次真正跑」才暴露的问题。以后新增门禁，第一次上线要单独确认为绿，不能假定「之前没红过 = 会绿」。
+4. **CI 脚本里禁止绝对路径**：一律由 `__file__` 推导或使用仓库相对路径（本轮 Gate 6）。
+5. `mvn` 并发拉依赖要带 `-Dmaven.wagon.http.retryHandler.count=3`，central 429 不是代码问题但会让作业红。
