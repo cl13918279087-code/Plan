@@ -8,7 +8,9 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path("/Users/clzxr/Cework/MyWorkspace/投产分时计划/08-源代码/cutplan")
+# 脚本在 <cutplan>/scripts/tools/ 下，ROOT 由自身位置推出——
+# 原先写死本机绝对路径，CI 上直接 FileNotFoundError（run 50190255997 实证）。
+ROOT = Path(__file__).resolve().parents[2]
 CODE_FILE = ROOT / "cutplan-domain/src/main/java/com/bank/cutplan/shared/ErrorCode.java"
 
 enum_re = re.compile(r'\b(E\d{5})\((\d{3}),\s*"((?:[^"\\]|\\.)*)"\)')
