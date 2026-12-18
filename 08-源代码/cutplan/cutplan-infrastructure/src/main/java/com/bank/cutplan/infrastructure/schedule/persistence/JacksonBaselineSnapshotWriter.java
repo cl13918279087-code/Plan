@@ -2,6 +2,7 @@ package com.bank.cutplan.infrastructure.schedule.persistence;
 
 import com.bank.cutplan.schedule.domain.repository.BaselineSnapshotWriter;
 import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.TimeRange;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
@@ -30,11 +31,14 @@ public class JacksonBaselineSnapshotWriter implements BaselineSnapshotWriter {
         List<Map<String, Object>> items = new ArrayList<>(tasks.size());
         for (Task task : tasks) {
             Map<String, Object> item = new LinkedHashMap<>();
+            // 未排期任务没有计划时间（导入新建但还没排的那批）：照实写 null，
+            // 不能 NPE——否则一个未排期任务就让整条基线段创建失败
+            TimeRange planTime = task.planTime();
             item.put("taskPk", task.id());
             item.put("wbsCode", task.wbsCode().value());
             item.put("name", task.name());
-            item.put("planStart", task.planTime().start());
-            item.put("planFinish", task.planTime().finish());
+            item.put("planStart", planTime == null ? null : planTime.start());
+            item.put("planFinish", planTime == null ? null : planTime.finish());
             item.put("durationMinutes", task.duration().minutes());
             item.put("progress", task.progress());
             item.put("timeLocked", task.isTimeLocked());
