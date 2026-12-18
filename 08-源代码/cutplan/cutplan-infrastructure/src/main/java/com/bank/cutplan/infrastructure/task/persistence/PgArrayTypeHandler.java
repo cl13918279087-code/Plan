@@ -6,8 +6,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
-import java.util.List;
 import org.apache.ibatis.type.BaseTypeHandler;
 import org.apache.ibatis.type.JdbcType;
 import org.apache.ibatis.type.MappedJdbcTypes;
@@ -83,11 +81,22 @@ public class PgArrayTypeHandler extends BaseTypeHandler<Object[]> {
             return new Object[0];
         }
         Object raw = array.getArray();
+        if (raw == null) {
+            return new Object[0];
+        }
         if (raw instanceof Object[] items) {
             return items;
         }
-        List<Object> items = new ArrayList<>();
-        items.add(raw);
-        return items.toArray();
+        // 驱动理论上回 Object[]，但原始类型数组（如 long[]）也必须按元素展开：
+        // 整块当成一个元素会让 UNNEST 拿到 1 行、值是数组，SQL 直接类型错。
+        if (raw.getClass().isArray()) {
+            int length = java.lang.reflect.Array.getLength(raw);
+            Object[] items = new Object[length];
+            for (int i = 0; i < length; i++) {
+                items[i] = java.lang.reflect.Array.get(raw, i);
+            }
+            return items;
+        }
+        return new Object[] {raw};
     }
 }

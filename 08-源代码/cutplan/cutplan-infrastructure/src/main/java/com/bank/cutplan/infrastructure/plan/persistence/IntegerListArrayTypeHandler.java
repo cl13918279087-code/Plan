@@ -54,6 +54,11 @@ public class IntegerListArrayTypeHandler extends BaseTypeHandler<List<Integer>> 
         Object raw = array.getArray();
         if (raw instanceof Object[] items) {
             for (Object item : items) {
+                // 库里允许出现 null 元素（历史数据/手工改库），跳过而不是抛 NPE：
+                // 读路径整体失败会让整个计划打不开，代价远大于丢一个空执行人。
+                if (item == null) {
+                    continue;
+                }
                 out.add(((Number) item).intValue());
             }
         }
