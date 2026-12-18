@@ -53,7 +53,9 @@ jobs:
 
       # 门禁 5：架构规则（ArchUnit 在 test 阶段执行，此处单独重跑 bootstrap 模块以保证可见）
       - name: Gate 5 - architecture rules
-        run: mvn -B -pl cutplan-bootstrap -am test -Dtest=ArchitectureTest -DfailIfNoTests=false
+        # -am 会把上游模块一起 build，而它们没有 ArchitectureTest；
+        # -DfailIfNoTests 是旧参数，surefire 3.x 只认 failIfNoSpecifiedTests（run 50189585924 实证）
+        run: mvn -B -pl cutplan-bootstrap -am test -Dtest=ArchitectureTest -Dsurefire.failIfNoSpecifiedTests=false
 
       # 门禁 6：错误码占位符（T-S5-06 D-09）。错误码文案里写了 {0} 却没传参，
       # 用户会直接看到「导入任务不存在：{0}」这种半成品文案。编译、单测、静态检查都不管这事，
@@ -165,13 +167,15 @@ jobs:
           java-version: '17'
           cache: maven
 
+      # 4 个作业并发拉依赖时 central 会回 429（run 50189585924 实证），开 wagon 重试
       - name: Build dependencies (skip tests)
-        run: mvn -B -T 1C install -DskipTests -DskipITs=true
+        run: mvn -B -T 1C install -DskipTests -DskipITs=true -Dmaven.wagon.http.retryHandler.count=3
 
       # failsafe 在 verify 阶段跑 *IT；-am 保证 reactor 里的依赖模块一起构建
       - name: Integration tests against real PostgreSQL + Redis
         run: >-
           mvn -B -pl cutplan-infrastructure -am verify
+          -Dmaven.wagon.http.retryHandler.count=3
           -DskipITs=false
           -Dit.db.url=jdbc:postgresql://localhost:5432/cutplan_test
           -Dit.db.user=postgres
