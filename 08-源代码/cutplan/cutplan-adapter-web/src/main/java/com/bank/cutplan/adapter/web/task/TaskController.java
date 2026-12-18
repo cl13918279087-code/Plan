@@ -76,13 +76,17 @@ public class TaskController {
         return ApiResponse.ok(queryService.list(planId), TraceIdFilter.current());
     }
 
-    /** A-02：新建任务。 */
-    @PostMapping("/plans/{planId}/tasks")
-    /** 事件载荷里的 parentPk：空父节点按 0 表示「顶级」，先装箱一次避免反复拆装。 */
-    private static long parentPkOf(CreateTaskRequest req) {
-        return req.parentPk() == null ? 0L : req.parentPk();
+    /** 事件载荷里的 parentPk：空父节点按 0 表示「顶级」；载荷不收 null（PlanEvent 会拒）。 */
+    private static long parentPkOf(Long parentPk) {
+        return parentPk == null ? 0L : parentPk;
     }
 
+    private static long parentPkOf(CreateTaskRequest req) {
+        return parentPkOf(req.parentPk());
+    }
+
+    /** A-02：新建任务。 */
+    @PostMapping("/plans/{planId}/tasks")
     public ResponseEntity<ApiResponse<Object>> create(
         @PathVariable Long planId,
         @RequestHeader(value = "X-User-Id", required = false) String userId,
@@ -150,7 +154,7 @@ public class TaskController {
         TaskStructureService.ReorderResult result =
             structureService.reorder(planId, req.parentPk(), req.orderedTaskPks());
         eventBus.publish(planId, PlanEvent.TASK_STRUCTURE_CHANGED, PlanEvent.payload(
-            "parentPk", req.parentPk(), "affectedTaskCount", result.affectedTaskCount()));
+            "parentPk", parentPkOf(req.parentPk()), "affectedTaskCount", result.affectedTaskCount()));
         return ApiResponse.ok(result, TraceIdFilter.current());
     }
 
