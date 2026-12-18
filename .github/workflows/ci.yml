@@ -46,8 +46,10 @@ jobs:
         run: mvn -B checkstyle:check
 
       # 门禁 4：缺陷扫描（SpotBugs）
+      # 必须走 -Pspotbugs + verify：裸目标 spotbugs:check 不走生命周期，
+      # 干净仓库里 application 模块拿不到 domain 的 jar（run 50188664578 实证）。
       - name: Gate 4 - spotbugs
-        run: mvn -B com.github.spotbugs:spotbugs-maven-plugin:4.8.3.1:check
+        run: mvn -B -Pspotbugs -DskipTests -Djacoco.skip=true verify
 
       # 门禁 5：架构规则（ArchUnit 在 test 阶段执行，此处单独重跑 bootstrap 模块以保证可见）
       - name: Gate 5 - architecture rules

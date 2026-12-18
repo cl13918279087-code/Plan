@@ -70,10 +70,26 @@ mvn -B -q checkstyle:check                                    → exit 0
 ## 4 与门禁的关系
 
 - Gate 4 现在**可执行且为绿**，且已绑进 CI `build` 作业第 4 步；此后任何新增告警都会让 `build` 红。
-- 排除清单集中在 `08-源代码/cutplan/spotbugs-exclude.xml`，由 `cutplan/pom.xml` 的插件 `excludeFilterFile` 读取；插件声明**不带 executions**，因此不绑生命周期，只有显式调用才跑（避免本地 `mvn test` 变慢）。
+- 排除清单集中在 `08-源代码/cutplan/spotbugs-exclude.xml`，由 `cutplan/pom.xml` 的插件 `excludeFilterFile` 读取；插件声明在 `pluginManagement` 之外、**不带 executions**，默认不绑生命周期，只有 `-Pspotbugs` 时才绑到 `verify`（避免本地 `mvn test`/`mvn verify` 变慢）。
 - 纪律：**新增排除条目必须在 XML 里写清「为什么不可变 / 为什么是框架约束」，禁止类名通配**。
 
 ## 5 遗留
 
 - L-53：Gate 4 历史「绿」为幽灵结论，已入台账；后续所有「门禁绿」的表述必须附命令与当次输出。
 - 尚需：`push` 后观察托管 CI 第二轮，四个作业全绿才可称「托管 CI 绿」（L-52 口径）。
+
+## 6 第二轮 CI 暴露的第二个坑：裸目标 `spotbugs:check` 在干净仓库上必红（L-56）
+
+清完告警后再推，第二轮托管 CI（run `50188664578`）**仍然是红的**，但这次不是告警而是依赖解析：
+
+```
+[ERROR] Failed to execute goal on project cutplan-application:
+        Could not find artifact com.bank.cutplan:cutplan-domain:jar:1.0.0-SNAPSHOT
+```
+
+- 根因：`mvn <plugin>:<goal>` 是**直接调用目标，不走生命周期**，Maven 不会替兄弟模块产出并安装 jar；干净仓库上 application 模块解析不到 domain。
+- 为什么本地一直没暴露：本机 `~/.m2` 里躺着历史 `mvn install` 装进去的 domain jar，把问题遮住了。**本机绿 ≠ 干净环境绿**，这条与 L-52 同源。
+- 处置：`cutplan/pom.xml` 增 `spotbugs` profile，把 `spotbugs:check` 绑到 `verify`；CI Gate 4 改为
+  `mvn -B -Pspotbugs -DskipTests -Djacoco.skip=true verify`（完整反应堆构建，模块间 `target/classes` 依赖天然可见）。
+- 实证：用**全新本地仓库**复跑同一条命令（`-Dmaven.repo.local=/tmp/m2g4`，等价于 CI 的干净环境）→ `BUILD SUCCESS`，七个模块的 `spotbugs-check` 全部执行到。
+- 口径：凡是「干净环境可能不同」的门禁，验证必须用空仓库或 CI 实跑，不能用本机 `~/.m2` 的残留当证据。

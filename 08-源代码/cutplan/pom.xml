@@ -267,4 +267,32 @@
       </plugins>
     </pluginManagement>
   </build>
+
+  <profiles>
+    <!-- Gate 4 专用 profile：只在显式 -Pspotbugs 时把 spotbugs:check 绑到 verify。
+         为什么不直接跑 `spotbugs:check` 裸目标：裸目标不走生命周期，Maven 不会为
+         兄弟模块准备 jar，干净仓库上会在 cutplan-application 报「找不到 cutplan-domain」。
+         绑到 verify 后是完整反应堆构建，模块间的 target/classes 依赖天然可见（CI 实测
+         50188664578 就是这个坑）。 -->
+    <profile>
+      <id>spotbugs</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>com.github.spotbugs</groupId>
+            <artifactId>spotbugs-maven-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>spotbugs-check</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>check</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>
