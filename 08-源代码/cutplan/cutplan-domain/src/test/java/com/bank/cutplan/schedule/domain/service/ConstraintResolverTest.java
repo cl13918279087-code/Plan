@@ -99,12 +99,14 @@ class ConstraintResolverTest {
     }
 
     @Test
-    @DisplayName("MFO 硬约束：从完成时刻倒推，跨午休不足时退到上一工作日")
+    @DisplayName("MFO 硬约束：从完成时刻倒推，先用完当日上午的剩余时段，不足才退到上一工作日")
     void mfoBacksOffWorkingTime() {
-        // 完成周一 14:00、工期 180：当日只剩 13:00–14:00 的 60，余下 120 回到上周五 16:00–18:00
+        // 完成周一 14:00、工期 180：下午 13:00–14:00 吃掉 60，余 120 回到上午 09:00–12:00 内的 10:00–12:00。
+        // 修正前这里期望的是「上周五 16:00」——那是反推跳过了当日上午整个时段的缺陷（L-69），
+        // 已由 CalendarCalculator 的 prevMoment 修好；本条断言随之按正确语义改写。
         Task t = task(1, 180, ConstraintType.MFO, at(21, 14, 0));
 
-        assertThat(resolver().adjustStart(t, at(21, 9, 0))).isEqualTo(at(18, 16, 0));
+        assertThat(resolver().adjustStart(t, at(21, 9, 0))).isEqualTo(at(21, 10, 0));
     }
 
     @Test

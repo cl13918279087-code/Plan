@@ -110,6 +110,99 @@ class PlanTest {
     }
 
     @Nested
+    @DisplayName("属性维护")
+    class Attributes {
+
+        @Test
+        void 名称不能为空_也不能超长() {
+            Plan p = plan();
+            assertThat(codeOf(() -> p.rename(null))).isEqualTo(ErrorCode.E10001);
+            assertThat(codeOf(() -> p.rename("  "))).isEqualTo(ErrorCode.E10001);
+            assertThat(codeOf(() -> p.rename("名".repeat(201)))).isEqualTo(ErrorCode.E10001);
+            // 边界：正好 200 字可以存
+            p.rename("名".repeat(200));
+            assertThat(p.planName()).hasSize(200);
+            // 语义确认：长度按**原文**算，所以在 200 字前后加空格会被当成超长拒掉。
+            // 这不算缺陷（名单录入不会故意加空格），但要知道它不先 trim 再量
+            assertThat(codeOf(() -> p.rename("  " + "名".repeat(198) + "  ")))
+                .isEqualTo(ErrorCode.E10001);
+            // 正常带空格的名称则会被 trim 后保存（否则库里比对名称会差一个空格）
+            p.rename("  12月投产割接  ");
+            assertThat(p.planName()).isEqualTo("12月投产割接");
+        }
+
+        @Test
+        void 批次不能为空_首尾空格被去掉() {
+            Plan p = plan();
+            assertThat(codeOf(() -> p.changeBatch(null))).isEqualTo(ErrorCode.E10001);
+            assertThat(codeOf(() -> p.changeBatch("   "))).isEqualTo(ErrorCode.E10001);
+            p.changeBatch("  BATCH-2027-01  ");
+            assertThat(p.batchNo()).isEqualTo("BATCH-2027-01");
+        }
+
+        @Test
+        void 备注可空_但超长要拒() {
+            Plan p = plan();
+            assertThat(p.remark()).isNull();
+            p.changeRemark(null);
+            assertThat(p.remark()).isNull();
+            assertThat(codeOf(() -> p.changeRemark("备".repeat(1001))))
+                .isEqualTo(ErrorCode.E10001);
+            // 边界：正好 1000 字存得下（现场笔记经常写到上限附近）
+            p.changeRemark("备".repeat(1000));
+            assertThat(p.remark()).hasSize(1000);
+        }
+
+        @Test
+        void 删改窗口与日历后能读回新值() {
+            Plan p = plan();
+            Instant until = T0.plusSeconds(7200);
+            p.changeCutoverWindow(TimeRange.of(T0, until));
+            p.changeCalendar(9L);
+
+            assertThat(p.cutoverWindow().start()).isEqualTo(T0);
+            assertThat(p.cutoverWindow().finish()).isEqualTo(until);
+            assertThat(p.calendarId()).isEqualTo(9L);
+        }
+    }
+
+    @Nested
+    @DisplayName("软删除与结构变更闸门")
+    class Deletion {
+
+        @Test
+        void 已删除计划连结构变更都不允许_且报的是删除而不是状态() {
+            Plan p = plan();
+            assertThat(p.isDeleted()).isFalse();
+            p.markDeleted();
+
+            assertThat(p.isDeleted()).isTrue();
+            // 关键：即使状态仍是 DRAFT（可改），已删计划也必须先拦在删除这条上，
+            // 否则会得到一个指向不存在计划的“可编辑”入口
+            assertThat(p.status()).isEqualTo(PlanStatus.DRAFT);
+            assertThat(p.status().allowsStructuralChange()).isTrue();
+            assertThat(codeOf(p::ensureStructuralChangeAllowed)).isEqualTo(ErrorCode.E20002);
+        }
+    }
+
+    @Nested
+    @DisplayName("持久化还原")
+    class Restore {
+
+        @Test
+        void 还原身份后状态与版本都要回来_否则会被当成新计划重推一遍状态机() {
+            Plan p = plan();
+            p.restoreIdentity(42L, PlanStatus.APPROVED, 7L);
+
+            assertThat(p.id()).isEqualTo(42L);
+            assertThat(p.status()).isEqualTo(PlanStatus.APPROVED);
+            assertThat(p.planVersion()).isEqualTo(7L);
+            // 版本好容易回错：还原成 APPROVED 就必须一并回到“禁止结构变更”
+            assertThat(codeOf(p::ensureStructuralChangeAllowed)).isEqualTo(ErrorCode.E30212);
+        }
+    }
+
+    @Nested
     @DisplayName("版本号")
     class Versioning {
 

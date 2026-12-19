@@ -133,7 +133,7 @@ public final class CalendarCalculator implements WorkingTimeCalculator {
                 return cursor.minusMinutes(remaining).toInstant();
             }
             remaining -= Math.max(available, 0);
-            cursor = endOfPrevWorkingDay(cal, cursor.toLocalDate().minusDays(1));
+            cursor = prevMoment(cal, periodStart);
         }
         return cursor.toInstant();
     }
@@ -181,6 +181,27 @@ public final class CalendarCalculator implements WorkingTimeCalculator {
             hit = p;
         }
         return hit;
+    }
+
+    /** 时段开始前的上一个可收尾时刻：同日上一段，否则上一个工作日末段。 */
+    private ZonedDateTime prevMoment(PlanCalendar cal, ZonedDateTime periodStart) {
+        ZonedDateTime sameDay = prevPeriodEnd(cal, periodStart.toLocalDate(), periodStart.toLocalTime());
+        if (sameDay != null) {
+            return sameDay;
+        }
+        return endOfPrevWorkingDay(cal, periodStart.toLocalDate().minusDays(1));
+    }
+
+    /** 该日 before 之前结束的最近一段的收工时刻；当天没有返回 null。 */
+    private ZonedDateTime prevPeriodEnd(PlanCalendar cal, LocalDate date, LocalTime before) {
+        LocalTime hit = null;
+        for (WorkPeriod p : cal.workPeriods()) {
+            if (p.end().isAfter(before)) {
+                break;
+            }
+            hit = p.end();
+        }
+        return hit == null ? null : date.atTime(hit).atZone(zone);
     }
 
     /** 时段结束后的下一个可开工时刻：同日下一段，否则下一个工作日首段。 */
