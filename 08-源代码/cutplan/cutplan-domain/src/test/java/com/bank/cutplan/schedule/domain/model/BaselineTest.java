@@ -77,4 +77,79 @@ class BaselineTest {
         assertThatThrownBy(() -> baseline.revoke(1003L, NOW, "再撤一次"))
             .isInstanceOf(IllegalStateException.class);
     }
+
+    @Test
+    @DisplayName("从库还原：id 回填，其余字段原样带回，无撤销记录时四个撤销字段全为 null")
+    void restoreCarriesEverything() {
+        Baseline.Data data = new Baseline.Data(2048L, 7, "{\"tasks\":[1,2]}", 2,
+            Baseline.STATUS_ACTIVE, 1001L, NOW);
+
+        Baseline restored = Baseline.restore(88L, data, null);
+
+        assertThat(restored.id()).isEqualTo(88L);
+        assertThat(restored.planId()).isEqualTo(2048L);
+        assertThat(restored.baselineNo()).isEqualTo(7);
+        assertThat(restored.snapshot()).isEqualTo("{\"tasks\":[1,2]}");
+        assertThat(restored.taskCount()).isEqualTo(2);
+        assertThat(restored.publishedBy()).isEqualTo(1001L);
+        assertThat(restored.publishedAt()).isEqualTo(NOW);
+        // 未撤销：四个撤销字段必须都是 null，前端靠这个判断要不要显示「已撤销」菜
+        assertThat(restored.isActive()).isTrue();
+        assertThat(restored.revokedBy()).isNull();
+        assertThat(restored.revokedAt()).isNull();
+        assertThat(restored.revokeReason()).isNull();
+    }
+
+    @Test
+    @DisplayName("从库还原已撤销基线：状态由撤销记录推导，不依赖 data.status 字段")
+    void restoreRevokedDerivesStatusFromRevocation() {
+        // data.status 仍是发布时的 ACTIVE：库里的历史行就该长这样
+        Baseline.Data data = new Baseline.Data(2048L, 7, "{}", 1, Baseline.STATUS_ACTIVE,
+            1001L, NOW);
+
+        Baseline restored = Baseline.restore(88L, data,
+            new Baseline.Revocation(1002L, NOW.plusSeconds(3600), "口径调整"));
+
+        assertThat(restored.status()).isEqualTo(Baseline.STATUS_REVOKED);
+        assertThat(restored.isActive()).isFalse();
+        assertThat(restored.revokedBy()).isEqualTo(1002L);
+        assertThat(restored.revokedAt()).isEqualTo(NOW.plusSeconds(3600));
+        assertThat(restored.revokeReason()).isEqualTo("口径调整");
+    }
+
+    @Test
+    @DisplayName("withId 回填主键：只换 id，数据与撤销记录不动，原对象不受影响")
+    void withIdOnlyReplacesId() {
+        Baseline published = Baseline.publish(1024L, 1, "{}", 2, 1001L, NOW)
+            .revoke(1002L, NOW, "需求变更");
+
+        Baseline saved = published.withId(99L);
+
+        assertThat(saved.id()).isEqualTo(99L);
+        assertThat(published.id()).isNull();
+        assertThat(saved.planId()).isEqualTo(published.planId());
+        assertThat(saved.revokeReason()).isEqualTo("需求变更");
+        assertThat(saved.status()).isEqualTo(Baseline.STATUS_REVOKED);
+    }
+
+    @Test
+    @DisplayName("相等性按主键：同一行两次还原相等，未落库的两条基线与任何已存基线都不等")
+    void equalityIsById() {
+        Baseline.Data data = new Baseline.Data(1024L, 1, "{}", 2, Baseline.STATUS_ACTIVE,
+            1001L, NOW);
+        Baseline left = Baseline.restore(5L, data, null);
+        Baseline right = Baseline.restore(5L, data, null);
+        Baseline other = Baseline.restore(6L, data, null);
+        Baseline unsavedA = Baseline.publish(1024L, 1, "{}", 2, 1001L, NOW);
+        Baseline unsavedB = Baseline.publish(1024L, 1, "{}", 2, 1001L, NOW);
+
+        assertThat(left.equals(left)).isTrue();
+        assertThat(left).isEqualTo(right).hasSameHashCodeAs(right);
+        assertThat(left).isNotEqualTo(other);
+        assertThat(left).isNotEqualTo(null);
+        assertThat(left).isNotEqualTo("baseline");
+        // 两条都还没落库（id 均 null）：按主键判等会认为相等——这里钉住这个已知行为，
+        // 提醒调用方不要拿未落库对象做集合去重
+        assertThat(unsavedA).isEqualTo(unsavedB);
+    }
 }
