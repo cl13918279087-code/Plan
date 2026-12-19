@@ -43,9 +43,22 @@ public class WbsOrchestrator {
      * @return 实际发生变化的更新条数
      */
     public int reindex(Long planId, Set<Long> changedParentPks) {
+        List<WbsUpdate> updates = computeReindex(planId, changedParentPks);
+        if (updates.isEmpty()) {
+            return 0;
+        }
+        taskRepo.updateWbsBatch(updates);
+        return updates.size();
+    }
+
+    /**
+     * 算出重排更新但不落库。拆出来是为了让 {@link #reorder} 能拿到具体主键去重计数——
+     * 「改位置」与「重算编号」两步作用于同一批节点，各计一次会把 2 个节点报成 4 个。
+     */
+    private List<WbsUpdate> computeReindex(Long planId, Set<Long> changedParentPks) {
         Objects.requireNonNull(planId, "planId");
         if (changedParentPks == null || changedParentPks.isEmpty()) {
-            return 0;
+            return List.of();
         }
         List<WbsUpdate> updates = new ArrayList<>();
 
@@ -93,10 +106,9 @@ public class WbsOrchestrator {
         }
 
         if (updates.isEmpty()) {
-            return 0;
+            return List.of();
         }
-        taskRepo.updateWbsBatch(updates);
-        return updates.size();
+        return updates;
     }
 
     /**
@@ -161,8 +173,20 @@ public class WbsOrchestrator {
         if (!sortOnly.isEmpty()) {
             taskRepo.updateWbsBatch(sortOnly);
         }
-        int renumbered = reindex(planId, new HashSet<>(Collections.singletonList(parentPk)));
-        return renumbered + sortOnly.size();
+        // 两步作用于同一批节点：去重后才是「实际变化了几个节点」
+        Set<Long> touched = new HashSet<>();
+        for (WbsUpdate u : sortOnly) {
+            touched.add(u.taskPk());
+        }
+        List<WbsUpdate> renumbered = computeReindex(planId,
+            new HashSet<>(Collections.singletonList(parentPk)));
+        for (WbsUpdate u : renumbered) {
+            touched.add(u.taskPk());
+        }
+        if (!renumbered.isEmpty()) {
+            taskRepo.updateWbsBatch(renumbered);
+        }
+        return touched.size();
     }
 
     /** 向上展开到根，得到需要重排的全部父节点。 */
