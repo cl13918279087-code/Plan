@@ -131,7 +131,10 @@ public final class ImportValueConverter {
             return LocalDate.parse(text);
         } catch (DateTimeParseException e) {
             try {
-                return LocalDate.parse(text.replace(' ', 'T'));
+                // 「2026-12-20 08:30」这类带时间的文本落在日期列：取日期部分，
+                // 与 LocalDateTime 值走同一语义；丢掉时间不比报错更危险，反倒是不认
+                // 中文 Excel 的常见输出才会让整批导入失败
+                return LocalDateTime.parse(text.replace(' ', 'T')).toLocalDate();
             } catch (DateTimeParseException nested) {
                 try {
                     return LocalDate.parse(text, SLASH_DATE);

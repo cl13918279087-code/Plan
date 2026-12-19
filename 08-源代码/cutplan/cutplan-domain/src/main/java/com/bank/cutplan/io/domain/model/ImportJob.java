@@ -48,14 +48,16 @@ public record ImportJob(Long id, Request request, State state, Created created) 
      */
     public ImportJob parsed(int totalRows, int errorRows, List<ImportRowError> errors,
                              String previewToken) {
-        return withState(new State(ImportStatus.PREVIEW, totalRows, errorRows,
-            List.copyOf(errors), previewToken));
+        // 空错误明细由 State 统一归一成空列表：这里再 List.copyOf 会先对 null 抛 NPE，
+        // 反而把 State 的兜底绕过去
+        return withState(new State(ImportStatus.PREVIEW, totalRows, errorRows, errors,
+            previewToken));
     }
 
     /** 解析失败。 */
     public ImportJob failed(List<ImportRowError> errors) {
         return withState(new State(ImportStatus.FAILED, state.totalRows(), state.errorRows(),
-            List.copyOf(errors), null));
+            errors, null));
     }
 
     /** 应用完成。 */
