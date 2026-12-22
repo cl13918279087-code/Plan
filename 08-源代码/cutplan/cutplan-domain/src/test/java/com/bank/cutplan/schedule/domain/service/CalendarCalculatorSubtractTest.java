@@ -189,4 +189,22 @@ class CalendarCalculatorSubtractTest {
             .satisfies(e -> assertThat(((BusinessException) e).renderMessage())
                 .contains("日历没有可用工作时段"));
     }
+
+    @Test
+    @DisplayName("倒推到「更早的工作日」时发现过去全在放假：报「没有可用工作日」，而不是无限回溯")
+    void endOfPrevWorkingDayThrowsWhenPastIsAllHoliday() {
+        // 只有「当天」是工作日，之前十年全是节假日
+        List<LocalDate> holidays = new ArrayList<>();
+        for (int i = 3700; i >= 1; i--) {
+            holidays.add(LocalDate.of(2026, 12, 21).minusDays(i));
+        }
+        PlanCalendar onlyToday = workCalendar(holidays);
+
+        // 09:30 倒推 120 分钟：当日可用只有 30 分钟，余下必须去更早的工作日——而那一片全是假期
+        assertThatThrownBy(() -> calc(onlyToday)
+            .subtractWorking(at(21, 9, 30), Duration.ofMinutes(120), CAL_ID))
+            .isInstanceOf(BusinessException.class)
+            .satisfies(e -> assertThat(((BusinessException) e).renderMessage())
+                .contains("日历没有可用工作日"));
+    }
 }

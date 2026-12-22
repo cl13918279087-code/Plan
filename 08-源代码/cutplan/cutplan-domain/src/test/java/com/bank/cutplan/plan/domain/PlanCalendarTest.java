@@ -135,4 +135,90 @@ class PlanCalendarTest {
                 .isEqualTo(ErrorCode.E10001);
         }
     }
+
+    @Nested
+    @DisplayName("名称与身份")
+    class NameAndIdentity {
+
+        @Test
+        void 名称不能为空或空白() {
+            assertThat(codeOf(() -> PlanCalendar.create(1L, null, 1440,
+                List.of(1), List.of(WorkPeriod.of("09:00", "18:00")), List.of())))
+                .isEqualTo(ErrorCode.E10001);
+            assertThat(codeOf(() -> PlanCalendar.create(1L, "   ", 1440,
+                List.of(1), List.of(WorkPeriod.of("09:00", "18:00")), List.of())))
+                .isEqualTo(ErrorCode.E10001);
+        }
+
+        @Test
+        void 名称不能超过一百字() {
+            String tooLong = "日".repeat(101);
+            assertThat(codeOf(() -> PlanCalendar.create(1L, tooLong, 1440,
+                List.of(1), List.of(WorkPeriod.of("09:00", "18:00")), List.of())))
+                .isEqualTo(ErrorCode.E10001);
+        }
+
+        @Test
+        void 名称首尾空白被裁掉() {
+            PlanCalendar c = PlanCalendar.create(1L, "  割接日历  ", 1440,
+                List.of(1), List.of(WorkPeriod.of("09:00", "18:00")), List.of());
+
+            assertThat(c.calName()).isEqualTo("割接日历");
+            assertThat(c.planId()).isEqualTo(1L);
+            assertThat(c.id()).isNull();
+        }
+
+        @Test
+        void 改名同样受校验() {
+            PlanCalendar c = PlanCalendar.create(1L, "旧名", 1440,
+                List.of(1), List.of(WorkPeriod.of("09:00", "18:00")), List.of());
+
+            c.rename("新名");
+            assertThat(c.calName()).isEqualTo("新名");
+            assertThat(codeOf(() -> c.rename(" "))).isEqualTo(ErrorCode.E10001);
+            // 改名失败后保留原名，不能留下空名字
+            assertThat(c.calName()).isEqualTo("新名");
+        }
+    }
+
+    @Nested
+    @DisplayName("节假日与产能一致性")
+    class HolidaysAndCapacity {
+
+        @Test
+        @DisplayName("节假日传 null 归一成空列表")
+        void 节假日传null归一成空列表() {
+            PlanCalendar c = PlanCalendar.create(1L, "日历", 1440,
+                List.of(1), List.of(WorkPeriod.of("09:00", "18:00")), null);
+
+            assertThat(c.holidays()).isNotNull().isEmpty();
+            assertThat(c.isWorkingDay(LocalDate.of(2026, 12, 21))).isTrue();
+        }
+
+        @Test
+        void 时段总长不超过日折算口径即一致() {
+            // 540 分钟时段 vs 1440 分钟天口径：一致（放宽时段做缓冲是允许的）
+            PlanCalendar wide = PlanCalendar.create(1L, "日历", 1440,
+                List.of(1), List.of(WorkPeriod.of("09:00", "18:00")), List.of());
+            // 540 分钟时段 vs 480 分钟天口径：不一致，需提示
+            PlanCalendar tight = PlanCalendar.create(1L, "日历", 480,
+                List.of(1), List.of(WorkPeriod.of("09:00", "18:00")), List.of());
+
+            assertThat(wide.isCapacityConsistent()).isTrue();
+            assertThat(tight.isCapacityConsistent()).isFalse();
+        }
+
+        @Test
+        @DisplayName("全天候日历是一天 1440 分钟且天天工作")
+        void 全天候日历是一天1440分钟且天天工作() {
+            PlanCalendar c = PlanCalendar.continuous(1L, "7×24");
+
+            assertThat(c.dayMinutes()).isEqualTo(1440);
+            assertThat(c.workWeek()).containsExactly(1, 2, 3, 4, 5, 6, 7);
+            assertThat(c.workPeriods()).hasSize(1);
+            assertThat(c.holidays()).isEmpty();
+            // 周六周日也算工作日：割接窗口常跨周末
+            assertThat(c.isWorkingDay(LocalDate.of(2026, 12, 26))).isTrue();
+        }
+    }
 }

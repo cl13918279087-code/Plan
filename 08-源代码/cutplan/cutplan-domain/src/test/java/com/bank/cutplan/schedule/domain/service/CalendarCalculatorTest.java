@@ -1,9 +1,11 @@
 package com.bank.cutplan.schedule.domain.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bank.cutplan.plan.domain.PlanCalendar;
 import com.bank.cutplan.plan.domain.WorkPeriod;
+import com.bank.cutplan.shared.BusinessException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -141,5 +143,23 @@ class CalendarCalculatorTest {
         Instant start = calc(workCalendar(List.of())).alignStart(at(26, 10, 0), null);
 
         assertThat(start).isEqualTo(at(28, 9, 0));
+    }
+
+    @Test
+    @DisplayName("顺延到下一个工作日时发现未来全在放假：报「没有可用工作日」")
+    void startOfNextWorkingDayThrowsWhenFutureIsAllHoliday() {
+        // 只有「当天」是工作日，之后十年全是节假日
+        List<LocalDate> holidays = new java.util.ArrayList<>();
+        for (int i = 1; i <= 3700; i++) {
+            holidays.add(LocalDate.of(2026, 12, 21).plusDays(i));
+        }
+        PlanCalendar onlyToday = workCalendar(holidays);
+
+        // 17:00 起 120 分钟：当日只剩 60 分钟，余下要去次日——而次日之后全是假期
+        assertThatThrownBy(() -> calc(onlyToday)
+            .addWorking(at(21, 17, 0), Duration.ofMinutes(120), CAL_ID))
+            .isInstanceOf(BusinessException.class)
+            .satisfies(e -> assertThat(((BusinessException) e).renderMessage())
+                .contains("日历没有可用工作日"));
     }
 }
