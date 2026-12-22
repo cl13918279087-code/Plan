@@ -333,4 +333,34 @@ class HierarchyValidatorTest {
                 .doesNotThrowAnyException();
         }
     }
+
+    /** 造一条 WBS 为 null 的历史脏数据（库里有、无法参与路径推导）。 */
+    private Task dirtyWithoutWbs(Long planId, Long pk) {
+        return Task.restore(new com.bank.cutplan.task.domain.model.TaskSnapshot(
+            pk, TaskId.ofSequence(900 + pk.intValue()), planId, null, null, 1,
+            false, "脏数据" + pk, null, null, null, null, null, null,
+            false, false, null, null, null, 0, null, null, 0, null));
+    }
+
+    @Test
+    @DisplayName("历史脏数据（WBS 为 null）：不判为后代，也不误报成环——从宽处理而不是抛异常")
+    void nullWbsIsNotDescendant() {
+        Task noWbs = dirtyWithoutWbs(PLAN, 900L);
+        Task normal = add(null, "1", 1);
+
+        // 两向都必须是 false：脏数据既不能说「是后代」（会误拦合法移动），
+        // 也不能说「不是」到抛异常（会让整个编辑功能不可用）
+        assertThat(validator.isSelfOrDescendant(noWbs, normal)).isFalse();
+        assertThat(validator.isSelfOrDescendant(normal, noWbs)).isFalse();
+        // 自身判定优先于路径：同一个对象仍是「自己」
+        assertThat(validator.isSelfOrDescendant(noWbs, noWbs)).isTrue();
+    }
+
+    @Test
+    @DisplayName("历史脏数据（WBS 为 null）求子树高度：按 1 从宽处理，查库不会崩")
+    void subtreeHeightForNullWbs() {
+        Task noWbs = dirtyWithoutWbs(PLAN, 901L);
+
+        assertThat(validator.subtreeHeight(noWbs)).isEqualTo(1);
+    }
 }

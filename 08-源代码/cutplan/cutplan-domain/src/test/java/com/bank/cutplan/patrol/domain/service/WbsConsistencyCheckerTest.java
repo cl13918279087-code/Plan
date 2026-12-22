@@ -98,4 +98,20 @@ class WbsConsistencyCheckerTest {
                                   int level) {
         return new PlanTaskStructure(PLAN, pk, taskId, parentPk, wbs, sortNo, level);
     }
+
+    @Test
+    @DisplayName("可校验行里 WBS 为 null：报成漂移，且不把 null 当成「同一个编号」重复计数")
+    void nullWbsReportedNotCountedAsDuplicate() {
+        List<PlanTaskStructure> rows = List.of(
+            row(1L, "000001", null, "1", 1, 1),
+            row(2L, "000002", null, null, 1, 1));
+
+        List<PatrolFinding> findings = checker.check(PLAN, rows);
+
+        // 2 号按父任务+排序号应为 "1"，库里是 null → 报漂移并给出期望值
+        assertThat(findings).anyMatch(f -> f.detail().contains("000002")
+            && f.detail().contains("应为 1"));
+        // 只有一行 null，不该再额外报一条「编号重复」
+        assertThat(findings).noneMatch(f -> f.detail().contains("被重复使用"));
+    }
 }

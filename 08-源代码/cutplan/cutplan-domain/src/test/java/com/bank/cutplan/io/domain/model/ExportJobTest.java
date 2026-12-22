@@ -113,4 +113,14 @@ class ExportJobTest {
 
         assertThat(job.errorMessage()).hasSize(500);
     }
+
+    @Test
+    @DisplayName("失败原因为 null：照样落成 FAILED，错误信息保持 null（不能写成字符串 \"null\"）")
+    void nullReasonKeptNull() {
+        ExportJob job = ExportJob.create(1L, null, 1001L).start().fail(null);
+
+        assertThat(job.status()).isEqualTo(ExportStatus.FAILED);
+        // 写 "null" 会让前端显示乱码；保持 null 才能走「未知原因」的兜底文案
+        assertThat(job.errorMessage()).isNull();
+    }
 }
