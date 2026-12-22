@@ -78,4 +78,27 @@ class TimeRangeTest {
         assertThat(r.contains(h(0))).isTrue();
         assertThat(r.contains(h(2))).isFalse();
     }
+
+    @Test
+    void 负工期推进被拒() {
+        assertThatThrownBy(() -> TimeRange.startingAt(h(0), java.time.Duration.ofMinutes(-1)))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30501);
+        // 零工期合法：里程碑任务时长为 0
+        assertThat(TimeRange.startingAt(h(0), java.time.Duration.ZERO).finish()).isEqualTo(h(0));
+    }
+
+    @Test
+    void 判等与打印() {
+        TimeRange a = TimeRange.of(h(0), h(2));
+        TimeRange b = TimeRange.of(h(0), h(2));
+
+        assertThat(a.equals(a)).isTrue();
+        assertThat(a.equals(null)).isFalse();
+        assertThat(a.equals("x")).isFalse();
+        assertThat(a).isEqualTo(b).hasSameHashCodeAs(b);
+        // 半开区间记号，日志里一眼能看出端点归属
+        assertThat(a.toString()).startsWith("[").endsWith(")");
+    }
 }

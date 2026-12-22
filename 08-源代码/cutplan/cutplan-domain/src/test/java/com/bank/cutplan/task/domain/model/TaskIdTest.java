@@ -107,4 +107,20 @@ class TaskIdTest {
             assertThat(TaskId.of("000042").asSequence()).isEqualTo(42L);
         }
     }
+
+    @Test
+    @DisplayName("判等与打印：同值相等 hash 一致，toString 就是编号本身（导出与日志直接可读）")
+    void 判等与打印() {
+        TaskId a = TaskId.of("000123");
+        TaskId b = TaskId.ofSequence(123);
+
+        assertThat(a.equals(a)).isTrue();
+        assertThat(a.equals(null)).isFalse();
+        assertThat(a.equals("000123")).isFalse();
+        assertThat(a).isEqualTo(b).hasSameHashCodeAs(b);
+        assertThat(a.toString()).isEqualTo("000123");
+        assertThat(a.asSequence()).isEqualTo(123L);
+        // 比较按字符串：六位定长，字典序与数值序一致
+        assertThat(TaskId.of("000002")).isLessThan(TaskId.of("000010"));
+    }
 }
