@@ -170,4 +170,54 @@ class FormulaEvaluatorTest {
         assertThatThrownBy(() -> eval("1 / 0"))
             .satisfies(e -> assertThat(messageOf(e)).contains("除数为 0"));
     }
+
+    @Test
+    @DisplayName("比较运算符其余三个：= > >= 各自返回 1/0（不能少一支，否则 IF 条件会静默走错分支）")
+    void remainingComparisonOperators() {
+        assertThat(eval("2 = 2")).isEqualByComparingTo("1");
+        assertThat(eval("2 = 3")).isEqualByComparingTo("0");
+        assertThat(eval("3 > 2")).isEqualByComparingTo("1");
+        assertThat(eval("2 > 2")).isEqualByComparingTo("0");
+        assertThat(eval("2 >= 2")).isEqualByComparingTo("1");
+        assertThat(eval("1 >= 2")).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("IF 两支都要能走：条件为真取第二参，为假取第三参")
+    void ifEvaluatesBothBranches() {
+        assertThat(eval("IF(1, 10, 20)")).isEqualByComparingTo("10");
+        assertThat(eval("IF(0, 10, 20)")).isEqualByComparingTo("20");
+        // 条件由比较得出：工期大于 0 时取 1，否则取 0
+        assertThat(eval("IF(120 > 0, 1, 0)")).isEqualByComparingTo("1");
+        assertThat(eval("IF(0 > 120, 1, 0)")).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("IF 惰性求值：未命中的分支即使会除零也不报错（防除零写法的立身之本）")
+    void ifSkipsUntakenBranch() {
+        // 命中第一支，第三支的 1/0 不应被求值
+        assertThat(eval("IF(1, 5, 1 / 0)")).isEqualByComparingTo("5");
+        // 命中第三支，第二支的 1/0 同样不该被求值
+        assertThat(eval("IF(0, 1 / 0, 7)")).isEqualByComparingTo("7");
+        // 反面：真的走到除零那一支就必须报错，不能吞掉
+        assertThatThrownBy(() -> eval("IF(1, 1 / 0, 7)"))
+            .isInstanceOf(BusinessException.class)
+            .extracting(FormulaEvaluatorTest::codeOf)
+            .isEqualTo(ErrorCode.E30502);
+    }
+
+    @Test
+    @DisplayName("MIN/MAX 无值时报错：空集合不能返回 0 或 null，那会被当成真实工期")
+    void minMaxOnEmptyValues() {
+        FormulaContext emptyField = FormulaContext.empty();
+
+        assertThatThrownBy(() -> evaluator.evaluate(
+            FormulaParser.parse("MIN({missing})"), emptyField))
+            .isInstanceOf(BusinessException.class)
+            .satisfies(e -> assertThat(messageOf(e)).contains("missing"));
+        assertThatThrownBy(() -> evaluator.evaluate(
+            FormulaParser.parse("MAX({missing})"), emptyField))
+            .isInstanceOf(BusinessException.class)
+            .satisfies(e -> assertThat(messageOf(e)).contains("missing"));
+    }
 }

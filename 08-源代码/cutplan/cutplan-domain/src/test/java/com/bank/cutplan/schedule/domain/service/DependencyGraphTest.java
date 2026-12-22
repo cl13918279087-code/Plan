@@ -149,4 +149,45 @@ class DependencyGraphTest {
         assertThat(g.reachable(1L, n)).isTrue();
         assertThat(g.reachable(n, 1L)).isFalse();
     }
+
+    @Test
+    @DisplayName("未知主键的查询都走安全兜底：contains 为假、indexOf 为 -1、度数 0、前置空列表")
+    void unknownNodeLookupsAreSafe() {
+        DependencyGraph g = diamond();
+
+        assertThat(g.contains(1L)).isTrue();
+        assertThat(g.contains(999L)).isFalse();
+        assertThat(g.indexOf(3L)).isEqualTo(2);
+        assertThat(g.indexOf(999L)).isEqualTo(-1);
+        // 度数查询拿不到下标时返回 0，而不是 NPE——前端传错 id 不该把整页排程打挂
+        assertThat(g.outDegree(999L)).isZero();
+        assertThat(g.inDegree(999L)).isZero();
+        assertThat(g.predecessorsOf(999L)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("最短路径：未知端点返回空列表；起点等于终点返回自身单点")
+    void shortestPathEdgeCases() {
+        DependencyGraph g = diamond();
+
+        // 菱形图里 1→3 有两条等长路径（1-2-3 与 1-4-3），只约束端点与长度
+        assertThat(g.shortestPath(1L, 3L)).hasSize(3).startsWith(1L).endsWith(3L);
+        assertThat(g.shortestPath(2L, 2L)).containsExactly(2L);
+        // 任一端不在图里：返回空，不能抛异常（任务可能刚被删掉）
+        assertThat(g.shortestPath(999L, 3L)).isEmpty();
+        assertThat(g.shortestPath(1L, 999L)).isEmpty();
+        // 反向不可达：依赖是有向的，3 到不了 1
+        assertThat(g.shortestPath(3L, 1L)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("BFS 遇到已入队的节点直接跳过：菱形汇聚点不能被重复入队、也不该重复计距")
+    void breadthFirstSkipsAlreadySeen() {
+        // 1→2、1→3、2→4、3→4、4→5：4 被两条路径汇聚，处理 3 时 4 已在队列里
+        DependencyGraph g = DependencyGraph.build(
+            List.of(1L, 2L, 3L, 4L, 5L),
+            List.of(fs(1, 2), fs(1, 3), fs(2, 4), fs(3, 4), fs(4, 5)));
+
+        assertThat(g.shortestPath(1L, 5L)).hasSize(4).startsWith(1L).endsWith(5L);
+    }
 }
