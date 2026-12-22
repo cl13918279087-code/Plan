@@ -89,4 +89,72 @@ class MappingConfigTest {
             new MappingConfig.CellMapping("C5", "task_id", CellType.TEXT),
             new MappingConfig.CellMapping("D5", "plan_start", CellType.DATE)), 1001L);
     }
+
+    @Test
+    @DisplayName("还原：主键回填，单元格映射顺序原样保留（列顺序决定导出顺序）")
+    void restoreKeepsIdAndOrder() {
+        MappingConfig restored = MappingConfig.restore(7L, 3L, FINGERPRINT,
+            List.of(new MappingConfig.CellMapping("C5", "task_id", CellType.TEXT),
+                    new MappingConfig.CellMapping("D5", "name", CellType.TEXT)),
+            Instant.parse("2026-12-14T02:00:00Z"), 1001L);
+
+        assertThat(restored.id()).isEqualTo(7L);
+        assertThat(restored.templateId()).isEqualTo(3L);
+        assertThat(restored.createdBy()).isEqualTo(1001L);
+        assertThat(restored.cells()).extracting(MappingConfig.CellMapping::cell)
+            .containsExactly("C5", "D5");
+    }
+
+    @Test
+    @DisplayName("还原同样要校验：库里读出的脏数据不能在还原时就放过去")
+    void restoreValidatesToo() {
+        assertThatThrownBy(() -> MappingConfig.restore(7L, 3L, "短指纹",
+            List.of(new MappingConfig.CellMapping("C5", "task_id", CellType.TEXT)),
+            Instant.parse("2026-12-14T02:00:00Z"), 1001L))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("指纹");
+
+        assertThatThrownBy(() -> MappingConfig.restore(7L, 3L, FINGERPRINT, List.of(),
+            Instant.parse("2026-12-14T02:00:00Z"), 1001L))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("不能为空");
+    }
+
+    @Test
+    @DisplayName("指纹必须 64 位十六进制：位数不对或含非十六进制字符一律拒绝")
+    void fingerprintMustBeSha256Hex() {
+        List<MappingConfig.CellMapping> cells =
+            List.of(new MappingConfig.CellMapping("C5", "task_id", CellType.TEXT));
+
+        // 63 位：少一位也是错的，不能靠「长度够长就行」
+        assertThatThrownBy(() -> MappingConfig.of(3L, "a".repeat(63), cells, 1001L))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> MappingConfig.of(3L, "z".repeat(64), cells, 1001L))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> MappingConfig.of(3L, null, cells, 1001L))
+            .isInstanceOf(IllegalArgumentException.class);
+        // 大写十六进制合法（不同工具算出的摘要大小写不一致）
+        assertThatCode(() -> MappingConfig.of(3L, "A".repeat(64), cells, 1001L))
+            .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("cells 传 null：直接构造时归一成空列表，不抛——但工厂方法仍要求非空")
+    void nullCellsNormalisedInCanonicalConstructor() {
+        MappingConfig raw = new MappingConfig(null, 3L, FINGERPRINT, null,
+            Instant.parse("2026-12-14T02:00:00Z"), 1001L);
+
+        assertThat(raw.cells()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("映射项里有 null：拒绝——null 项会让「哪个单元格映射哪个字段」整条错位")
+    void nullCellEntryRejected() {
+        java.util.List<MappingConfig.CellMapping> withNull =
+            java.util.Arrays.asList(new MappingConfig.CellMapping("C5", "task_id", CellType.TEXT), null);
+
+        assertThatThrownBy(() -> MappingConfig.of(3L, FINGERPRINT, withNull, 1001L))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("映射项");
+    }
 }

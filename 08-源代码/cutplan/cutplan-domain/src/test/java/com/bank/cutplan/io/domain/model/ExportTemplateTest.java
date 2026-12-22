@@ -3,6 +3,8 @@ package com.bank.cutplan.io.domain.model;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
 import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -89,5 +91,39 @@ class ExportTemplateTest {
 
     private static ExportTemplate.Created created() {
         return new ExportTemplate.Created(NOW, 1001L);
+    }
+
+    @Test
+    @DisplayName("描述为 null：拒绝——模板没有描述就没有锚点与指纹，填数无处下手")
+    void nullDescriptorRejected() {
+        assertThatThrownBy(() -> ExportTemplate.create(null, created()))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("模板描述");
+    }
+
+    @Test
+    @DisplayName("访问器透传：所属计划为空表示全局模板，文件键供对象存储下载")
+    void accessorsDelegate() {
+        ExportTemplate global = ExportTemplate.create(
+            new ExportTemplate.Descriptor("通用导出", null, "tpl/global.xlsx", "A5", 4, FINGERPRINT),
+            created());
+        ExportTemplate scoped = ExportTemplate.create(
+            new ExportTemplate.Descriptor("本计划导出", 9L, "tpl/9.xlsx", "A5", 4, FINGERPRINT),
+            created());
+
+        // 全局模板 planId 为 null：导出时要按「全局」分支取默认模板，不能当成 0
+        assertThat(global.planId()).isNull();
+        assertThat(global.fileToken()).isEqualTo("tpl/global.xlsx");
+        assertThat(scoped.planId()).isEqualTo(9L);
+        assertThat(scoped.fileToken()).isEqualTo("tpl/9.xlsx");
+    }
+
+    @Test
+    @DisplayName("找不到模板抛 E30608 且带主键：前端靠主键提示「模板可能已删除」")
+    void notFoundCarriesId() {
+        BusinessException error = ExportTemplate.notFound(42L);
+
+        assertThat(error.code()).isEqualTo(ErrorCode.E30608);
+        assertThat(error.renderMessage()).contains("42");
     }
 }
