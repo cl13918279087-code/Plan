@@ -167,4 +167,45 @@ class TopoSortTest {
         assertThat(before(order, 0L, 1L)).isTrue();
         assertThat(costMs).isLessThan(50);
     }
+
+    @Test
+    @DisplayName("序对象的下标访问：正推要按「拓扑序第 i 位」取主键与图内索引，两者不能错配")
+    void orderAccessors() {
+        DependencyGraph graph = DependencyGraph.build(List.of(1L, 2L, 3L),
+            List.of(fs(1, 2), fs(2, 3)));
+        TopoSort.TopoOrder order = TopoSort.of(graph);
+
+        // size/indexAt/pkAt：三个方法必须指向同一位，否则正推会拿错任务
+        assertThat(order.size()).isEqualTo(3);
+        for (int pos = 0; pos < order.size(); pos++) {
+            assertThat(order.pkAt(pos)).isEqualTo(order.pks().get(pos));
+            assertThat(order.pkOfIndex(order.indexAt(pos))).isEqualTo(order.pkAt(pos));
+        }
+        // pks() 是主键展开，索引序是副本：改副本不能影响序对象内部（正推大量遍历它）
+        int[] indexes = order.orderIndexes();
+        for (int pos = 0; pos < indexes.length; pos++) {
+            assertThat(indexes[pos]).isEqualTo(order.indexAt(pos));
+        }
+        indexes[0] = -1;
+        assertThat(order.indexAt(0)).isNotEqualTo(-1);
+    }
+
+    @Test
+    @DisplayName("positionOf：查不到的节点返回 -1，不能返回 0（返回 0 会被当成「排在最前」）")
+    void positionOfUnknownPk() {
+        DependencyGraph graph = DependencyGraph.build(List.of(1L, 2L), List.of(fs(1, 2)));
+        TopoSort.TopoOrder order = TopoSort.of(graph);
+
+        assertThat(order.positionOf(1L)).isZero();
+        assertThat(order.positionOf(2L)).isEqualTo(1);
+        assertThat(order.positionOf(999L)).isEqualTo(-1);
+    }
+
+    @Test
+    @DisplayName("toString 带 size 与索引序：排程报错时靠它定位到具体顺序")
+    void toStringShowsSize() {
+        DependencyGraph graph = DependencyGraph.build(List.of(1L, 2L), List.of(fs(1, 2)));
+
+        assertThat(TopoSort.of(graph).toString()).contains("size=2").contains("order=");
+    }
 }
