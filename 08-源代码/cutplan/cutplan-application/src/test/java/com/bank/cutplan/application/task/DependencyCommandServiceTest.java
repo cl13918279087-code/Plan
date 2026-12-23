@@ -11,9 +11,11 @@ import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.shared.audit.AuditEntry;
 import com.bank.cutplan.shared.audit.AuditLogRepository;
 import com.bank.cutplan.task.domain.model.ChangeCause;
+import com.bank.cutplan.task.domain.model.ConstraintType;
 import com.bank.cutplan.task.domain.model.Dependency;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TaskId;
+import com.bank.cutplan.task.domain.model.TaskSnapshot;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import com.bank.cutplan.task.domain.model.WbsCode;
 import com.bank.cutplan.task.domain.repository.DependencyRepository;
@@ -40,6 +42,7 @@ class DependencyCommandServiceTest {
 
     private static final Long PLAN_ID = 100L;
     private static final Long OTHER_PLAN = 200L;
+    private static final Long MISSING_PLAN = 300L;
     private static final Long OPERATOR = 9001L;
     private static final Instant T0 = Instant.parse("2026-12-20T00:00:00Z");
 
@@ -209,6 +212,97 @@ class DependencyCommandServiceTest {
         assertThat(service.add(b, new AddDependencyCommand(a, 30), OPERATOR).lagMinutes())
             .isEqualTo(30);
         assertThat(depRepo.findByPlan(PLAN_ID)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("建依赖：两端主键为空被拒（E10001），一条都不落库")
+    void rejectsNullEndpoints() {
+        Long a = newTask(PLAN_ID);
+
+        assertThatThrownBy(() -> service.add(null, new AddDependencyCommand(a, 0), OPERATOR))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E10001);
+        assertThatThrownBy(() -> service.add(a, new AddDependencyCommand(null, 0), OPERATOR))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E10001);
+        assertThat(depRepo.findByPlan(PLAN_ID)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("建依赖：负向 lag 越界同样被拒（下界不能漏）")
+    void rejectsNegativeOutOfRangeLag() {
+        Long a = newTask(PLAN_ID);
+        Long b = newTask(PLAN_ID);
+        int tooSmall = -DependencyCommandService.MAX_LAG_MINUTES - 1;
+
+        assertThatThrownBy(() -> service.add(b, new AddDependencyCommand(a, tooSmall), OPERATOR))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E10001);
+        assertThat(depRepo.findByPlan(PLAN_ID)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("建依赖：两端任务所属计划已被删除 → E20002，不凭空建图")
+    void rejectsMissingPlan() {
+        Long a = newTask(MISSING_PLAN);
+        Long b = newTask(MISSING_PLAN);
+        DependencyCommandService orphanService = new DependencyCommandService(
+            taskRepo, depRepo, pk -> Optional.empty(), auditLog);
+
+        assertThatThrownBy(() -> orphanService.add(b, new AddDependencyCommand(a, 0), OPERATOR))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E20002);
+        assertThat(depRepo.findByPlan(MISSING_PLAN)).isEmpty();
+        assertThat(auditLog.entries).isEmpty();
+    }
+
+    @Test
+    @DisplayName("删依赖：两端主键为空被拒（E10001）")
+    void removeRejectsNullEndpoints() {
+        assertThatThrownBy(() -> service.remove(null, 1L, OPERATOR))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E10001);
+        assertThatThrownBy(() -> service.remove(1L, null, OPERATOR))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E10001);
+    }
+
+    @Test
+    @DisplayName("删依赖：任务所属计划已不存在 → E20002")
+    void removeRejectsMissingPlan() {
+        Long a = newTask(MISSING_PLAN);
+        DependencyCommandService orphanService = new DependencyCommandService(
+            taskRepo, depRepo, pk -> Optional.empty(), auditLog);
+
+        assertThatThrownBy(() -> orphanService.remove(a, a, OPERATOR))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E20002);
+    }
+
+    @Test
+    @DisplayName("成环提示：任务缺业务编号时用主键兑底，不能 NPE 也不能写 null")
+    void cyclePathToleratesMissingTaskId() {
+        Long a = newTask(PLAN_ID);
+        taskRepo.save(Task.restore(new TaskSnapshot(8888L, null, PLAN_ID, null,
+            WbsCode.root(88), 88, false, "无编号脏数据", null, null, null, null, null,
+            null, false, false, ConstraintType.ASAP, null, null, 0, null, List.of(), 0, null)));
+        service.add(8888L, new AddDependencyCommand(a, 0), OPERATOR);
+
+        assertThatThrownBy(() -> service.add(a, new AddDependencyCommand(8888L, 0), OPERATOR))
+            .isInstanceOf(BusinessException.class)
+            .satisfies(e -> {
+                BusinessException be = (BusinessException) e;
+                assertThat(be.code()).isEqualTo(ErrorCode.E30302);
+                // 编号缺失的节点在路径里显示主键，不出现 "null"
+                assertThat(be.renderMessage()).contains("8888").doesNotContain("null");
+            });
     }
 
     // ------------------------------------------------------------------

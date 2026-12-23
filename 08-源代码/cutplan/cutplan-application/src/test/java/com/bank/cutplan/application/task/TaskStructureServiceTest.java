@@ -8,14 +8,17 @@ import com.bank.cutplan.plan.domain.PlanStatus;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.task.domain.model.ConstraintType;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TaskId;
+import com.bank.cutplan.task.domain.model.TaskSnapshot;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import com.bank.cutplan.task.domain.model.WbsCode;
 import com.bank.cutplan.task.domain.repository.InMemoryEditLockStore;
 import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
 import com.bank.cutplan.task.domain.service.HierarchyValidator;
 import com.bank.cutplan.task.domain.service.WbsOrchestrator;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -42,6 +45,7 @@ class TaskStructureServiceTest {
 
     private InMemoryTaskRepository taskRepo;
     private FakePlanRepository planRepo;
+    private InMemoryEditLockStore lockStore;
     private TaskStructureService service;
     private long idSeq;
 
@@ -53,9 +57,10 @@ class TaskStructureServiceTest {
         planRepo.put(plan(OTHER_PLAN, PlanStatus.DRAFT));
         idSeq = 0;
         WbsOrchestrator orchestrator = new WbsOrchestrator(taskRepo);
+        lockStore = new InMemoryEditLockStore();
         service = new TaskStructureService(taskRepo, planRepo,
             new HierarchyValidator(taskRepo), orchestrator,
-            new EditLockService(new InMemoryEditLockStore(), taskRepo));
+            new EditLockService(lockStore, taskRepo));
     }
 
     @Nested
@@ -177,6 +182,72 @@ class TaskStructureServiceTest {
         }
 
         @Test
+        @DisplayName("带操作人：别人持锁时拒绝移动（E30221），位置与编号都不动")
+        void rejectWhenLockedByOther() {
+            Long a = seed(PLAN_ID, "A", null, "1", 1);
+            Long b = seed(PLAN_ID, "B", null, "2", 2);
+            lockStore.tryAcquire(b, "8888", "别人", Duration.ofMinutes(1));
+
+            // 关键：operatorId 必须真的传到锁检查里（传 null 就等于放行）
+            assertThatThrownBy(() -> service.move(b, new MoveTaskCommand(a, 1, 0), 9001L))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E30221);
+            assertThat(wbsOf(b)).isEqualTo("2");
+            assertThat(wbsOf(a)).isEqualTo("1");
+        }
+
+        @Test
+        @DisplayName("带操作人：自己持锁时必须能保存（锁不拦本人）")
+        void allowWhenLockedBySelf() {
+            Long a = seed(PLAN_ID, "A", null, "1", 1);
+            Long b = seed(PLAN_ID, "B", null, "2", 2);
+            lockStore.tryAcquire(b, "9001", "本人", Duration.ofMinutes(1));
+
+            service.move(b, new MoveTaskCommand(a, 1, 0), 9001L);
+
+            assertThat(wbsOf(b)).isEqualTo("1.1");
+        }
+
+        @Test
+        @DisplayName("不带操作人：按既有语义不做锁检查（旧调用路径）")
+        void noOperatorSkipsLockCheck() {
+            Long a = seed(PLAN_ID, "A", null, "1", 1);
+            Long b = seed(PLAN_ID, "B", null, "2", 2);
+            lockStore.tryAcquire(b, "8888", "别人", Duration.ofMinutes(1));
+
+            service.move(b, new MoveTaskCommand(a, 1, 0));
+
+            assertThat(wbsOf(b)).isEqualTo("1.1");
+        }
+
+        @Test
+        @DisplayName("脏数据缺 wbs_code 被拒（E30207），不拿 null 去重写子树")
+        void rejectDirtyTaskWithoutWbs() {
+            taskRepo.save(Task.restore(new TaskSnapshot(777L, TaskId.of("000777"), PLAN_ID,
+                null, null, 1, false, "脏数据", null, null, null, null, null, null, false,
+                false, ConstraintType.ASAP, null, null, 0, null, List.of(), 0, null)));
+
+            assertThatThrownBy(() -> service.move(777L, new MoveTaskCommand(null, 1, 0)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E30207);
+        }
+
+        @Test
+        @DisplayName("任务主键为 null / 任务不存在都被拒（E30222），不是 NPE")
+        void rejectMissingTask() {
+            assertThatThrownBy(() -> service.move(null, new MoveTaskCommand(null, 1, 0)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E30222);
+            assertThatThrownBy(() -> service.move(999_999L, new MoveTaskCommand(null, 1, 0)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E30222);
+        }
+
+        @Test
         @DisplayName("已发布计划禁止结构变更（E30212）")
         void rejectApprovedPlan() {
             planRepo.put(plan(PLAN_ID, PlanStatus.APPROVED));
@@ -247,6 +318,47 @@ class TaskStructureServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).code())
                 .isEqualTo(ErrorCode.E10001);
+        }
+
+        @Test
+        @DisplayName("指定父层重排：只动该层，父层与其它层编号不变")
+        void reorderUnderExplicitParent() {
+            Long a = seed(PLAN_ID, "A", null, "1", 1);
+            Long a1 = seed(PLAN_ID, "A1", a, "1.1", 1);
+            Long a2 = seed(PLAN_ID, "A2", a, "1.2", 2);
+            Long b = seed(PLAN_ID, "B", null, "2", 2);
+
+            service.reorder(PLAN_ID, a, Arrays.asList(a2, a1));
+
+            assertThat(wbsOf(a2)).isEqualTo("1.1");
+            assertThat(wbsOf(a1)).isEqualTo("1.2");
+            assertThat(wbsOf(a)).isEqualTo("1");
+            assertThat(wbsOf(b)).isEqualTo("2");
+        }
+
+        @Test
+        @DisplayName("父节点属于别的计划被拒（E30201），不借父链改另一张图")
+        void rejectParentFromOtherPlan() {
+            Long other = seed(OTHER_PLAN, "X", null, "1", 1);
+            Long mine = seed(PLAN_ID, "A", null, "1", 1);
+
+            assertThatThrownBy(() -> service.reorder(PLAN_ID, other, List.of(mine)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E30201);
+            assertThat(wbsOf(mine)).isEqualTo("1");
+            assertThat(wbsOf(other)).isEqualTo("1");
+        }
+
+        @Test
+        @DisplayName("计划不存在被拒（E20002）")
+        void rejectMissingPlan() {
+            Long a1 = seed(PLAN_ID, "A1", null, "1", 1);
+
+            assertThatThrownBy(() -> service.reorder(999L, null, List.of(a1)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E20002);
         }
 
         @Test
