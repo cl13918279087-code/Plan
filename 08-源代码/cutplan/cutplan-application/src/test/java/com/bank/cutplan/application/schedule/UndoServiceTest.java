@@ -16,6 +16,7 @@ import com.bank.cutplan.shared.audit.InMemoryAuditLogRepository;
 import com.bank.cutplan.task.domain.model.ChangeCause;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TaskId;
+import com.bank.cutplan.task.domain.model.DurationUnit;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import com.bank.cutplan.task.domain.model.WbsCode;
 import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
@@ -287,6 +288,58 @@ class UndoServiceTest {
         assertThat(undoSet.cause()).isEqualTo(ChangeCause.UNDO);
         assertThat(undoSet.reversedFrom()).isEqualTo(original.id());
         assertThat(changeSetRepo.findById(original.id()).orElseThrow().isUndone()).isTrue();
+    }
+
+    @Test
+    @DisplayName("只改了工期的变更：回退把工期写回旧值，时间不动")
+    void durationOnlyChangeIsRestored() {
+        seedTask(1L, 1, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        Task task = taskRepo.findById(1L).orElseThrow();
+        task.changeDuration(com.bank.cutplan.task.domain.model.Duration.ofMinutes(120), DurationUnit.MINUTE);
+        taskRepo.save(task);
+        int version = taskRepo.findById(1L).orElseThrow().version();
+        ChangeSet set = ChangeSet.record(PLAN_ID, ChangeCause.MANUAL, null, 9L, List.of(
+            ChangeItem.ofDuration(1L,
+                Duration.ofMinutes(120), Duration.ofMinutes(180),
+                version)));
+        changeSetRepo.save(set);
+        // 变更集里只有工期一项：不会进 starts/finishes，回退必须靠 durations 这一支
+        task = taskRepo.findById(1L).orElseThrow();
+        task.changeDuration(com.bank.cutplan.task.domain.model.Duration.ofMinutes(180), DurationUnit.MINUTE);
+        taskRepo.save(task);
+
+        undoOnce(set.id());
+
+        Task undone = taskRepo.findById(1L).orElseThrow();
+        assertThat(undone.duration().minutes()).isEqualTo(120);
+        assertThat(undone.planTime().start()).isEqualTo(Instant.parse("2026-12-20T10:00:00Z"));
+        assertThat(undone.version()).isEqualTo(version + 1);
+    }
+
+    @Test
+    @DisplayName("回退「首次排程」（变更前时间为空）：现在会静默跳过，任务时间不清空 —— 登记 L-81")
+    void undoOfFirstScheduleSilentlySkipsClearing() {
+        // 首次排程：before=null、after=有值。模板要求「回退时把计划时间清空」。
+        seedTask(1L, 1, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        ChangeSet set = ChangeSet.record(PLAN_ID, ChangeCause.MANUAL, null, 9L, List.of(
+            ChangeItem.ofTime(1L, ChangeField.PLAN_START, null,
+                Instant.parse("2026-12-20T10:00:00Z"), 1),
+            ChangeItem.ofTime(1L, ChangeField.PLAN_FINISH, null,
+                Instant.parse("2026-12-20T11:00:00Z"), 1)));
+        changeSetRepo.save(set);
+
+        UndoResult result = undoOnce(set.id());
+
+        // 现状：整批 updates 为空（start/finish 都解析成 null → continue），
+        // 接口却返回成功并落一笔 UNDO 变更集，前端会以为时间已清空。
+        // 若将来 ScheduleUpdate 支持「时间写回 null」，这个断言必须反过来：
+        // 届时 planTime() 应为 null，且版本 +1。
+        Task stale = taskRepo.findById(1L).orElseThrow();
+        assertThat(stale.planTime().start()).isEqualTo(Instant.parse("2026-12-20T10:00:00Z"));
+        assertThat(stale.version()).isEqualTo(1);
+        assertThat(changeSetRepo.findById(result.undoChangeSetId()).orElseThrow().cause())
+            .isEqualTo(ChangeCause.UNDO);
+        assertThat(changeSetRepo.findById(set.id()).orElseThrow().isUndone()).isTrue();
     }
 
     // ------------------------------------------------------------------
