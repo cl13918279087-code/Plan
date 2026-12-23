@@ -14,3 +14,6 @@ deploy-drill/
 
 # 交付归档包（zip 由 git archive 生成，不入库）
 交付归档/
+
+# 自动推进任务的并发锁（每轮临时文件，不入库）
+.automation.lock
