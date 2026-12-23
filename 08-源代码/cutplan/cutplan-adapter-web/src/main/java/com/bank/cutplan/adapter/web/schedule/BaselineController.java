@@ -84,7 +84,7 @@ public class BaselineController {
             return 0L;
         }
         try {
-            return Long.parseLong(userId);
+            return Long.parseLong(userId.trim());
         } catch (NumberFormatException e) {
             return 0L;
         }
