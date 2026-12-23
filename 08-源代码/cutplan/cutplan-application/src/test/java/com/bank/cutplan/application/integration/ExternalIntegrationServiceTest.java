@@ -1,6 +1,7 @@
 package com.bank.cutplan.application.integration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -87,6 +88,16 @@ class ExternalIntegrationServiceTest {
     }
 
     @Test
+    @DisplayName("推送受理后返回回执，messageId 要透传给调用方（异步通道靠它查投递）")
+    void acceptedPushReturnsReceiptWithMessageId() {
+        PushReceipt receipt = notifyService.push(new PushMessage(PushMessage.Channel.IM,
+            List.of("10001"), "PLAN_REMIND", Map.of("plan", "P-1"), "K-0"));
+
+        assertTrue(receipt.accepted());
+        assertEquals("M-1", receipt.messageId());
+    }
+
+    @Test
     @DisplayName("推送未受理要上抛，不能静默丢消息")
     void pushFailurePropagates() {
         pushGateway.accept = false;
@@ -96,6 +107,49 @@ class ExternalIntegrationServiceTest {
                 "PLAN_REMIND", Map.of(), "K-1")));
 
         assertEquals("E10006", ex.code().name());
+    }
+
+    @Test
+    @DisplayName("对端返回无回执：抛 E10006 并说明「无回执」，不能变成 NPE 让上层看不懂")
+    void pushWithoutReceiptIsRejectedNotNpe() {
+        pushGateway.returnNull = true;
+
+        BusinessException ex = assertThrows(BusinessException.class,
+            () -> notifyService.push(new PushMessage(PushMessage.Channel.SMS, List.of("10001"),
+                "PLAN_REMIND", Map.of(), "K-2")));
+
+        assertEquals("E10006", ex.code().name());
+        assertTrue(String.valueOf(ex.args()[0]).contains("无回执"));
+    }
+
+    @Test
+    @DisplayName("未受理时错误文案带上对端给出的原因，便于值班定位")
+    void rejectedPushCarriesPeerReason() {
+        pushGateway.accept = false;
+
+        BusinessException ex = assertThrows(BusinessException.class,
+            () -> notifyService.push(new PushMessage(PushMessage.Channel.EMAIL, List.of("10001"),
+                "PLAN_REMIND", Map.of(), "K-3")));
+
+        assertTrue(String.valueOf(ex.args()[0]).contains("通道维护"));
+    }
+
+    @Test
+    @DisplayName("批量翻姓名：重复工号只查一次，查不到的人被丢掉（调用方回退展示工号）")
+    void batchLookupDeduplicatesAndSkipsUnknown() {
+        Map<String, Person> persons = notifyService.findPersons(List.of("10001", "10001", "99999"));
+
+        assertEquals(1, persons.size());
+        assertEquals("张三", persons.get("10001").name());
+        assertFalse(persons.containsKey("99999"));
+    }
+
+    @Test
+    @DisplayName("批量翻姓名：对端不可用时整批降级为空表，不打断导出")
+    void batchLookupDegradesToEmptyWhenDirectoryDown() {
+        orgGateway.fail = true;
+
+        assertTrue(notifyService.findPersons(List.of("10001", "10002")).isEmpty());
     }
 
     /** 假变更单网关。 */
@@ -133,6 +187,10 @@ class ExternalIntegrationServiceTest {
             if (fail) {
                 throw new IllegalStateException("组织系统不可用");
             }
+            if ("99999".equals(employeeNo)) {
+                // 对端查不到这个人：这是正常返回，不是故障，必须区别于「不可用」
+                return Optional.empty();
+            }
             return Optional.of(new Person(employeeNo, "张三", "D-IT-01", "一部", true));
         }
 
@@ -146,9 +204,13 @@ class ExternalIntegrationServiceTest {
     private static final class FakePushGateway implements MessagePushGateway {
 
         private boolean accept = true;
+        private boolean returnNull;
 
         @Override
         public PushReceipt send(PushMessage message) {
+            if (returnNull) {
+                return null;
+            }
             return accept ? PushReceipt.accepted("M-1") : PushReceipt.rejected("通道维护");
         }
     }

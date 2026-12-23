@@ -55,6 +55,12 @@ public final class ExternalCallGuard {
             }
         }
         breaker.onFailure(system);
+        // 业务性失败（对端明确拒绝/单据不存在）不能被改写成通用 E10006：
+        // code 决定前端提示与重试引导，args 里是值班定位唯一的线索。
+        // 重试本身仍按幂等键复用，对端保证同键只受理一次。
+        if (last instanceof BusinessException business) {
+            throw business;
+        }
         throw new BusinessException(ErrorCode.E10006, system.displayName()
             + (last == null || last.getMessage() == null ? "" : "：" + last.getMessage()));
     }

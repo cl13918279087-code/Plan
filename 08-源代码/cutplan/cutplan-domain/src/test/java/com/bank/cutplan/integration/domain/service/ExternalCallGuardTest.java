@@ -147,6 +147,21 @@ class ExternalCallGuardTest {
     }
 
     @Test
+    @DisplayName("对端明确拒绝（业务异常）：原样上抛，code 与原因不被改写成通用 E10006")
+    void businessFailureIsRethrownUnchanged() {
+        BusinessException error = org.assertj.core.api.Assertions.catchThrowableOfType(
+            () -> guard.execute(SYSTEM, () -> {
+                throw new BusinessException(ErrorCode.E10001, "变更单不存在：CHG-404");
+            }),
+            BusinessException.class);
+
+        assertThat(error).isNotNull();
+        // code 决定前端提示与是否引导重试；翻成 E10006 会把「单据不存在」说成「系统不可用」
+        assertThat(error.code()).isEqualTo(ErrorCode.E10001);
+        assertThat(error.renderMessage()).contains("CHG-404");
+    }
+
+    @Test
     @DisplayName("退避期间被中断：立刻抛 E10005 并恢复中断标记，不吞掉中断继续重试")
     void interruptDuringBackoffStopsRetrying() throws Exception {
         java.util.concurrent.atomic.AtomicReference<Throwable> caught =
