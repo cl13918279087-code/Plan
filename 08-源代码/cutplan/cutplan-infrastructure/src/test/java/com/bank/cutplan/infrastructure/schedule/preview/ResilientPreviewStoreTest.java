@@ -46,6 +46,34 @@ class ResilientPreviewStoreTest {
     }
 
     @Test
+    @DisplayName("Redis 连不上：peek 也要转成 E10006，不能半途露出 500")
+    void peekTranslatesConnectionFailure() {
+        ResilientPreviewStore<String> store =
+            new ResilientPreviewStore<>(new BrokenStore());
+
+        assertThatThrownBy(() -> store.peek("preview:1", "t"))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E10006)
+            .satisfies(e -> assertThat(((BusinessException) e).renderMessage())
+                .contains("预览缓存（Redis）"));
+    }
+
+    @Test
+    @DisplayName("非 Redis 故障（如代码 bug 的 NPE）原样抛出，不被当成依赖不可用")
+    void otherFailuresAreNotDisguisedAsDependencyDown() {
+        ResilientPreviewStore<String> store = new ResilientPreviewStore<>(
+            new FixedStore() {
+                @Override
+                public Optional<String> take(String scope, String token) {
+                    throw new IllegalStateException("bug");
+                }
+            });
+
+        assertThatThrownBy(() -> store.take("preview:1", "t"))
+            .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     @DisplayName("正常路径原样透传")
     void delegatesWhenHealthy() {
         ResilientPreviewStore<String> store =
@@ -53,7 +81,11 @@ class ResilientPreviewStoreTest {
 
         store.put("preview:1", "t", "v", Duration.ofMinutes(1));
 
+        // peek 看而不取：连续两次都必须拿到值，取走后 take 才是空
+        assertThat(store.peek("preview:1", "t")).contains("v");
+        assertThat(store.peek("preview:1", "t")).contains("v");
         assertThat(store.take("preview:1", "t")).contains("v");
+        assertThat(store.take("preview:1", "t")).isEmpty();
     }
 
     /** 模拟 Redis 掉线。 */
@@ -76,8 +108,8 @@ class ResilientPreviewStoreTest {
         }
     }
 
-    /** 内存版，用于验证正常路径。 */
-    private static final class FixedStore implements
+    /** 内存版，用于验证正常路径（子类可覆盖单个方法制造其他故障）。 */
+    private static class FixedStore implements
         com.bank.cutplan.schedule.domain.repository.PreviewStore<String> {
 
         private String value;

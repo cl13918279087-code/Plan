@@ -182,6 +182,30 @@ class WorkPeriodListJsonTypeHandlerTest {
     }
 
     @Test
+    @DisplayName("写入序列化失败（脏数据混进列表）翻译成 SQLException，不把裸运行时异常抛给 MyBatis")
+    void writeFailureSurfacesAsSqlException() {
+        // 类型擦除下入参可以被塞入非 WorkPeriod 对象（如聚合层拼装错误）。
+        // 此时不能静默写一半，也不能把 Jackson 的异常原样抛出——那会被
+        // MyBatis 包装成无信息量的 PersistenceException，排查时看不到列名。
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        List<WorkPeriod> broken = (List) new ArrayList<>(List.of(new ExplodingPayload()));
+
+        // MyBatis 会把 SQLException 再包一层 TypeException；这里钉住的是根因不被丢。
+        assertThatThrownBy(() -> handler.setParameter(recording(new Capture()), 1, broken, null))
+            .isInstanceOf(org.apache.ibatis.type.TypeException.class)
+            .hasMessageContaining("工作时段序列化失败")
+            .hasRootCauseInstanceOf(IllegalStateException.class);
+    }
+
+    /** 故意让 Jackson 在取属性时爆炸。 */
+    public static final class ExplodingPayload {
+
+        public String getBoom() {
+            throw new IllegalStateException("boom");
+        }
+    }
+
+    @Test
     @DisplayName("多个时段按库里的顺序读出")
     void readKeepsOrder() throws SQLException {
         String json = "[{\"start\":\"08:00\",\"end\":\"12:00\"},"

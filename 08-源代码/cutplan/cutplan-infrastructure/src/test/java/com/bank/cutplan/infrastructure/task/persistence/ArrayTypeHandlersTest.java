@@ -349,4 +349,84 @@ class ArrayTypeHandlersTest {
         assertThat(new LocalDateListArrayTypeHandler().getResult(resultSetWith(array), "holidays"))
             .isEmpty();
     }
+
+    // ---------- 三个读入口（下标 / CallableStatement）与 null 数组列 ----------
+    // 这几个入口平时只有普通 CRUD 会用列名入口，下标与存储过程入口一旦错位或漏判空，
+    // 表现是「列表少了人」或「整个计划打不开」，都不会在写测试里暴露。
+
+    @Test
+    @DisplayName("执行人列表：按下标读与按列名读拿到同一份元素")
+    void longListIndexEntryMatchesNameEntry() throws Exception {
+        Array array = fakeArray(new Object[] {11L, null, 13L}, "bigint");
+        LongListArrayTypeHandler handler = new LongListArrayTypeHandler();
+
+        assertThat(handler.getResult(resultSetWith(array), "assignees")).containsExactly(11L, 13L);
+        assertThat(handler.getResult(resultSetWith(array), 3)).containsExactly(11L, 13L);
+    }
+
+    @Test
+    @DisplayName("执行人列表：存储过程入口按下标取出数组，null 元素照样跳过")
+    void longListCallableEntryReadsArray() throws Exception {
+        Array array = fakeArray(new Object[] {7L, null}, "bigint");
+
+        assertThat(new LongListArrayTypeHandler().getResult(callableWith(array), 1))
+            .containsExactly(7L);
+    }
+
+    @Test
+    @DisplayName("工作日：按下标读，Short 也转 int")
+    void integerListIndexEntryReadsNumbers() throws Exception {
+        Array array = fakeArray(new Object[] {(short) 1, 7}, "smallint");
+
+        assertThat(new IntegerListArrayTypeHandler().getResult(resultSetWith(array), 2))
+            .containsExactly(1, 7);
+    }
+
+    @Test
+    @DisplayName("工作日：存储过程入口读到 null 数组时返回空列表，不是 null")
+    void integerListCallableEntryReadsNullArrayAsEmpty() throws Exception {
+        assertThat(new IntegerListArrayTypeHandler().getResult(callableWith(null), 1)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("节假日：按下标读，两种日期形态都接受")
+    void localDateListIndexEntryReadsBothForms() throws Exception {
+        Array array = fakeArray(new Object[] {
+            java.sql.Date.valueOf("2027-01-01"), LocalDate.of(2027, 5, 1)}, "date");
+
+        assertThat(new LocalDateListArrayTypeHandler().getResult(resultSetWith(array), 4))
+            .containsExactly(LocalDate.of(2027, 1, 1), LocalDate.of(2027, 5, 1));
+    }
+
+    @Test
+    @DisplayName("节假日：存储过程入口读到 null 数组时返回空列表，上层直接遍历不 NPE")
+    void localDateListCallableEntryReadsNullArrayAsEmpty() throws Exception {
+        assertThat(new LocalDateListArrayTypeHandler().getResult(callableWith(null), 1)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("数组内容为 null（驱动对空数组的一种回法）读成空列表，不是 [null]")
+    void nullRawArrayReadsAsEmpty() throws Exception {
+        Array array = fakeArray(null, "bigint");
+
+        assertThat(new LongListArrayTypeHandler().getResult(resultSetWith(array), "assignees"))
+            .isEmpty();
+    }
+
+    @Test
+    @DisplayName("PgArray：驱动回 null 内容时读空数组，不能把 null 往 UNNEST 里送")
+    void pgArrayNullRawReadsAsEmpty() throws Exception {
+        Array array = fakeArray(null, "bigint");
+
+        assertThat(new PgArrayTypeHandler().getResult(resultSetWith(array), "ids")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("PgArray：驱动回的不是数组（标量）时包成单元素，不能整块丢")
+    void pgArrayScalarIsWrappedAsSingleElement() throws Exception {
+        Array array = fakeArray("only-one", "text");
+
+        assertThat(new PgArrayTypeHandler().getResult(resultSetWith(array), "names"))
+            .containsExactly("only-one");
+    }
 }
