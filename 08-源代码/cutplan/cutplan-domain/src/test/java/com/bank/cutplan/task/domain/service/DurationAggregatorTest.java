@@ -209,4 +209,23 @@ class DurationAggregatorTest {
             assertThat(aggregator.aggregate(PLAN).get(parent.id()).minutes()).isEqualTo(60_000);
         }
     }
+
+    @Nested
+    @DisplayName("脏数据：工期列为空")
+    class NullDuration {
+
+        @Test
+        @DisplayName("叶子工期为空按零参与汇总：父节点不能因此变空或整批失败")
+        void nullLeafDurationCountsAsZero() {
+            Task parent = add(null, "1", 1);
+            Task dirty = add(parent.id(), "1.1", 1);
+            Task normal = add(parent.id(), "1.2", 2, 60);
+
+            assertThat(aggregator.aggregate(PLAN).get(parent.id()).minutes())
+                .as("只有一行有工期，汇总就是那一行").isEqualTo(60);
+            assertThat(aggregator.effectiveDuration(PLAN, dirty.id()).isZero())
+                .as("空工期叶子对外报零，而不是 null 或抛错").isTrue();
+            assertThat(aggregator.effectiveDuration(PLAN, normal.id()).minutes()).isEqualTo(60);
+        }
+    }
 }

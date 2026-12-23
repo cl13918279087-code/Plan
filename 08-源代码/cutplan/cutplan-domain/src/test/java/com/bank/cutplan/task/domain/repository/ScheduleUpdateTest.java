@@ -79,4 +79,24 @@ class ScheduleUpdateTest {
         assertThat(a).isEqualTo(b).hasSameHashCodeAs(b);
         assertThat(a).isNotEqualTo(new ScheduleUpdate(123L, START, FINISH, 90, 5));
     }
+
+    @Test
+    @DisplayName("清空工厂：时间与工期全空、clearTime 为真（撤销首次排程专用）")
+    void clearingCarriesNoTimes() {
+        ScheduleUpdate clear = ScheduleUpdate.clearing(123L, 7);
+
+        assertThat(clear.planStart()).isNull();
+        assertThat(clear.planFinish()).isNull();
+        assertThat(clear.durationMinutes()).isNull();
+        assertThat(clear.clearTime()).isTrue();
+        assertThat(clear.expectedVersion()).isEqualTo(7);
+    }
+
+    @Test
+    @DisplayName("清空又带时间：构造即拒，不能落成「先清后写」的半截状态")
+    void rejectsClearWithTimes() {
+        assertThatThrownBy(() -> new ScheduleUpdate(123L, START, null, null, 3, true))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("清空计划时间");
+    }
 }

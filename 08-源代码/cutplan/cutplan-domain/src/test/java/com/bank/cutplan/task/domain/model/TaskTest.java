@@ -261,4 +261,35 @@ class TaskTest {
             assertThat(e.before()).isNull();
         }
     }
+
+    @Nested
+    @DisplayName("撤销首次排程：清空计划时间")
+    class ClearSchedule {
+
+        @Test
+        @DisplayName("有排程时清空时间但保留工期（工期是用户工作量，不是排程产物）")
+        void clearKeepsDuration() throws Exception {
+            task.changeDuration(com.bank.cutplan.task.domain.model.Duration.ofMinutes(120),
+                com.bank.cutplan.task.domain.model.DurationUnit.MINUTE);
+            task.changeTime(range(0, 2), ChangeCause.MANUAL, false);
+            task.pullEvents();
+
+            task.clearSchedule();
+
+            assertThat(task.planTime()).isNull();
+            assertThat(task.duration().minutes()).as("工期被清掉就是撤销一次排程连工作量也丢了")
+                .isEqualTo(120);
+            assertThat(task.pullEvents()).as("清空本身不产生时间变更事件").isEmpty();
+        }
+
+        @Test
+        @DisplayName("本就没有时间时重复清空是幂等的，不抛不产生事件")
+        void clearIsIdempotent() {
+            task.clearSchedule();
+            task.clearSchedule();
+
+            assertThat(task.planTime()).isNull();
+            assertThat(task.pullEvents()).isEmpty();
+        }
+    }
 }
