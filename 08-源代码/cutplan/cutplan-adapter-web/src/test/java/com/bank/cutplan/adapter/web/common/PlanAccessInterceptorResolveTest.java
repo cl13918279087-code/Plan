@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.bank.cutplan.io.domain.model.ExportJob;
@@ -175,6 +176,47 @@ class PlanAccessInterceptorResolveTest {
             .preHandle(request, new MockHttpServletResponse(), new Object()))
             .isInstanceOf(BusinessException.class)
             .hasFieldOrPropertyWithValue("code", ErrorCode.E10003);
+    }
+
+    @Test
+    @DisplayName("ENFORCE：导出 job 反查不到计划 → 放行且不查成员表（交控制器 404，不是越权读取）")
+    void unresolvableExportJobIsPassedThrough() {
+        when(exports.findById(777L)).thenReturn(Optional.empty());
+        MockHttpServletRequest request = req("GET", "/api/v1/exports/777/download");
+        request.addHeader("X-User-Id", "9");
+
+        boolean pass = interceptor(PlanAccessInterceptor.Mode.ENFORCE)
+            .preHandle(request, new MockHttpServletResponse(), new Object());
+
+        assertThat(pass).as("job 不存在时无计划可判，必须交给控制器出 404").isTrue();
+        verifyNoInteractions(members);
+    }
+
+    @Test
+    @DisplayName("ENFORCE：导入 job 反查不到计划 → 放行且不查成员表（否则会成 500 或误报无权）")
+    void unresolvableImportJobIsPassedThrough() {
+        when(imports.findById(888L)).thenReturn(Optional.empty());
+        MockHttpServletRequest request = req("POST", "/api/v1/imports/888/apply");
+        request.addHeader("X-User-Id", "9");
+
+        boolean pass = interceptor(PlanAccessInterceptor.Mode.ENFORCE)
+            .preHandle(request, new MockHttpServletResponse(), new Object());
+
+        assertThat(pass).isTrue();
+        verifyNoInteractions(members);
+    }
+
+    @Test
+    @DisplayName("AUDIT + 匿名写请求：不报 401，也不拿 0 号用户去查成员表，只记审计")
+    void auditModeAnonymousWriteIsLoggedNotResolved() {
+        MockHttpServletRequest request = req("PATCH", "/api/v1/plans/9/tasks");
+        request.setAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE, Map.of("planId", "9"));
+
+        boolean pass = interceptor(PlanAccessInterceptor.Mode.AUDIT)
+            .preHandle(request, new MockHttpServletResponse(), new Object());
+
+        assertThat(pass).as("灰度期只观不打，不能把线上流量打成 401").isTrue();
+        verifyNoInteractions(members, plans);
     }
 
     @Test

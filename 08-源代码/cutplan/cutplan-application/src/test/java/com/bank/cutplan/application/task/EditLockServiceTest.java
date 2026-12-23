@@ -5,6 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.task.domain.repository.EditLockHolder;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TaskId;
 import com.bank.cutplan.task.domain.model.WbsCode;
@@ -165,5 +169,134 @@ class EditLockServiceTest {
             .isInstanceOf(BusinessException.class)
             .extracting(e -> ((BusinessException) e).code())
             .isEqualTo(ErrorCode.E10002);
+    }
+
+    @Test
+    @DisplayName("抢锁竞态：tryAcquire 落空后二次查到的持有人就是冲突对象（不是笼统的「其他用户」）")
+    void acquireRaceReportsSecondLookupHolder() {
+        // 检查（无人持锁）与获取之间被抢走：SET NX 返回失败。此时必须把**抢到锁的人**报给前端，
+        // 否则界面只说「其他用户正在编辑」，用户不知道该找谁、也判断不出是不是自己另一个页签。
+        EditLockHolder rival = new EditLockHolder(TASK_PK, "2002", "李四",
+            Instant.now().plusSeconds(25));
+        EditLockService racing = new EditLockService(
+            new ScriptedLockStore(Optional.empty(), Optional.empty(), Optional.of(rival)), taskRepo);
+
+        assertThatThrownBy(() -> racing.acquire(TASK_PK, "1001", "张三"))
+            .isInstanceOf(BusinessException.class)
+            .satisfies(e -> {
+                BusinessException be = (BusinessException) e;
+                assertThat(be.code()).isEqualTo(ErrorCode.E30221);
+                EditLockService.EditLockConflict conflict =
+                    (EditLockService.EditLockConflict) be.data();
+                assertThat(conflict.holderName()).isEqualTo("李四");
+                assertThat(conflict.holderId()).isEqualTo("2002");
+                assertThat(conflict.remainingSeconds()).isBetween(20L, 25L);
+            });
+    }
+
+    @Test
+    @DisplayName("抢锁竞态：锁在两次查询之间消失（对方释放/过期）→ 仍报争用，但不谎称有具体持有人")
+    void acquireRaceWhenLockVanishesReportsAnonymousHolder() {
+        EditLockService racing = new EditLockService(
+            new ScriptedLockStore(Optional.empty(), Optional.empty(), Optional.empty()), taskRepo);
+
+        assertThatThrownBy(() -> racing.acquire(TASK_PK, "1001", "张三"))
+            .isInstanceOf(BusinessException.class)
+            .satisfies(e -> {
+                BusinessException be = (BusinessException) e;
+                assertThat(be.code()).isEqualTo(ErrorCode.E30221);
+                EditLockService.EditLockConflict conflict =
+                    (EditLockService.EditLockConflict) be.data();
+                assertThat(conflict.holderName()).isEqualTo("其他用户");
+                assertThat(conflict.holderId()).as("编不出 id 就不要编").isNull();
+                assertThat(conflict.remainingSeconds()).isZero();
+            });
+    }
+
+    @Test
+    @DisplayName("L-82 钉现状：自己持锁但续期已失败（锁被别人拿走）仍返回获取成功")
+    void selfRenewFailureStillReportsAcquired() {
+        // 现象：holder 查到自己 → 调 renew，renew 返回 false（键已易主）→ 代码丢掉返回值，
+        // 直接返回 EditLockAcquired(expiresAt=now+30s)。前端据此显示「你正在编辑（还剩 30 秒）」，
+        // 真相是锁在别人手里；此时两端同时改同一行，只有乐观锁能兜住。
+        // 本条只钉现状，修复方向见台账 L-82：renew 返回 false 时应改抛 E30221。
+        EditLockHolder mine = new EditLockHolder(TASK_PK, "1001", "张三",
+            Instant.now().plusSeconds(3));
+        EditLockService lost = new EditLockService(
+            new ScriptedLockStore(Optional.of(mine), Optional.of(mine), Optional.of(mine))
+                .renewReturns(false),
+            taskRepo);
+
+        EditLockService.EditLockAcquired acquired = lost.acquire(TASK_PK, "1001", "张三");
+
+        assertThat(acquired.ownerId()).isEqualTo("1001");
+        assertThat(acquired.expiresAt())
+            .as("现状：续期失败也按 now+TTL 回报，比真实剩余时间乐观")
+            .isAfter(Instant.now().plusSeconds(20));
+    }
+
+    @Test
+    @DisplayName("空操作人释放/续期：直接 false，不打到 store（不能把空串当用户去删别人的锁）")
+    void blankOperatorReleaseAndRenewAreNoOp() {
+        storeFixtureWithLockHeldBy("1001");
+
+        assertThat(service.release(TASK_PK, null)).isFalse();
+        assertThat(service.release(TASK_PK, "   ")).isFalse();
+        assertThat(service.renew(TASK_PK, null)).isFalse();
+        assertThat(service.renew(TASK_PK, "  ")).isFalse();
+        assertThat(lockStore.holder(TASK_PK)).as("空操作人不能把别人的锁顺手清掉").isPresent();
+    }
+
+    private void storeFixtureWithLockHeldBy(String ownerId) {
+        lockStore.tryAcquire(TASK_PK, ownerId, "占位", EditLockService.DEFAULT_TTL);
+    }
+
+    /**
+     * 可编排的锁存储：三次调用的返回值分别由构造参数决定（预检 holder / tryAcquire / 二次 holder）。
+     *
+     * <p>竞态分支在真实存储上几乎测不出来（要精确卡在两条命令之间），只能这样编排。
+     */
+    private static final class ScriptedLockStore implements com.bank.cutplan.task.domain.repository.EditLockStore {
+
+        private final Optional<EditLockHolder> firstHolder;
+        private final Optional<EditLockHolder> acquireResult;
+        private final Optional<EditLockHolder> secondHolder;
+        private boolean renewResult = true;
+        private int holderCalls;
+
+        ScriptedLockStore(Optional<EditLockHolder> firstHolder,
+                          Optional<EditLockHolder> acquireResult,
+                          Optional<EditLockHolder> secondHolder) {
+            this.firstHolder = firstHolder;
+            this.acquireResult = acquireResult;
+            this.secondHolder = secondHolder;
+        }
+
+        ScriptedLockStore renewReturns(boolean value) {
+            this.renewResult = value;
+            return this;
+        }
+
+        @Override
+        public Optional<EditLockHolder> tryAcquire(Long taskPk, String ownerId, String ownerName,
+                                                    Duration ttl) {
+            return acquireResult;
+        }
+
+        @Override
+        public boolean renew(Long taskPk, String ownerId, Duration ttl) {
+            return renewResult;
+        }
+
+        @Override
+        public boolean release(Long taskPk, String ownerId) {
+            return renewResult;
+        }
+
+        @Override
+        public Optional<EditLockHolder> holder(Long taskPk) {
+            holderCalls++;
+            return holderCalls == 1 ? firstHolder : secondHolder;
+        }
     }
 }

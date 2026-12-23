@@ -172,6 +172,33 @@ class RedisEditLockStoreTest {
     }
 
     @Test
+    @DisplayName("查持有者：脏值不炸，且不会把半个字段当成人（无分隔符 / 空 ownerId / 缺 token）")
+    void holderParsesMalformedValueWithoutInventingOwner() {
+        redis.expireMillis = 60_000L;
+
+        // 旧格式或人工改过的值：只有 ownerId。要有名字兜底，不能给前端一个空白的「正在编辑」。
+        redis.stored = "5001";
+        EditLockHolder onlyId = store.holder(1L).orElseThrow();
+        assertThat(onlyId.ownerId()).isEqualTo("5001");
+        assertThat(onlyId.ownerName()).isEmpty();
+        assertThat(onlyId.displayName()).isEqualTo("用户 5001");
+
+        // ownerId 被清空的脏值：解析出来必须是空串，**不能**被顺手填成某个真实用户，
+        // 否则 isSelf 会把锁判给碰巧同号的人（上层据此直接续期/放行）。
+        redis.stored = "|陈黎|tok";
+        EditLockHolder noOwner = store.holder(1L).orElseThrow();
+        assertThat(noOwner.ownerId()).isEmpty();
+        assertThat(noOwner.ownerName()).isEqualTo("陈黎");
+        assertThat(noOwner.displayName()).as("没 id 才回退，有名字就用名字").isEqualTo("陈黎");
+
+        // 缺 token 的两段值：仍按「id|名字」解析，不能把名字段当 token 丢掉。
+        redis.stored = "5001|陈黎";
+        EditLockHolder noToken = store.holder(1L).orElseThrow();
+        assertThat(noToken.ownerId()).isEqualTo("5001");
+        assertThat(noToken.ownerName()).isEqualTo("陈黎");
+    }
+
+    @Test
     @DisplayName("查持有者时 Redis 挂了：返回 empty（界面显示「无人编辑」，不弹错）")
     void holderDegradesToEmpty() {
         redis.failGet = new QueryTimeoutException("redis timeout");
