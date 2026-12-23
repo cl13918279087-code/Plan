@@ -21,7 +21,9 @@ import com.bank.cutplan.schedule.domain.repository.InMemoryPreviewStore;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.shared.audit.InMemoryAuditLogRepository;
+import com.bank.cutplan.task.domain.model.ChangeCause;
 import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.TaskStatus;
 import com.bank.cutplan.task.domain.model.DurationUnit;
 import com.bank.cutplan.task.domain.model.TaskId;
 import com.bank.cutplan.task.domain.model.TimeRange;
@@ -704,6 +706,278 @@ class ImportServiceTest {
     }
 
     // ==================================================================
+    // 切片 41：新建行的字段装配、删除路径与预览文案
+    // ==================================================================
+
+    @Test
+    @DisplayName("新建行按文件写时间与工期：工期取文件值而非区间自然长度")
+    void createAssignsTimeAndDurationFromFile() {
+        reader.rows = List.of(
+            List.of("编号", "名称", "计划开始", "计划结束", "工期(分钟)"),
+            List.of("000001", "割接准备", "2026-12-15T08:00", "2026-12-15T10:00", 45));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+        assertThat(result.errorCount()).isZero();
+        service().apply(result.jobId(), result.previewToken(), OWNER_ID, false);
+
+        Task created = tasks.findByTaskId("000001").orElseThrow();
+        assertThat(created.planTime()).isNotNull();
+        assertThat(created.planTime().start()).isEqualTo(Instant.parse("2026-12-15T00:00:00Z"));
+        assertThat(created.planTime().finish()).isEqualTo(Instant.parse("2026-12-15T02:00:00Z"));
+        // 区间自然长度是 120 分钟，文件写的是 45：以文件为准，否则导入后工期被撑大
+        assertThat(created.duration().minutes()).isEqualTo(45);
+    }
+
+    @Test
+    @DisplayName("只写日期的时间按导入时区当日零点解释（D-26 回归）")
+    void createInterpretsDateOnlyAsMidnightInImportZone() {
+        reader.rows = List.of(
+            List.of("编号", "名称", "计划开始", "计划结束"),
+            List.of("000001", "割接准备", "2026-12-15", "2026-12-16"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+        assertThat(result.errorCount()).isZero();
+        service().apply(result.jobId(), result.previewToken(), OWNER_ID, false);
+
+        Task created = tasks.findByTaskId("000001").orElseThrow();
+        // 2026-12-15 00:00 +08:00；按 UTC 或系统默认时区解释都会偏 8 小时
+        assertThat(created.planTime().start()).isEqualTo(Instant.parse("2026-12-14T16:00:00Z"));
+        assertThat(created.planTime().finish()).isEqualTo(Instant.parse("2026-12-15T16:00:00Z"));
+    }
+
+    @Test
+    @DisplayName("只有结束时间变了也要算更新：起点相同不能漏判")
+    void detectsFinishOnlyChange() {
+        Task existing = saveExistingAt("000001", "割接准备",
+            "2026-12-15T08:00", "2026-12-15T10:00");
+        reader.rows = List.of(
+            List.of("编号", "名称", "计划开始", "计划结束"),
+            List.of("000001", "割接准备", "2026-12-15T08:00", "2026-12-15T11:00"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.UPDATE, OWNER_ID);
+
+        assertThat(result.diff().updates()).hasSize(1);
+        assertThat(result.diff().updates().get(0).changes())
+            .containsEntry("plan_start", "2026-12-15T08:00")
+            .containsEntry("plan_finish", "2026-12-15T11:00");
+
+        service().apply(result.jobId(), result.previewToken(), OWNER_ID, false);
+        assertThat(tasks.findById(existing.id()).orElseThrow().planTime().finish())
+            .isEqualTo(Instant.parse("2026-12-15T03:00:00Z"));
+    }
+
+    @Test
+    @DisplayName("预览里的时间文案与导入列同格式：零点写日期，带时间写日期时间")
+    void previewFormatsTimeLikeImportColumns() {
+        saveExistingAt("000001", "零点任务", "2026-12-15T00:00", "2026-12-16T00:00");
+        saveExistingAt("000002", "分时任务", "2026-12-15T08:00", "2026-12-15T10:00");
+        reader.rows = List.of(
+            List.of("编号", "名称", "计划开始", "计划结束"),
+            List.of("000001", "零点任务", "2026-12-15", "2026-12-16"),
+            List.of("000002", "分时任务", "2026-12-15T08:00", "2026-12-15T10:00"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.UPDATE, OWNER_ID);
+
+        // 文案格式不一致会让用户在预览里看到「改前改后一样」的差异行
+        assertThat(result.diff().updates()).isEmpty();
+        assertThat(result.diff().ignores()).extracting(ImportDiff.DiffItem::taskId)
+            .containsExactlyInAnyOrder("000001", "000002");
+        assertThat(result.diff().ignores()).filteredOn(i -> i.taskId().equals("000001"))
+            .singleElement()
+            .satisfies(i -> assertThat(i.before())
+                .containsEntry("plan_start", "2026-12-15"));
+        assertThat(result.diff().ignores()).filteredOn(i -> i.taskId().equals("000002"))
+            .singleElement()
+            .satisfies(i -> assertThat(i.before())
+                .containsEntry("plan_start", "2026-12-15T08:00"));
+    }
+
+    @Test
+    @DisplayName("进度字段写回状态：满 100 记已完成，未满记进行中")
+    void progressMapsToStatus() {
+        Task existing = saveExisting("000001", "割接准备");
+        reader.rows = List.of(
+            List.of("编号", "名称", "进度"),
+            List.of("000001", "割接准备", 40));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.UPDATE, OWNER_ID);
+        service().apply(result.jobId(), result.previewToken(), OWNER_ID, false);
+
+        Task halfway = tasks.findById(existing.id()).orElseThrow();
+        assertThat(halfway.progress()).isEqualTo(40);
+        assertThat(halfway.status()).isEqualTo(TaskStatus.IN_PROGRESS);
+
+        reader.rows = List.of(
+            List.of("编号", "名称", "进度"),
+            List.of("000001", "割接准备", 100));
+        ImportUploadResult second = service().uploadAndParse(PLAN_ID, "b.xlsx",
+            "x".getBytes(), ImportStrategy.UPDATE, OWNER_ID);
+        service().apply(second.jobId(), second.previewToken(), OWNER_ID, false);
+
+        Task done = tasks.findById(existing.id()).orElseThrow();
+        assertThat(done.progress()).isEqualTo(100);
+        assertThat(done.status()).isEqualTo(TaskStatus.DONE);
+    }
+
+    @Test
+    @DisplayName("应用时未传令牌：回落到任务上记录的那一个")
+    void fallsBackToJobPreviewToken() {
+        reader.rows = List.of(List.of("编号", "名称"), List.of("000001", "任务"));
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        ImportApplyResult applied = service().apply(result.jobId(), null, OWNER_ID, false);
+
+        assertThat(applied.created()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("任务上没有令牌又没传：报 E30410 而不是空令牌去取预览")
+    void rejectsApplyWhenNoTokenAnywhere() {
+        ImportJob job = jobs.save(ImportJob.create(PLAN_ID, "f.xlsx", ImportStrategy.SKIP,
+            OWNER_ID));
+
+        assertThatThrownBy(() -> service().apply(job.id(), "  ", OWNER_ID, false))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30410);
+    }
+
+    @Test
+    @DisplayName("空文件按缺必填列拒绝，不能抛数组越界")
+    void rejectsEmptySheetAsMissingColumns() {
+        reader.rows = List.of();
+
+        assertThatThrownBy(() -> service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30601);
+    }
+
+    @Test
+    @DisplayName("只有格式没有内容的行跳过：不算错行也不算数据行")
+    void skipsStyledBlankRows() {
+        reader.rows = List.of(
+            List.of("编号", "名称"),
+            java.util.Arrays.<Object>asList(null, "  "),
+            List.of("000001", "割接准备"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        assertThat(result.errorCount()).isZero();
+        assertThat(result.diff().creates()).hasSize(1);
+        assertThat(jobs.findById(result.jobId()).orElseThrow().state().totalRows()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("表头里有空单元格不影响定位（空列不参与匹配）")
+    void locatesHeaderWithNullCell() {
+        reader.rows = List.of(
+            java.util.Arrays.<Object>asList("编号", null, "名称"),
+            java.util.Arrays.<Object>asList("000001", "忽略", "割接准备"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        assertThat(result.errorCount()).isZero();
+        assertThat(result.diff().creates()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("文件名没有扩展名时按 .xlsx 存")
+    void fileNameWithoutExtensionDefaultsToXlsx() {
+        reader.rows = List.of(List.of("编号", "名称"), List.of("000001", "任务"));
+
+        service().uploadAndParse(PLAN_ID, "无扩展名", "x".getBytes(),
+            ImportStrategy.SKIP, OWNER_ID);
+
+        assertThat(storage.keys()).allMatch(key -> key.endsWith(".xlsx"));
+    }
+
+    // ==================================================================
+    // 切片 41：删除路径的护栏（备份先于改动、版本冲突、任务已不在）
+    // ==================================================================
+
+    @Test
+    @DisplayName("删除遇到版本冲突：整批拒绝且任务没被软删，备份已留")
+    void deleteRejectsVersionConflict() {
+        Task stale = saveExisting("000001", "库里待删");
+        ImportDiff diff = new ImportDiff(PLAN_ID, ImportStrategy.REPLACE, List.of(), List.of(),
+            List.of(), List.of(new ImportDiff.DiffItem("000001", stale.id(), "库里待删",
+                Map.of(), Map.of(), stale.version() + 5)), List.of());
+        ImportJob job = jobs.save(ImportJob.create(PLAN_ID, "f.xlsx", ImportStrategy.REPLACE,
+            OWNER_ID).parsed(1, 0, List.of(), "token-d"));
+        diffStore.put("import-diff:" + PLAN_ID, "token-d", diff, Duration.ofMinutes(5));
+
+        assertThatThrownBy(() -> service().apply(job.id(), "token-d", OWNER_ID, true))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30220);
+        assertThat(tasks.findById(stale.id()).orElseThrow().isDeleted()).isFalse();
+        // 备份在改动之前做，所以即便整批失败，追回凭证也已经留下
+        assertThat(storage.keys()).anyMatch(key -> key.contains("/backup-"));
+    }
+
+    @Test
+    @DisplayName("删除的任务已经不在库里：报 E30222")
+    void deleteReportsMissingTask() {
+        ImportDiff diff = new ImportDiff(PLAN_ID, ImportStrategy.REPLACE, List.of(), List.of(),
+            List.of(), List.of(new ImportDiff.DiffItem("000001", 999L, "早已删除",
+                Map.of(), Map.of(), null)), List.of());
+        ImportJob job = jobs.save(ImportJob.create(PLAN_ID, "f.xlsx", ImportStrategy.REPLACE,
+            OWNER_ID).parsed(1, 0, List.of(), "token-x"));
+        diffStore.put("import-diff:" + PLAN_ID, "token-x", diff, Duration.ofMinutes(5));
+
+        assertThatThrownBy(() -> service().apply(job.id(), "token-x", OWNER_ID, true))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30222);
+    }
+
+    @Test
+    @DisplayName("更新的任务已经不在库里：报 E30222")
+    void updateReportsMissingTask() {
+        ImportDiff diff = new ImportDiff(PLAN_ID, ImportStrategy.UPDATE, List.of(),
+            List.of(new ImportDiff.DiffItem("000001", 999L, "早已删除",
+                Map.of("name", "新名"), Map.of(), null)),
+            List.of(), List.of(), List.of());
+        ImportJob job = jobs.save(ImportJob.create(PLAN_ID, "f.xlsx", ImportStrategy.UPDATE,
+            OWNER_ID).parsed(1, 0, List.of(), "token-u"));
+        diffStore.put("import-diff:" + PLAN_ID, "token-u", diff, Duration.ofMinutes(5));
+
+        assertThatThrownBy(() -> service().apply(job.id(), "token-u", OWNER_ID, false))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30222);
+    }
+
+    @Test
+    @DisplayName("已完成任务通过导入改时间：预览即报错，不许静默覆盖")
+    void rejectsTimeChangeOnFinishedTask() {
+        Task done = saveExistingAt("000001", "已完成任务",
+            "2026-12-15T08:00", "2026-12-15T10:00");
+        done.changeStatus(TaskStatus.DONE, 100);
+        tasks.save(done);
+        reader.rows = List.of(
+            List.of("编号", "名称", "计划开始", "计划结束"),
+            List.of("000001", "已完成任务", "2026-12-16T08:00", "2026-12-16T10:00"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.UPDATE, OWNER_ID);
+
+        assertThat(result.diff().errors()).singleElement()
+            .satisfies(e -> assertThat(e.message()).contains("已完成任务不能通过导入改时间"));
+        assertThatThrownBy(() -> service().apply(result.jobId(), result.previewToken(),
+            OWNER_ID, false))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30612);
+        assertThat(tasks.findById(done.id()).orElseThrow().planTime().start())
+            .isEqualTo(Instant.parse("2026-12-15T00:00:00Z"));
+    }
+
+    // ==================================================================
     // 装配
     // ==================================================================
 
@@ -712,6 +986,17 @@ class ImportServiceTest {
             memberRepository(), tasks, changeSets, audit);
         return new ImportService(ports, reader, storage, diffStore,
             new WbsOrchestrator(tasks), snapshot -> "[]", sequence);
+    }
+
+    /** 造一条库里已有、带计划时间的任务（时间按导入时区的本地写法给出）。 */
+    private Task saveExistingAt(String taskId, String name, String startLocal, String finishLocal) {
+        Task task = saveExisting(taskId, name);
+        task.changeTime(TimeRange.of(
+            java.time.LocalDateTime.parse(startLocal).atZone(ImportService.IMPORT_ZONE).toInstant(),
+            java.time.LocalDateTime.parse(finishLocal).atZone(ImportService.IMPORT_ZONE)
+                .toInstant()), ChangeCause.IMPORT, true);
+        tasks.save(task);
+        return task;
     }
 
     /** 造一条库里已有的任务（默认根层第一条）。 */
