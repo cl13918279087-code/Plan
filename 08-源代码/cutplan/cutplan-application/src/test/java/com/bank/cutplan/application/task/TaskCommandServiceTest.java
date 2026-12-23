@@ -8,8 +8,11 @@ import com.bank.cutplan.plan.domain.PlanStatus;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.task.domain.model.ConstraintType;
 import com.bank.cutplan.task.domain.model.DurationUnit;
 import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.TaskId;
+import com.bank.cutplan.task.domain.model.TaskSnapshot;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import com.bank.cutplan.task.domain.repository.InMemoryEditLockStore;
 import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
@@ -20,6 +23,7 @@ import com.bank.cutplan.task.domain.service.WbsOrchestrator;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -371,6 +375,210 @@ class TaskCommandServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).code())
                 .isEqualTo(ErrorCode.E30222);
+        }
+    }
+
+    @Nested
+    @DisplayName("A-02 新建 · 字段装配与门禁顺序")
+    class CreateAttributes {
+
+        @Test
+        @DisplayName("新建时阶段/系统/责任人/执行人/工期/时间/约束一项不落地落库")
+        void createCarriesAllAttributes() {
+            CreateTaskCommand full = new CreateTaskCommand(PLAN_ID, null, "全字段", 11L, 22L,
+                45, DurationUnit.MINUTE, 33L, List.of(101L, 102L), false, null,
+                T0, T0.plusSeconds(2700), ConstraintType.SNET, T0);
+
+            TaskCommandService.TaskCreated created = service.create(full, OPERATOR);
+            Task saved = taskRepo.findById(created.taskPk()).orElseThrow();
+
+            assertThat(saved.stageId()).isEqualTo(11L);
+            assertThat(saved.systemId()).isEqualTo(22L);
+            assertThat(saved.ownerId()).isEqualTo(33L);
+            assertThat(saved.executorIds()).containsExactly(101L, 102L);
+            assertThat(saved.duration().minutes()).isEqualTo(45);
+            assertThat(saved.durationUnit()).isEqualTo(DurationUnit.MINUTE);
+            assertThat(saved.planTime().start()).isEqualTo(T0);
+            assertThat(saved.planTime().finish()).isEqualTo(T0.plusSeconds(2700));
+            assertThat(saved.constraintType()).isEqualTo(ConstraintType.SNET);
+            assertThat(saved.constraintDate()).isEqualTo(T0);
+        }
+
+        @Test
+        @DisplayName("工期单位不传按分钟：写成 null 或让 Duration 拿 null 单位都会把工期算错一个量级")
+        void durationUnitDefaultsToMinute() {
+            CreateTaskCommand cmd = new CreateTaskCommand(PLAN_ID, null, "默认单位", null, null,
+                30, null, null, null, false, null, null, null, null, null);
+
+            TaskCommandService.TaskCreated created = service.create(cmd, OPERATOR);
+            Task saved = taskRepo.findById(created.taskPk()).orElseThrow();
+
+            assertThat(saved.duration().minutes()).isEqualTo(30);
+            assertThat(saved.durationUnit()).isEqualTo(DurationUnit.MINUTE);
+        }
+
+        @Test
+        @DisplayName("里程碑带 0 工期合法，且标记为里程碑")
+        void milestoneWithZeroDuration() {
+            CreateTaskCommand cmd = new CreateTaskCommand(PLAN_ID, null, "里程碑", null, null,
+                0, null, null, null, true, null, null, null, null, null);
+
+            TaskCommandService.TaskCreated created = service.create(cmd, OPERATOR);
+            Task saved = taskRepo.findById(created.taskPk()).orElseThrow();
+
+            assertThat(saved.isMilestone()).isTrue();
+            assertThat(saved.duration().minutes()).isZero();
+        }
+
+        @Test
+        @DisplayName("名称超长 → E10001")
+        void nameTooLong() {
+            assertThatThrownBy(() -> service.create(cmd(null, "任".repeat(201)), OPERATOR))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E10001);
+        }
+
+        @Test
+        @DisplayName("非 ASAP 约束缺约束时间 → E10001（漏拦会被当成 ASAP 静默排错时间）")
+        void constraintNeedsDate() {
+            CreateTaskCommand bad = new CreateTaskCommand(PLAN_ID, null, "约束", null, null,
+                null, null, null, null, false, null, null, null, ConstraintType.MSO, null);
+
+            assertThatThrownBy(() -> service.create(bad, OPERATOR))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E10001);
+        }
+
+        @Test
+        @DisplayName("ASAP 约束却带了约束时间 → E10001")
+        void asapRejectsConstraintDate() {
+            CreateTaskCommand bad = new CreateTaskCommand(PLAN_ID, null, "约束", null, null,
+                null, null, null, null, false, null, null, null, ConstraintType.ASAP, T0);
+
+            assertThatThrownBy(() -> service.create(bad, OPERATOR))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E10001);
+        }
+
+        @Test
+        @DisplayName("计划不存在 → E20002")
+        void planMissing() {
+            CreateTaskCommand bad = new CreateTaskCommand(424242L, null, "无主", null, null,
+                null, null, null, null, false, null, null, null, null, null);
+
+            assertThatThrownBy(() -> service.create(bad, OPERATOR))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E20002);
+        }
+
+        @Test
+        @DisplayName("手工编号把序列推到该号，下一个自动号不会撞上它")
+        void manualTaskIdPushesSequencePastIt() {
+            CreateTaskCommand manual = new CreateTaskCommand(PLAN_ID, null, "手工号", null, null,
+                null, null, null, null, false, "000042", null, null, null, null);
+
+            TaskCommandService.TaskCreated created = service.create(manual, OPERATOR);
+
+            // 手工号原样落库，且序列被推到 42（中间的 1..41 记为作废空洞）
+            assertThat(created.taskId()).isEqualTo("000042");
+            assertThat(seq).isEqualTo(42L);
+            // 真正要钉的是“不撞号”：下一个自动号必须是 43
+            assertThat(service.create(cmd(null, "自动号"), OPERATOR).taskId())
+                .isEqualTo("000043");
+        }
+
+        @Test
+        @DisplayName("层级封顶在 8 层：第 9 层 E30202，且在取号之前拦下（不烧编号）")
+        void depthLimitReachedBeforeIdAllocation() {
+            Long parent = null;
+            for (int level = 1; level <= 8; level++) {
+                parent = service.create(cmd(parent, "L" + level), OPERATOR).taskPk();
+            }
+            Long deepest = parent;
+            long seqBefore = seq;
+
+            assertThatThrownBy(() -> service.create(cmd(deepest, "L9"), OPERATOR))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E30202);
+
+            assertThat(seq).isEqualTo(seqBefore);
+        }
+    }
+
+    @Nested
+    @DisplayName("A-03 更新 · 字段装配")
+    class UpdateAttributes {
+
+        @Test
+        @DisplayName("责任人/阶段/所属系统/时间锁一次性装配到位")
+        void updateAppliesOwnerStageSystemAndLock() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+
+            service.update(created.taskPk(), new UpdateTaskCommand(0, null, null, null, 33L,
+                11L, 22L, null, null, false, true), OPERATOR);
+
+            Task saved = taskRepo.findById(created.taskPk()).orElseThrow();
+            assertThat(saved.ownerId()).isEqualTo(33L);
+            assertThat(saved.stageId()).isEqualTo(11L);
+            assertThat(saved.systemId()).isEqualTo(22L);
+            assertThat(saved.isTimeLocked()).isTrue();
+        }
+
+        @Test
+        @DisplayName("更新时工期单位不传也按分钟")
+        void updateDurationUnitDefaultsToMinute() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+
+            service.update(created.taskPk(), new UpdateTaskCommand(0, null, 75, null, null,
+                null, null, null, null, false, null), OPERATOR);
+
+            Task saved = taskRepo.findById(created.taskPk()).orElseThrow();
+            assertThat(saved.duration().minutes()).isEqualTo(75);
+            assertThat(saved.durationUnit()).isEqualTo(DurationUnit.MINUTE);
+        }
+
+        @Test
+        @DisplayName("任务主键为 null → E30222，不能漏成 NPE")
+        void updateNullPk() {
+            assertThatThrownBy(() -> service.update(null,
+                new UpdateTaskCommand(0, "新名", null, null, null, null, null, null, null,
+                    false, null), OPERATOR))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E30222);
+        }
+    }
+
+    @Nested
+    @DisplayName("A-04 删除 · 脏数据与主键门禁")
+    class DeleteGuards {
+
+        @Test
+        @DisplayName("主键为 null → E30222")
+        void deleteNullPk() {
+            assertThatThrownBy(() -> service.delete(null))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E30222);
+        }
+
+        @Test
+        @DisplayName("历史脏数据缺 wbs_code → E30207 点名原因，不去按空前缀删整层")
+        void deleteTaskWithoutWbs() {
+            Task dirty = Task.restore(new TaskSnapshot(777L, TaskId.of("000777"), PLAN_ID,
+                null, null, 1, false, "脏数据", null, null, null, null, null, null, false,
+                false, ConstraintType.ASAP, null, null, 0, null, List.of(), 0, null));
+            taskRepo.save(dirty);
+
+            assertThatThrownBy(() -> service.delete(777L))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E30207);
         }
     }
 
