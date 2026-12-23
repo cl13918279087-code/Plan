@@ -18,13 +18,19 @@
         ORDER BY t.plan_id, t.id
     </select>
 
+    <!--
+      重复编号判定也要 JOIN 计划：已归档软删的计划下若还挂着任务，
+      这些孤儿任务与他人编号相同就会被当成「重复编号」天天误报（L-73）。
+      口径必须与 findAllStructures 一致——同一份巡检里不能两套过滤条件。
+    -->
     <select id="findDuplicatedTaskIds" resultType="java.lang.String">
-        SELECT task_id
-        FROM task
-        WHERE deleted_at IS NULL
-        GROUP BY task_id
+        SELECT t.task_id
+        FROM task t
+        JOIN plan p ON p.id = t.plan_id AND p.deleted_at IS NULL
+        WHERE t.deleted_at IS NULL
+        GROUP BY t.task_id
         HAVING count(*) &gt; 1
-        ORDER BY task_id
+        ORDER BY t.task_id
     </select>
 
 </mapper>

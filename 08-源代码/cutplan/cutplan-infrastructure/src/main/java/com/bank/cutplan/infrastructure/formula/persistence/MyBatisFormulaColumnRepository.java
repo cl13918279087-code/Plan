@@ -40,8 +40,10 @@ public class MyBatisFormulaColumnRepository implements FormulaColumnRepository {
     @Override
     public List<FormulaColumn> replaceFormulaColumns(long planId, List<FormulaColumn> columns,
                                                      long operatorId) {
+        // 对账要看**含软删行**的全量：唯一键 (plan_id, field_key) 上软删行仍占位，
+        // 只看未删行会把「删掉再加回来」当成新增，直接撞唯一约束（L-72）
         Map<String, FormulaColumnRow> existing = new LinkedHashMap<>();
-        for (FormulaColumnRow row : mapper.findByPlan(planId)) {
+        for (FormulaColumnRow row : mapper.findByPlanIncludingDeleted(planId)) {
             existing.put(row.getFieldKey(), row);
         }
         List<String> kept = new ArrayList<>();
@@ -55,11 +57,17 @@ public class MyBatisFormulaColumnRepository implements FormulaColumnRepository {
                 continue;
             }
             row.setId(old.getId());
+            if (old.getDeletedAt() != null) {
+                // 曾软删过：复活而不是插新行，版本重置为 1（对下游是一列新出现的列）
+                mapper.revive(row, operatorId);
+                continue;
+            }
             int versionDelta = expressionChanged(old, column) ? 1 : 0;
             mapper.update(row, versionDelta, operatorId);
         }
         for (FormulaColumnRow row : existing.values()) {
-            if (!kept.contains(row.getFieldKey())) {
+            // 已软删的行不再重复软删（updated_at 会被无谓刷新，审计上看不出真实删除时间）
+            if (!kept.contains(row.getFieldKey()) && row.getDeletedAt() == null) {
                 mapper.softDelete(row.getId(), operatorId);
             }
         }
