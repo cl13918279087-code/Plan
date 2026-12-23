@@ -389,4 +389,63 @@ class MyBatisTaskRepositoryIT {
             assertThat(repo.findById(rootPk)).isEmpty();
         }
     }
+
+    // ---------- 空入参与越界参数（切片 35） ----------
+    //
+    // 这一组不是「为覆盖率而写」：这些早退分支挡的是**调用方传 null/空集合**的路径，
+    // 而调用方大多是排程器与批量作业——参数为空时若往下走 SQL，会得到
+    // 「in ()」语法错误或全表更新，比直接返回空危险得多。
+
+    @Test
+    @DisplayName("按主键/业务编号查 null：返回空而不查库（null 拼进 SQL 会变成 IS NULL 的全表扫）")
+    void nullLookups() {
+        assertThat(repo.findById(null)).isEmpty();
+        assertThat(repo.findByTaskId(null)).isEmpty();
+        assertThat(repo.existsByTaskId(null)).isFalse();
+    }
+
+    @Test
+    @DisplayName("取不到 WBS 时返回空 Optional：调用方不该拿到 null 再 NPE")
+    void findWbsCodeMissing() {
+        assertThat(repo.findWbsCode(999_999L)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("批量查空集合：返回空列表，不发 SQL（否则拼出 in () 直接语法错误）")
+    void emptyIdCollection() {
+        assertThat(repo.findByIds(null)).isEmpty();
+        assertThat(repo.findByIds(List.of())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("窗口查询 limit<=0：返回空（分页参数算错时不能退化成全表）")
+    void windowWithNonPositiveLimit() {
+        assertThat(repo.findByPlanWindow(planId, Instant.now().minusSeconds(3600),
+            Instant.now(), 0, 0)).isEmpty();
+        assertThat(repo.findByPlanWindow(planId, Instant.now().minusSeconds(3600),
+            Instant.now(), -5, 0)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("排程批量更新空集合：返回 0，不触发任何 SQL")
+    void emptyScheduleBatch() {
+        assertThat(repo.updateScheduleBatch(null, 1L)).isZero();
+        assertThat(repo.updateScheduleBatch(List.of(), 1L)).isZero();
+    }
+
+    @Test
+    @DisplayName("保存集合/子树前缀/WBS 批量为空：静默无操作，不抛（批量作业的常态）")
+    void emptyBulkOperations() {
+        repo.saveAll(null);
+        repo.saveAll(List.of());
+        repo.updateWbsBatch(null);
+        repo.updateWbsBatch(List.of());
+
+        // 前缀为空或新旧相同：不做无谓的全表更新
+        assertThat(repo.findSubtree(planId, null)).isEmpty();
+        assertThat(repo.findSubtree(planId, "")).isEmpty();
+        assertThat(repo.rewriteSubtreePrefix(planId, "", "1", null)).isZero();
+        assertThat(repo.rewriteSubtreePrefix(planId, "1", "1", null)).isZero();
+        assertThat(repo.rewriteSubtreePrefix(planId, null, "1", null)).isZero();
+    }
 }

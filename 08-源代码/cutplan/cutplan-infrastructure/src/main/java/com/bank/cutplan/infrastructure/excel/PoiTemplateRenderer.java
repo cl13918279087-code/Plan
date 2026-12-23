@@ -128,8 +128,7 @@ public final class PoiTemplateRenderer {
         } catch (IOException e) {
             throw new UncheckedIOException("导出临时目录不可用：" + tmpDir, e);
         }
-        try (XSSFWorkbook template = new XSSFWorkbook(
-                new ByteArrayInputStream(request.templateBytes()))) {
+        try (XSSFWorkbook template = openTemplate(request)) {
             // POI 5.2.x 只有单参构造器（带压缩临时文件的多参版本是 5.3 才有的）
             SXSSFWorkbook workbook = new SXSSFWorkbook(windowSize);
             try {
@@ -156,6 +155,23 @@ public final class PoiTemplateRenderer {
             }
         } catch (IOException e) {
             throw new UncheckedIOException("导出文件生成失败", e);
+        }
+    }
+
+    /**
+     * 打开模板工作簿。
+     *
+     * <p>模板不是真的 .xlsx（最常见：用户把 .xls 直接改了扩展名）时，POI 抛的是
+     * {@code NotOfficeXmlFileException}——它是 RuntimeException，不会被下面的
+     * {@code catch (IOException)} 接住，最终会以「No valid entries or contents found」
+     * 这种英文堆栈冒到导出任务里。这里翻成中文并点明原因，用户才知道该怎么做。
+     */
+    private static XSSFWorkbook openTemplate(RenderRequest request) throws IOException {
+        try {
+            return new XSSFWorkbook(new ByteArrayInputStream(request.templateBytes()));
+        } catch (org.apache.poi.openxml4j.exceptions.NotOfficeXmlFileException e) {
+            throw new IllegalArgumentException(
+                "模板不是有效的 .xlsx 文件（常见原因：把 .xls 改了扩展名，请另存为 .xlsx 后重试）", e);
         }
     }
 

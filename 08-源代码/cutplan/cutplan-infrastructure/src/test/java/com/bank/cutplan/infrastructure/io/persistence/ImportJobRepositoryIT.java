@@ -1,6 +1,7 @@
 package com.bank.cutplan.infrastructure.io.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bank.cutplan.io.domain.model.ImportJob;
 import com.bank.cutplan.io.domain.model.ImportRowError;
@@ -131,6 +132,54 @@ class ImportJobRepositoryIT {
         ImportJob loaded = repo.findById(saved.id()).orElseThrow();
         assertThat(loaded.status()).isEqualTo(ImportStatus.FAILED);
         assertThat(loaded.errors()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("errors 列为 NULL：读成空列表（建任务时还没解析，这是初始形态）")
+    void nullErrorsColumn() throws Exception {
+        long id = insertRawRow("NULL");
+
+        ImportJob loaded = repo.findById(id).orElseThrow();
+
+        assertThat(loaded.errors()).isEmpty();
+        assertThat(loaded.status()).isEqualTo(ImportStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName("errors 存成空数组：读成空列表，不当成「有错误」")
+    void emptyErrorsArray() throws Exception {
+        long id = insertRawRow("'[]'::jsonb");
+
+        assertThat(repo.findById(id).orElseThrow().errors()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("errors 里塞了不是数组的 JSON：明确抛反序列化失败，不静默当空（否则错误行凭空消失）")
+    void malformedErrorsFailsLoudly() throws Exception {
+        long id = insertRawRow("'\"oops\"'::jsonb");
+
+        assertThatThrownBy(() -> repo.findById(id).orElseThrow())
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("反序列化");
+    }
+
+    /**
+     * 直接插一行，绕开领域对象造出「历史/脏数据」形态。
+     *
+     * <p>{@code created_at} / {@code created_by} 在 DDL 里是 NOT NULL，
+     * 所以「创建时间为空」这条读分支在真库上造不出来（已登记为不可达）。
+     */
+    private long insertRawRow(String errors) throws Exception {
+        try (Connection c = DriverManager.getConnection(URL, USER, PASSWORD);
+             Statement st = c.createStatement()) {
+            try (var rs = st.executeQuery("INSERT INTO io_import_job (plan_id, file_token,"
+                + " status, strategy, total_rows, error_rows, errors, created_at, created_by)"
+                + " VALUES (1024, 'imports/1/a.xlsx', 'PENDING', 'SKIP', 0, 0, " + errors
+                + ", now(), 1001) RETURNING id")) {
+                rs.next();
+                return rs.getLong(1);
+            }
+        }
     }
 
     @Test

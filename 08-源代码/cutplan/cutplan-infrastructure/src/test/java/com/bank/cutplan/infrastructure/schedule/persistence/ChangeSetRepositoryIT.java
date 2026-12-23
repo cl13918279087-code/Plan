@@ -189,6 +189,36 @@ class ChangeSetRepositoryIT {
     }
 
     @Test
+    @DisplayName("撤销一个不存在的变更集：报 E10001「不存在」，不能笼统说「已撤销」")
+    void markUndoneUnknownId() {
+        // 这两种情况在 SQL 层都是「更新 0 行」，必须靠再查一次区分：
+        // 撤销令牌可以重放，用户看到的提示若反过来，会以为自己的操作被撤销过了
+        assertThatThrownBy(() -> repo.markUndone(999_999L, 1L))
+            .isInstanceOf(BusinessException.class)
+            .satisfies(e -> {
+                BusinessException be = (BusinessException) e;
+                assertThat(be.code()).isEqualTo(ErrorCode.E10001);
+                assertThat(be.renderMessage()).contains("不存在");
+            });
+    }
+
+    @Test
+    @DisplayName("撤销栈上限 <=0：直接返回空，不查库（深度判定传 0 时不能退化成全表）")
+    void recentOriginalsWithNonPositiveLimit() {
+        repo.save(sampleSet(ChangeCause.MANUAL));
+
+        assertThat(repo.findRecentOriginals(1L, 0)).isEmpty();
+        assertThat(repo.findRecentOriginals(1L, -1)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("按主键/栈顶查不到：返回空 Optional 而不是 null")
+    void missingLookups() {
+        assertThat(repo.findById(999_999L)).isEmpty();
+        assertThat(repo.findUndoableTop(999_999L)).isEmpty();
+    }
+
+    @Test
     @DisplayName("变更条数：可按变更集统计「之后还有几次改动」")
     void countAfterWorks() {
         ChangeSet a = sampleSet(ChangeCause.MANUAL);
