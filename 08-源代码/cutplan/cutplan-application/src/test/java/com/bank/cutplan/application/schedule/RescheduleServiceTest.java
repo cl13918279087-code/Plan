@@ -408,6 +408,39 @@ class RescheduleServiceTest {
     }
 
     @Test
+    @DisplayName("计划日历既不在列表里也查不到：退回 7×24，重算要能出结果而不是抛「日历不存在」")
+    void calendarMissingEverywhereFallsBackToContinuous() {
+        // 日历被删、或成员权限变更导致查不到——这时排程不该整个挂掉：
+        // 7×24 连续时间至少让它算出一个自洽结果，用户再补配日历即可
+        RescheduleService noCalendar = new RescheduleService(
+            new ReschedulePorts(taskRepo, depRepo, planRepo(plan),
+                new PlanCalendarRepository() {
+                    @Override
+                    public Optional<PlanCalendar> findById(Long calendarId) {
+                        return Optional.empty();
+                    }
+
+                    @Override
+                    public List<PlanCalendar> findByPlan(Long planId) {
+                        return List.of();
+                    }
+                }, changeSetRepo, auditLog, previewStore),
+            new TopoOrderCache(), new ScheduleMetricsRecorder(), PREVIEW_TTL);
+        seedChain();
+
+        PreviewResult result = noCalendar.preview(PLAN_ID,
+            List.of(SeedChange.withTime(1L, Instant.parse("2026-12-20T10:30:00Z"),
+                Instant.parse("2026-12-20T11:30:00Z"))),
+            ChangeCause.MANUAL, 9L);
+
+        // 连续时间下 A 挪到 10:30–11:30，B 顺延到 11:30–12:30
+        assertThat(result.items()).extracting(PreviewItem::field)
+            .contains(ChangeField.PLAN_START, ChangeField.PLAN_FINISH);
+        assertThat(result.items()).anySatisfy(item ->
+            assertThat(item.after()).isIn("2026-12-20T11:30:00Z", "2026-12-20T12:30:00Z"));
+    }
+
+    @Test
     @DisplayName("任务没有工期也没有时间：改工期只改工期，不去编造一个开始时间")
     void taskWithoutTimeOrDuration() {
         Task bare = Task.create(PLAN_ID, TaskId.ofSequence(9), "空任务", null,

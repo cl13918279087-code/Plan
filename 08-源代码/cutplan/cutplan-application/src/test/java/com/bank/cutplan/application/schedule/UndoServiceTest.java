@@ -361,6 +361,46 @@ class UndoServiceTest {
         assertThat(changeSetRepo.findById(set.id()).orElseThrow().isUndone()).isFalse();
     }
 
+    @Test
+    @DisplayName("可撤销步数配成 0：构造即拒 —— 配错了会让撤销栈永久不可用，且报错要指出实际值")
+    void rejectsNonPositiveMaxSteps() {
+        assertThatThrownBy(() -> newService(0))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("undo.max_steps")
+            .hasMessageContaining("0");
+    }
+
+    @Test
+    @DisplayName("令牌不存在（过期或已用过）：报 E30410「预览已失效」，不能让用户以为撤销失败是别的原因")
+    void expiredTokenReportsE30410() {
+        assertThatThrownBy(() -> service.undo(PLAN_ID, "not-a-token", 1L, true, 9L))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30410);
+    }
+
+    @Test
+    @DisplayName("撤销到「未排程」任务：只有工期项的变更集也能回退，parse 拿到空串时按 null 处理不抛异常")
+    void undoDurationOnlyOnUnscheduledTask() {
+        // 任务从未排过时间：planTime 为 null。变更集只有工期项（before=null、after=90）。
+        Task bare = Task.create(PLAN_ID, TaskId.ofSequence(99), "空任务", null,
+            WbsCode.root(99), 99);
+        bare.restoreIdentity(99L, 3);
+        bare.changeDuration(com.bank.cutplan.task.domain.model.Duration.ofMinutes(90),
+            DurationUnit.MINUTE);
+        taskRepo.save(bare);
+        ChangeSet set = ChangeSet.record(PLAN_ID, ChangeCause.MANUAL, null, 9L, List.of(
+            ChangeItem.ofDuration(99L, null, java.time.Duration.ofMinutes(90), 3)));
+        changeSetRepo.save(set);
+
+        UndoResult result = undoOnce(set.id());
+
+        Task undone = taskRepo.findById(99L).orElseThrow();
+        // 时间本就没有，回退后仍是「未排程」；版本往前走（换成了清空分支）
+        assertThat(undone.planTime()).isNull();
+        assertThat(undone.version()).isEqualTo(4);
+        assertThat(changeSetRepo.findById(result.undoChangeSetId())).isPresent();
+    }
+
     // ------------------------------------------------------------------
     // 夹具
     // ------------------------------------------------------------------
