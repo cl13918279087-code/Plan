@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.bank.cutplan.schedule.domain.model.Baseline;
 import com.bank.cutplan.schedule.domain.repository.BaselineRepository;
 import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.shared.audit.AuditAction;
 import com.bank.cutplan.shared.audit.InMemoryAuditLogRepository;
 import com.bank.cutplan.task.domain.model.ChangeCause;
@@ -122,6 +123,79 @@ class BaselineServiceTest {
     void revokeUnknownBaselineFails() {
         assertThatThrownBy(() -> service.revoke(PLAN_ID, 999L, OPERATOR, "需求变更"))
             .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    @DisplayName("手工撤销必须写理由：空理由由领域拒绝（撤销是管理动作，不能无声）")
+    void revokeWithoutReasonRejected() {
+        taskRepo.save(task(1L, "任务A"));
+        BaselineService.BaselinePublished published = service.publish(PLAN_ID, OPERATOR, null);
+
+        assertThatThrownBy(() -> service.revoke(PLAN_ID, published.baselineId(), OPERATOR, " "))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("理由");
+        assertThat(baselineRepo.findActive(PLAN_ID)).isPresent();
+    }
+
+    @Test
+    @DisplayName("发布时自动撤销旧基线：没给理由就用默认文案（这条路径不拦，是系统行为）")
+    void publishWithBlankReasonUsesDefault() {
+        taskRepo.save(task(1L, "任务A"));
+        service.publish(PLAN_ID, OPERATOR, null);
+
+        service.publish(PLAN_ID, OPERATOR, "   ");
+
+        assertThat(baselineRepo.revokeReasons).isNotEmpty();
+        assertThat(baselineRepo.revokeReasons.get(baselineRepo.revokeReasons.size() - 1))
+            .isNotBlank();
+    }
+
+    @Test
+    @DisplayName("撤销时基线已被别人撤掉（更新 0 行）：报 E30220 让前端刷新，不静默成功")
+    void revokeLosesRace() {
+        taskRepo.save(task(1L, "任务A"));
+        BaselineService.BaselinePublished published = service.publish(PLAN_ID, OPERATOR, null);
+        baselineRepo.revokeResult = 0;
+
+        assertThatThrownBy(() -> service.revoke(PLAN_ID, published.baselineId(), OPERATOR, "重排"))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30220);
+    }
+
+    @Test
+    @DisplayName("列表：不含快照正文，但摘要字段要齐（对比页靠 baselineId 再取原文）")
+    void listReturnsSummaries() {
+        taskRepo.save(task(1L, "任务A"));
+        service.publish(PLAN_ID, OPERATOR, null);
+        service.publish(PLAN_ID, OPERATOR, "第二版");
+
+        List<BaselineService.BaselineSummary> summaries = service.list(PLAN_ID);
+
+        assertThat(summaries).hasSize(2);
+        // 按序号定位，不依赖仓储返回顺序
+        BaselineService.BaselineSummary v2 = summaries.stream()
+            .filter(x -> x.baselineNo() == 2).findFirst().orElseThrow();
+        BaselineService.BaselineSummary v1 = summaries.stream()
+            .filter(x -> x.baselineNo() == 1).findFirst().orElseThrow();
+        assertThat(v2.taskCount()).isEqualTo(1);
+        // 旧基线被自动撤销，撤销人就是发布人；新基线生效中
+        assertThat(v1.status()).isEqualTo(Baseline.STATUS_REVOKED);
+        assertThat(v1.revokedBy()).isEqualTo(OPERATOR);
+        assertThat(v2.status()).isEqualTo(Baseline.STATUS_ACTIVE);
+    }
+
+    @Test
+    @DisplayName("取快照原文：按 id 精确命中；不存在报 E30222 而不是返回 null")
+    void snapshotById() {
+        taskRepo.save(task(1L, "任务A"));
+        BaselineService.BaselinePublished published = service.publish(PLAN_ID, OPERATOR, null);
+
+        assertThat(service.snapshot(PLAN_ID, published.baselineId()).snapshot())
+            .contains("tasks");
+
+        assertThatThrownBy(() -> service.snapshot(PLAN_ID, 999L))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30222);
     }
 
     private static Task task(long pk, String name) {

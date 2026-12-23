@@ -168,6 +168,51 @@ class UndoServiceTest {
     }
 
     @Test
+    @DisplayName("操作人为空或非法：拒绝 —— 撤销同样要记是谁做的")
+    void undoRequiresOperator() {
+        assertThatThrownBy(() -> service.undo(PLAN_ID, "any-token", 1L, true, null))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E10001);
+        assertThatThrownBy(() -> service.undo(PLAN_ID, "any-token", 1L, true, 0L))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E10001);
+    }
+
+    @Test
+    @DisplayName("原变更集已被删除：报 E30404 而不是 NPE（历史清理后仍可能点到预览）")
+    void missingChangeSet() {
+        com.bank.cutplan.schedule.domain.model.UndoTicket ticket = new com.bank.cutplan.schedule.domain.model.UndoTicket(PLAN_ID, 987_654L, List.of(),
+            java.util.Map.of(), java.time.Instant.now());
+        ticketStore.put("undo:" + PLAN_ID, "t-missing", ticket,
+            java.time.Duration.ofMinutes(5));
+
+        assertThatThrownBy(() -> service.undo(PLAN_ID, "t-missing", 987_654L, true, 9L))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30404);
+    }
+
+    @Test
+    @DisplayName("受影响任务已被删除：报 E30403「已被删除」，与「已被修改」分开说")
+    void deletedTaskBlocksUndo() {
+        ChangeSet orphan = recordChange(1L, "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z",
+            "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z", 1);
+        com.bank.cutplan.schedule.domain.model.UndoTicket ticket = new com.bank.cutplan.schedule.domain.model.UndoTicket(PLAN_ID, orphan.id(),
+            List.of(new com.bank.cutplan.schedule.domain.model.PreviewItem(404L, "000404",
+                com.bank.cutplan.schedule.domain.model.ChangeField.PLAN_START,
+                null, "2026-12-20T10:00:00Z")),
+            java.util.Map.of(404L, 0), java.time.Instant.now());
+        ticketStore.put("undo:" + PLAN_ID, "t-deleted", ticket,
+            java.time.Duration.ofMinutes(5));
+
+        assertThatThrownBy(() -> service.undo(PLAN_ID, "t-deleted", orphan.id(), true, 9L))
+            .isInstanceOf(BusinessException.class)
+            .satisfies(e -> {
+                BusinessException be = (BusinessException) e;
+                assertThat(be.code()).isEqualTo(ErrorCode.E30403);
+                assertThat(be.renderMessage()).contains("删除");
+            });
+    }
+
     @DisplayName("预览过期要重取：令牌失效后提交报过期")
     void expiredTicketMustBeRefreshed() {
         ClockSupport.install(Clock.fixed(Instant.parse("2026-12-20T00:00:00Z"), ZoneOffset.UTC));

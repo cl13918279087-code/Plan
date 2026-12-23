@@ -340,6 +340,97 @@ class RescheduleServiceTest {
             .isEqualTo(ErrorCode.E30410);
     }
 
+    // ------------------------------------------------------------------
+    // 门禁与取数兜底（切片 38）
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("应用时操作人为空或非法：拒绝 —— 变更集要记是谁改的，没有操作人就没法追责")
+    void applyRequiresOperator() {
+        seedChain();
+        String token = previewShift();
+
+        assertThatThrownBy(() -> service.apply(PLAN_ID, token, true, null))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E10001);
+        assertThatThrownBy(() -> service.apply(PLAN_ID, token, true, 0L))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E10001);
+    }
+
+    @Test
+    @DisplayName("计划不存在：报 E20002，不是 NPE（前端拿到的应该是可读错误）")
+    void unknownPlan() {
+        RescheduleService orphan = new RescheduleService(
+            new ReschedulePorts(taskRepo, depRepo, id -> Optional.empty(),
+                calendarRepo(buildCalendar()), changeSetRepo, auditLog, previewStore),
+            new TopoOrderCache(), new ScheduleMetricsRecorder(), PREVIEW_TTL);
+
+        assertThatThrownBy(() -> orphan.preview(999L,
+            List.of(SeedChange.withTime(1L, PROJECT_START, PROJECT_START.plusSeconds(3600))),
+            ChangeCause.MANUAL, 9L))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E20002);
+    }
+
+    @Test
+    @DisplayName("计划日历不在 findByPlan 结果里：回退按 id 单查（否则重算会当成没有日历）")
+    void calendarResolvedByIdWhenMissingFromPlanList() {
+        // 领域不允许计划没有日历（changeCalendar 拒 null），所以「无日历」只能走
+        // 「未随计划列表加载」这条真实路径：日历单独按 id 查得到
+        RescheduleService byIdOnly = new RescheduleService(
+            new ReschedulePorts(taskRepo, depRepo, planRepo(plan),
+                new PlanCalendarRepository() {
+                    @Override
+                    public Optional<PlanCalendar> findById(Long calendarId) {
+                        return CALENDAR_ID.equals(calendarId)
+                            ? Optional.of(buildCalendar()) : Optional.empty();
+                    }
+
+                    @Override
+                    public List<PlanCalendar> findByPlan(Long planId) {
+                        // 预加载没带出来（缓存未命中、刚建的日历都会这样）
+                        return List.of();
+                    }
+                }, changeSetRepo, auditLog, previewStore),
+            new TopoOrderCache(), new ScheduleMetricsRecorder(), PREVIEW_TTL);
+        seedChain();
+
+        PreviewResult result = byIdOnly.preview(PLAN_ID,
+            List.of(SeedChange.withTime(1L, Instant.parse("2026-12-20T10:30:00Z"),
+                Instant.parse("2026-12-20T11:30:00Z"))),
+            ChangeCause.MANUAL, 9L);
+
+        assertThat(result.items()).isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("任务没有工期也没有时间：改工期只改工期，不去编造一个开始时间")
+    void taskWithoutTimeOrDuration() {
+        Task bare = Task.create(PLAN_ID, TaskId.ofSequence(9), "空任务", null,
+            WbsCode.root(9), 9);
+        bare.restoreIdentity(9L, 0);
+        taskRepo.save(bare);
+
+        PreviewResult result = service.preview(PLAN_ID, List.of(SeedChange.withDuration(9L, 90)),
+            ChangeCause.MANUAL, 9L);
+
+        // 口径确认：工期已填、时间未定的任务会被正推排到最早可开工时刻，
+        // 因此除工期项外还会带出开始/完成两项——这正是「只给工期也能排」的体现
+        assertThat(result.items()).extracting(PreviewItem::field)
+            .contains(ChangeField.DURATION_MINUTES, ChangeField.PLAN_START,
+                ChangeField.PLAN_FINISH);
+        // 变更前工期为空时任务侧是 Duration.zero()，预览里落成 "0"（不是 null）：
+        // 净变化按「从 0 到 90」算，不能 NPE，也不能因为 null 把 90 吞掉
+        assertThat(result.items()).filteredOn(i -> i.field() == ChangeField.DURATION_MINUTES)
+            .singleElement()
+            .satisfies(i -> {
+                assertThat(i.before()).isEqualTo("0");
+                assertThat(i.after()).isEqualTo("90");
+            });
+        assertThat(result.summary().totalDurationDeltaMinutes()).isEqualTo(90);
+    }
+
     /** 预览一次「A 改到 10:30」并返回令牌。 */
     private String previewShift() {
         PreviewResult result = service.preview(PLAN_ID,
