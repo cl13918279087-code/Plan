@@ -9,6 +9,8 @@ import com.bank.cutplan.plan.domain.PlanStatus;
 import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.schedule.domain.model.ChangeField;
+import com.bank.cutplan.schedule.domain.model.ChangeItem;
+import com.bank.cutplan.schedule.domain.model.ChangeSet;
 import com.bank.cutplan.schedule.domain.model.PreviewItem;
 import com.bank.cutplan.schedule.domain.model.ScheduleMetrics;
 import com.bank.cutplan.schedule.domain.model.SchedulePreview;
@@ -29,6 +31,7 @@ import com.bank.cutplan.task.domain.model.TimeRange;
 import com.bank.cutplan.task.domain.model.WbsCode;
 import com.bank.cutplan.task.domain.repository.InMemoryDependencyRepository;
 import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
+import com.bank.cutplan.task.domain.repository.ScheduleUpdate;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -431,13 +434,138 @@ class RescheduleServiceTest {
         assertThat(result.summary().totalDurationDeltaMinutes()).isEqualTo(90);
     }
 
+    // ------------------------------------------------------------------
+    // 字段装配与版本号（切片 40）
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("应用工期变更：工期真的写回库里，变更集记的 afterVersion 与写后的版本一致")
+    void applyWritesDurationChange() {
+        seedChain();
+        PreviewResult preview = service.preview(PLAN_ID,
+            List.of(SeedChange.withDuration(1L, 180)), ChangeCause.MANUAL, 9L);
+
+        ApplyResult result = service.apply(PLAN_ID, preview.previewToken(), true, 9L);
+
+        // 装配漏了 durations.get(pk) 时，预览说「工期改到 180」而库里仍是 60——
+        // 这种偏差不报错，只在下次重算里表现为「怎么又变回去了」
+        Task a = taskRepo.findById(1L).orElseThrow();
+        assertThat(a.duration().minutes()).isEqualTo(180);
+        assertThat(a.planTime().start()).isEqualTo(Instant.parse("2026-12-20T09:00:00Z"));
+        assertThat(a.planTime().finish()).isEqualTo(Instant.parse("2026-12-20T12:00:00Z"));
+        assertThat(a.version()).isEqualTo(1);
+
+        ChangeSet set = changeSetRepo.findById(result.changeSetId()).orElseThrow();
+        ChangeItem duration = set.items().stream()
+            .filter(i -> i.field() == ChangeField.DURATION_MINUTES)
+            .findFirst().orElseThrow();
+        assertThat(duration.beforeValue()).isEqualTo("60");
+        assertThat(duration.afterValue()).isEqualTo("180");
+        assertThat(duration.afterVersion()).isEqualTo(a.version());
+        // 撤销按 afterVersion 比对：每一行都必须记「写库后的版本」，差一个就撤不动
+        assertThat(set.items()).allSatisfy(i -> assertThat(i.afterVersion()).isEqualTo(1));
+        // 级联任务 B 被挤到 12:00：工期不动，只是时间平移
+        Task b = taskRepo.findById(2L).orElseThrow();
+        assertThat(b.planTime().start()).isEqualTo(Instant.parse("2026-12-20T12:00:00Z"));
+        assertThat(b.duration().minutes()).isEqualTo(60);
+    }
+
+    @Test
+    @DisplayName("批量写回按主键升序下发：统一加锁顺序是防死锁的前提")
+    void updatesAreWrittenInPrimaryKeyOrder() {
+        seedChain();
+        // 两个互不依赖的任务，种子故意按主键倒序给：装配若不排序，写回顺序随预览顺序走
+        taskRepo.save(task(5L, "任务E", "2026-12-21T09:00:00Z", "2026-12-21T10:00:00Z"));
+        taskRepo.save(task(3L, "任务C", "2026-12-21T09:00:00Z", "2026-12-21T10:00:00Z"));
+        CapturingTaskRepository capturing = new CapturingTaskRepository();
+        taskRepo.findByPlan(PLAN_ID).forEach(capturing::save);
+        taskRepo.findByIds(List.of(1L, 2L, 3L, 5L)).forEach(t -> capturing.save(t));
+        RescheduleService ordered = serviceWith(capturing);
+
+        PreviewResult preview = ordered.preview(PLAN_ID, List.of(
+            SeedChange.withTime(5L, Instant.parse("2026-12-21T11:00:00Z"),
+                Instant.parse("2026-12-21T12:00:00Z")),
+            SeedChange.withTime(3L, Instant.parse("2026-12-21T11:00:00Z"),
+                Instant.parse("2026-12-21T12:00:00Z"))), ChangeCause.MANUAL, 9L);
+        ordered.apply(PLAN_ID, preview.previewToken(), true, 9L);
+
+        assertThat(capturing.captured()).extracting(ScheduleUpdate::taskPk)
+            .containsExactly(3L, 5L);
+    }
+
+    @Test
+    @DisplayName("批量写回只写了一部分：整批判失败，不落变更集（否则记的和写的不一致）")
+    void partialBatchWriteIsRejected() {
+        seedChain();
+        HalfWritingTaskRepository half = new HalfWritingTaskRepository();
+        taskRepo.findByPlan(PLAN_ID).forEach(half::save);
+        RescheduleService fragile = serviceWith(half);
+        String token = previewShift(fragile);
+
+        assertThatThrownBy(() -> fragile.apply(PLAN_ID, token, true, 9L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30220);
+        assertThat(changeSetRepo.findRecent(PLAN_ID, 10)).isEmpty();
+        assertThat(auditLog.entries()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("预览之后任务被删：报 E30222，不是 NPE，也不写半截")
+    void vanishedTaskAfterPreviewIsRejected() {
+        seedChain();
+        String token = previewShift();
+        // 预览之后别人删了 B：取数取不到，装配前就该拦下
+        taskRepo.findById(2L).orElseThrow().markDeleted();
+
+        assertThatThrownBy(() -> service.apply(PLAN_ID, token, true, 9L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30222);
+        assertThat(changeSetRepo.findRecent(PLAN_ID, 10)).isEmpty();
+    }
+
     /** 预览一次「A 改到 10:30」并返回令牌。 */
     private String previewShift() {
-        PreviewResult result = service.preview(PLAN_ID,
+        return previewShift(service);
+    }
+
+    private String previewShift(RescheduleService target) {
+        PreviewResult result = target.preview(PLAN_ID,
             List.of(SeedChange.withTime(1L, Instant.parse("2026-12-20T10:30:00Z"),
                 Instant.parse("2026-12-20T11:30:00Z"))),
             ChangeCause.MANUAL, 9L);
         return result.previewToken();
+    }
+
+    /** 换一个任务仓储重建服务（只在需要观察/干预写回时用）。 */
+    private RescheduleService serviceWith(com.bank.cutplan.task.domain.repository.TaskRepository repo) {
+        return new RescheduleService(new ReschedulePorts(repo, depRepo, planRepo(plan),
+            calendarRepo(buildCalendar()), changeSetRepo, auditLog, previewStore),
+            new TopoOrderCache(), new ScheduleMetricsRecorder(), PREVIEW_TTL);
+    }
+
+    /** 记录下发的写回批次（用于断言顺序）。 */
+    private static final class CapturingTaskRepository extends InMemoryTaskRepository {
+        private final List<ScheduleUpdate> captured = new java.util.ArrayList<>();
+
+        @Override
+        public int updateScheduleBatch(List<ScheduleUpdate> updates, long operatorId) {
+            captured.addAll(updates);
+            return super.updateScheduleBatch(updates, operatorId);
+        }
+
+        List<ScheduleUpdate> captured() {
+            return captured;
+        }
+    }
+
+    /** 只写回第一行：模拟批里有一行版本对不上、库只写了一部分的情形。 */
+    private static final class HalfWritingTaskRepository extends InMemoryTaskRepository {
+        @Override
+        public int updateScheduleBatch(List<ScheduleUpdate> updates, long operatorId) {
+            return super.updateScheduleBatch(updates.subList(0, 1), operatorId);
+        }
     }
 
     // ------------------------------------------------------------------

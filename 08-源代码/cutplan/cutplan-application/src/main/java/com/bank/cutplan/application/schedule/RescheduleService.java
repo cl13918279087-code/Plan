@@ -181,6 +181,9 @@ public class RescheduleService {
 
         Map<Long, Task> current = loadAffectedTasks(preview);
         assertVersionsUnchanged(preview, current);
+        // 版本快照必须在写库之前取：批量写回会把版本推进一格，而仓储若缓存了实例
+        // （内存替身就是如此），写后同一个对象上读到的已经是新版本，再加一就多算了一格
+        Map<Long, Integer> afterVersions = versionsAfterWrite(preview, current);
 
         List<ScheduleUpdate> updates = buildUpdates(preview, current);
         if (!updates.isEmpty()) {
@@ -191,7 +194,7 @@ public class RescheduleService {
             }
         }
 
-        ChangeSet changeSet = buildChangeSet(planId, preview, current, operatorId);
+        ChangeSet changeSet = buildChangeSet(planId, preview, afterVersions, operatorId);
         changeSetRepo.save(changeSet);
         auditLog.write(buildAudit(planId, changeSet, preview, operatorId));
 
@@ -475,18 +478,31 @@ public class RescheduleService {
     }
 
     /**
-     * 变更集：把预览的字段级变更原样落库，并记上写入后的版本号。
+     * 本次写入后每个任务应当处于的版本号（写前版本 + 1）。
      *
-     * <p>{@code afterVersion} 是撤销时的比对依据：撤销前必须确认任务版本仍是
-     * 「本次变更后的版本」，否则中间有人改过，不能回退。
+     * <p>调用点固定在批量写回**之前**：这个数是「写库后的版本」的预期值，
+     * 写后从对象上读不到原版本（仓储可能复用同一实例），只能预先算好。
      */
-    private ChangeSet buildChangeSet(Long planId, SchedulePreview preview, Map<Long, Task> current,
-                                     long operatorId) {
+    private static Map<Long, Integer> versionsAfterWrite(SchedulePreview preview,
+                                                        Map<Long, Task> current) {
         Map<Long, Integer> afterVersions = new LinkedHashMap<>();
         for (Long pk : preview.affectedTaskPks()) {
             Task task = current.get(pk);
             afterVersions.put(pk, task == null ? 0 : task.version() + 1);
         }
+        return afterVersions;
+    }
+
+    /**
+     * 变更集：把预览的字段级变更原样落库，并记上写入后的版本号。
+     *
+     * <p>{@code afterVersion} 是撤销时的比对依据：撤销前必须确认任务版本仍是
+     * 「本次变更后的版本」，否则中间有人改过，不能回退。
+     *
+     * @param afterVersions 任务 pk → 写库后的版本号；由 {@link #versionsAfterWrite} 在写前算出
+     */
+    private ChangeSet buildChangeSet(Long planId, SchedulePreview preview,
+                                     Map<Long, Integer> afterVersions, long operatorId) {
         List<ChangeItem> items = new ArrayList<>();
         for (PreviewItem item : preview.items()) {
             items.add(new ChangeItem(null, null, item.taskPk(), item.field(),
