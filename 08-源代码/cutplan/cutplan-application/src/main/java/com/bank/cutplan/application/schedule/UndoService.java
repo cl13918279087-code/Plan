@@ -271,11 +271,18 @@ public class UndoService {
             }
             Instant start = resolve(starts.get(pk), task, true);
             Instant finish = resolve(finishes.get(pk), task, false);
-            if (start == null || finish == null) {
-                continue;
+            if (start == null && finish == null) {
+                // 旧值是 null：这一段在首次排程之前，撤销要把它退回「未排程」（L-81）。
+                // 原先这里 continue 掉整行，于是撤销报成功、时间还在——比报错更糟。
+                updates.add(ScheduleUpdate.clearing(pk, task.version()));
+            } else if (start == null || finish == null) {
+                // 只有一端是 null 属于数据自相矛盾：宁可让这一批全不写并报冲突，
+                // 也不要挑一端去写，那会造出一个「开始晚于完成」的任务
+                throw new BusinessException(ErrorCode.E30403, "有任务的计划时间不完整，无法撤销");
+            } else {
+                updates.add(new ScheduleUpdate(pk, start, finish, durations.get(pk),
+                    task.version()));
             }
-            updates.add(new ScheduleUpdate(pk, start, finish, durations.get(pk),
-                task.version()));
         }
         return updates;
     }

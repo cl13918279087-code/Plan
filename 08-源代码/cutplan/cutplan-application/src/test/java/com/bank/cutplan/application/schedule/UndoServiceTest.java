@@ -317,9 +317,9 @@ class UndoServiceTest {
     }
 
     @Test
-    @DisplayName("回退「首次排程」（变更前时间为空）：现在会静默跳过，任务时间不清空 —— 登记 L-81")
-    void undoOfFirstScheduleSilentlySkipsClearing() {
-        // 首次排程：before=null、after=有值。模板要求「回退时把计划时间清空」。
+    @DisplayName("L-81 修复：回退「首次排程」必须把计划时间清空，而不是报成功却留着时间")
+    void undoOfFirstScheduleClearsTime() {
+        // 首次排程：before=null、after=有值。撤销要回到「未排程」。
         seedTask(1L, 1, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
         ChangeSet set = ChangeSet.record(PLAN_ID, ChangeCause.MANUAL, null, 9L, List.of(
             ChangeItem.ofTime(1L, ChangeField.PLAN_START, null,
@@ -330,16 +330,35 @@ class UndoServiceTest {
 
         UndoResult result = undoOnce(set.id());
 
-        // 现状：整批 updates 为空（start/finish 都解析成 null → continue），
-        // 接口却返回成功并落一笔 UNDO 变更集，前端会以为时间已清空。
-        // 若将来 ScheduleUpdate 支持「时间写回 null」，这个断言必须反过来：
-        // 届时 planTime() 应为 null，且版本 +1。
-        Task stale = taskRepo.findById(1L).orElseThrow();
-        assertThat(stale.planTime().start()).isEqualTo(Instant.parse("2026-12-20T10:00:00Z"));
-        assertThat(stale.version()).isEqualTo(1);
+        Task undone = taskRepo.findById(1L).orElseThrow();
+        // 时间真的没了，版本往前走一格（乐观锁凭据必须变，否则下一次撤销又会命中旧版本）
+        assertThat(undone.planTime()).isNull();
+        assertThat(undone.version()).isEqualTo(2);
+        // 工期保留：工期是用户输入的工作量，不是排程产物
+        assertThat(undone.duration().minutes()).isEqualTo(60);
+        // 审计链完整：原变更标记已撤销，另有一笔 UNDO 变更集
+        assertThat(changeSetRepo.findById(set.id()).orElseThrow().isUndone()).isTrue();
         assertThat(changeSetRepo.findById(result.undoChangeSetId()).orElseThrow().cause())
             .isEqualTo(ChangeCause.UNDO);
-        assertThat(changeSetRepo.findById(set.id()).orElseThrow().isUndone()).isTrue();
+    }
+
+    @Test
+    @DisplayName("L-81 边界：只有一端旧值为 null（数据自相矛盾）整批拒，不挑一端硬写")
+    void undoWithHalfNullTimeIsRejected() {
+        seedTask(1L, 1, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        ChangeSet set = ChangeSet.record(PLAN_ID, ChangeCause.MANUAL, null, 9L, List.of(
+            ChangeItem.ofTime(1L, ChangeField.PLAN_START, null,
+                Instant.parse("2026-12-20T10:00:00Z"), 1)));
+        changeSetRepo.save(set);
+
+        assertThatThrownBy(() -> undoOnce(set.id()))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30403);
+
+        // 一个字段都没回退：开始时刻保持原值，任务也没被标记成已撤销
+        assertThat(taskRepo.findById(1L).orElseThrow().planTime().start())
+            .isEqualTo(Instant.parse("2026-12-20T10:00:00Z"));
+        assertThat(changeSetRepo.findById(set.id()).orElseThrow().isUndone()).isFalse();
     }
 
     // ------------------------------------------------------------------

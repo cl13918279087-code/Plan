@@ -114,12 +114,34 @@ public class MyBatisTaskRepository implements TaskRepository {
         if (updates == null || updates.isEmpty()) {
             return 0;
         }
+        // 清空行与写时间行走两条语句：前者写 NULL、不带工期，后者写值（L-81）。
+        // 分成两条而不是给 UNNEST 加 boolean[]，见 TaskMapper#clearScheduleBatch 注释。
+        List<ScheduleUpdate> writes = new ArrayList<>(updates.size());
+        List<ScheduleUpdate> clears = new ArrayList<>();
+        for (ScheduleUpdate update : updates) {
+            if (update.clearTime()) {
+                clears.add(update);
+            } else {
+                writes.add(update);
+            }
+        }
         int affected = 0;
-        for (int from = 0; from < updates.size(); from += SCHEDULE_CHUNK) {
-            int to = Math.min(from + SCHEDULE_CHUNK, updates.size());
-            ScheduleUpdateArrays arrays = toArrays(updates.subList(from, to));
+        for (int from = 0; from < writes.size(); from += SCHEDULE_CHUNK) {
+            int to = Math.min(from + SCHEDULE_CHUNK, writes.size());
+            ScheduleUpdateArrays arrays = toArrays(writes.subList(from, to));
             affected += mapper.updateScheduleBatch(arrays.ids(), arrays.starts(),
                 arrays.finishes(), arrays.durations(), arrays.versions(), operatorId);
+        }
+        for (int from = 0; from < clears.size(); from += SCHEDULE_CHUNK) {
+            int to = Math.min(from + SCHEDULE_CHUNK, clears.size());
+            List<ScheduleUpdate> chunk = clears.subList(from, to);
+            Long[] ids = new Long[chunk.size()];
+            Integer[] versions = new Integer[chunk.size()];
+            for (int i = 0; i < chunk.size(); i++) {
+                ids[i] = chunk.get(i).taskPk();
+                versions[i] = chunk.get(i).expectedVersion();
+            }
+            affected += mapper.clearScheduleBatch(ids, versions, operatorId);
         }
         return affected;
     }

@@ -6,6 +6,7 @@ import com.bank.cutplan.task.domain.model.ConstraintType;
 import com.bank.cutplan.task.domain.model.Duration;
 import com.bank.cutplan.task.domain.model.DurationUnit;
 import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.repository.ScheduleUpdate;
 import com.bank.cutplan.task.domain.model.TaskId;
 import com.bank.cutplan.task.domain.model.TaskStatus;
 import com.bank.cutplan.task.domain.model.TimeRange;
@@ -108,6 +109,80 @@ class MyBatisTaskRepositoryIT {
     private Task newTask(String taskNo, Long parentPk, String wbs, int sortNo) {
         return Task.create(planId, TaskId.ofSequence(Long.parseLong(taskNo)),
             "任务" + wbs, parentPk, WbsCode.of(wbs), sortNo);
+    }
+
+    @Nested
+    @DisplayName("清空计划时间（撤销首次排程，L-81）")
+    class ClearSchedule {
+
+        @Test
+        @DisplayName("真库写 NULL：时间没了、版本 +1、工期保留")
+        void clearsTimeKeepingDuration() {
+            Task t = newTask("31", null, "31", 1);
+            t.changeDuration(Duration.ofMinutes(45), DurationUnit.MINUTE);
+            t.changeTime(TimeRange.of(Instant.parse("2026-12-13T00:00:00Z"),
+                Instant.parse("2026-12-13T00:45:00Z")),
+                com.bank.cutplan.task.domain.model.ChangeCause.MANUAL, true);
+            Long pk = repo.save(t);
+            session.commit();
+            int version = repo.findById(pk).orElseThrow().version();
+
+            int affected = repo.updateScheduleBatch(
+                java.util.List.of(ScheduleUpdate.clearing(pk, version)), 9L);
+            session.commit();
+
+            assertThat(affected).isEqualTo(1);
+            Task cleared = repo.findById(pk).orElseThrow();
+            assertThat(cleared.planTime()).isNull();
+            assertThat(cleared.version()).isEqualTo(version + 1);
+            // 工期不清：它是用户输入的工作量，不是排程产物
+            assertThat(cleared.duration().minutes()).isEqualTo(45);
+        }
+
+        @Test
+        @DisplayName("版本漂移时一行都不改：返回 0，时间还在")
+        void versionDriftWritesNothing() {
+            Task t = newTask("32", null, "32", 1);
+            t.changeTime(TimeRange.of(Instant.parse("2026-12-13T00:00:00Z"),
+                Instant.parse("2026-12-13T00:30:00Z")),
+                com.bank.cutplan.task.domain.model.ChangeCause.MANUAL, true);
+            Long pk = repo.save(t);
+            session.commit();
+
+            int affected = repo.updateScheduleBatch(
+                java.util.List.of(ScheduleUpdate.clearing(pk, 99)), 9L);
+            session.commit();
+
+            assertThat(affected).isZero();
+            assertThat(repo.findById(pk).orElseThrow().planTime()).isNotNull();
+        }
+
+        @Test
+        @DisplayName("同一批里混着「清空」与「写时间」：两组都落库，行数合计正确")
+        void mixedBatchAppliesBoth() {
+            Task a = newTask("33", null, "33", 1);
+            a.changeTime(TimeRange.of(Instant.parse("2026-12-13T00:00:00Z"),
+                Instant.parse("2026-12-13T00:30:00Z")),
+                com.bank.cutplan.task.domain.model.ChangeCause.MANUAL, true);
+            Task b = newTask("34", null, "34", 2);
+            b.changeTime(TimeRange.of(Instant.parse("2026-12-13T01:00:00Z"),
+                Instant.parse("2026-12-13T01:30:00Z")),
+                com.bank.cutplan.task.domain.model.ChangeCause.MANUAL, true);
+            Long pkA = repo.save(a);
+            Long pkB = repo.save(b);
+            session.commit();
+
+            int affected = repo.updateScheduleBatch(java.util.List.of(
+                ScheduleUpdate.clearing(pkA, 0),
+                new ScheduleUpdate(pkB, Instant.parse("2026-12-13T02:00:00Z"),
+                    Instant.parse("2026-12-13T02:30:00Z"), null, 0)), 9L);
+            session.commit();
+
+            assertThat(affected).isEqualTo(2);
+            assertThat(repo.findById(pkA).orElseThrow().planTime()).isNull();
+            assertThat(repo.findById(pkB).orElseThrow().planTime().start())
+                .isEqualTo(Instant.parse("2026-12-13T02:00:00Z"));
+        }
     }
 
     @Nested

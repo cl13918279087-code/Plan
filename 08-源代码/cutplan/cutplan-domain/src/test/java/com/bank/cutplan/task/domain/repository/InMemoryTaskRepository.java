@@ -144,6 +144,14 @@ public class InMemoryTaskRepository implements TaskRepository {
                 // 版本对不上：不写，调用方据此判定为漂移
                 continue;
             }
+            if (update.clearTime()) {
+                // 与生产 SQL 的 clearScheduleBatch 对齐：只清时间，工期不动
+                task.clearSchedule();
+                task.restoreIdentity(task.id(), task.version() + 1);
+                store.put(task.id(), task);
+                affected++;
+                continue;
+            }
             TimeRange range = TimeRange.of(update.planStart(), update.planFinish());
             task.applySchedule(range, ChangeCause.CASCADE);
             if (update.durationMinutes() != null && !task.isSummary()) {

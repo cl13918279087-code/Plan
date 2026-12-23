@@ -216,5 +216,19 @@ class TaskQueryServiceTest {
         public Optional<Plan> findById(Long planPk) {
             return Optional.ofNullable(store.get(planPk));
         }
+
+        /** 结构代次自增：内存替身只记账，断言用 bumpCount 或 planVersion 观察。 */
+        int bumpCount;
+
+        @Override
+        public int bumpVersion(Long planPk, long operatorId) {
+            Plan plan = store.get(planPk);
+            if (plan == null) {
+                return 0;
+            }
+            plan.bumpVersion();
+            bumpCount++;
+            return 1;
+        }
     }
 }

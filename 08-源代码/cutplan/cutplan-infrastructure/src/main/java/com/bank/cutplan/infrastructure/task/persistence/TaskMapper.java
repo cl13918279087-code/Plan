@@ -62,6 +62,19 @@ public interface TaskMapper {
                              @Param("versions") Integer[] versions,
                              @Param("operatorId") Long operatorId);
 
+    /**
+     * 批量清空计划时间（撤销首次排程，L-81）：同样带乐观锁版本条件。
+     *
+     * <p>单独一条语句而不是在 {@code updateScheduleBatch} 里加布尔分支：
+     * 后者要给 UNNEST 多传一个 boolean[]，而 PgArrayTypeHandler 只处理
+     * bigint/timestamptz/integer，加类型等于为了一个分支改公共类型处理器。
+     *
+     * @return 实际更新行数；少于入参条数表示有行版本漂移
+     */
+    int clearScheduleBatch(@Param("ids") Long[] ids,
+                           @Param("versions") Integer[] versions,
+                           @Param("operatorId") Long operatorId);
+
     List<TaskRow> findSubtree(@Param("planId") Long planId, @Param("prefix") String prefix);
 
     String findWbsCode(@Param("id") Long id);

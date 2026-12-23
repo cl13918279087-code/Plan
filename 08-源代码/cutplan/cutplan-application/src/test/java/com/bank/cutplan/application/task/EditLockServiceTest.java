@@ -214,25 +214,82 @@ class EditLockServiceTest {
     }
 
     @Test
-    @DisplayName("L-82 钉现状：自己持锁但续期已失败（锁被别人拿走）仍返回获取成功")
-    void selfRenewFailureStillReportsAcquired() {
-        // 现象：holder 查到自己 → 调 renew，renew 返回 false（键已易主）→ 代码丢掉返回值，
-        // 直接返回 EditLockAcquired(expiresAt=now+30s)。前端据此显示「你正在编辑（还剩 30 秒）」，
-        // 真相是锁在别人手里；此时两端同时改同一行，只有乐观锁能兜住。
-        // 本条只钉现状，修复方向见台账 L-82：renew 返回 false 时应改抛 E30221。
+    @DisplayName("L-82 修复：自己持锁但续期失败（锁已易主）→ 报 E30221 并带上真实持有人")
+    void selfRenewFailureBecomesConflict() {
+        // 窗口是毫秒级：读到「自己是持有人」之后、续期之前，锁过期满并被他人抢走。
+        // 修复前这里丢弃 renew 返回值、直接回「还剩 30 秒」，界面提示与事实相反，
+        // 用户白改一轮，最后撞乐观锁 E30220 才发现编辑权早没了。
         EditLockHolder mine = new EditLockHolder(TASK_PK, "1001", "张三",
             Instant.now().plusSeconds(3));
+        EditLockHolder theirs = new EditLockHolder(TASK_PK, "2002", "李四",
+            Instant.now().plusSeconds(25));
         EditLockService lost = new EditLockService(
+            new ScriptedLockStore(Optional.of(mine), Optional.of(mine), Optional.of(theirs))
+                .renewReturns(false),
+            taskRepo);
+
+        assertThatThrownBy(() -> lost.acquire(TASK_PK, "1001", "张三"))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30221)
+            .satisfies(e -> {
+                EditLockService.EditLockConflict conflict =
+                    (EditLockService.EditLockConflict) ((BusinessException) e).data();
+                assertThat(conflict.holderName()).isEqualTo("李四");
+                assertThat(conflict.holderId()).isEqualTo("2002");
+                assertThat(conflict.remainingSeconds()).isPositive();
+            });
+    }
+
+    @Test
+    @DisplayName("L-82 边界：续期失败但重查仍是自己 → 按成功返回（TTL 抖动不该误报冲突）")
+    void selfRenewFailureButStillSelfStaysAcquired() {
+        EditLockHolder mine = new EditLockHolder(TASK_PK, "1001", "张三",
+            Instant.now().plusSeconds(20));
+        EditLockService jitter = new EditLockService(
             new ScriptedLockStore(Optional.of(mine), Optional.of(mine), Optional.of(mine))
                 .renewReturns(false),
             taskRepo);
 
-        EditLockService.EditLockAcquired acquired = lost.acquire(TASK_PK, "1001", "张三");
+        EditLockService.EditLockAcquired acquired = jitter.acquire(TASK_PK, "1001", "张三");
 
         assertThat(acquired.ownerId()).isEqualTo("1001");
-        assertThat(acquired.expiresAt())
-            .as("现状：续期失败也按 now+TTL 回报，比真实剩余时间乐观")
-            .isAfter(Instant.now().plusSeconds(20));
+        assertThat(acquired.expiresAt()).isEqualTo(mine.expiresAt());
+    }
+
+    @Test
+    @DisplayName("L-82 边界：续期失败且锁已无人持有 → 重新获取一次，拿到就算成功")
+    void selfRenewFailureWithFreeLockReacquires() {
+        EditLockHolder mine = new EditLockHolder(TASK_PK, "1001", "张三",
+            Instant.now().plusSeconds(1));
+        EditLockHolder fresh = new EditLockHolder(TASK_PK, "1001", "张三",
+            Instant.now().plusSeconds(30));
+        EditLockService again = new EditLockService(
+            new ScriptedLockStore(Optional.of(mine), Optional.of(fresh), Optional.empty())
+                .renewReturns(false),
+            taskRepo);
+
+        EditLockService.EditLockAcquired acquired = again.acquire(TASK_PK, "1001", "张三");
+
+        assertThat(acquired.ownerId()).isEqualTo("1001");
+        assertThat(acquired.expiresAt()).isEqualTo(fresh.expiresAt());
+    }
+
+    @Test
+    @DisplayName("L-82 边界：续期失败、锁无人持有、重取又被别人抢走 → 报冲突不硬报成功")
+    void selfRenewFailureThenRacedAgainReportsConflict() {
+        EditLockHolder mine = new EditLockHolder(TASK_PK, "1001", "张三",
+            Instant.now().plusSeconds(1));
+        EditLockHolder theirs = new EditLockHolder(TASK_PK, "2002", "李四",
+            Instant.now().plusSeconds(25));
+        EditLockService raced = new EditLockService(
+            new ScriptedLockStore(Optional.of(mine), Optional.empty(), Optional.of(theirs))
+                .renewReturns(false).holderSequence(
+                    Optional.of(mine), Optional.empty(), Optional.of(theirs)),
+            taskRepo);
+
+        assertThatThrownBy(() -> raced.acquire(TASK_PK, "1001", "张三"))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30221);
     }
 
     @Test
@@ -263,6 +320,7 @@ class EditLockServiceTest {
         private final Optional<EditLockHolder> secondHolder;
         private boolean renewResult = true;
         private int holderCalls;
+        private java.util.List<Optional<EditLockHolder>> holderSeq;
 
         ScriptedLockStore(Optional<EditLockHolder> firstHolder,
                           Optional<EditLockHolder> acquireResult,
@@ -293,8 +351,20 @@ class EditLockServiceTest {
             return renewResult;
         }
 
+        /** 指定每次 holder() 的返回值，用于模拟「查一次、变一次」的竞态时序。 */
+        ScriptedLockStore holderSequence(Optional<EditLockHolder>... seq) {
+            this.holderSeq = java.util.List.of(seq);
+            this.holderCalls = 0;
+            return this;
+        }
+
         @Override
         public Optional<EditLockHolder> holder(Long taskPk) {
+            if (holderSeq != null) {
+                int idx = Math.min(holderCalls, holderSeq.size() - 1);
+                holderCalls++;
+                return holderSeq.get(idx);
+            }
             holderCalls++;
             return holderCalls == 1 ? firstHolder : secondHolder;
         }

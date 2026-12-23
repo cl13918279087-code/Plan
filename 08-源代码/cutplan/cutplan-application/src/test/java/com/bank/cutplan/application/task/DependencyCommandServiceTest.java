@@ -50,6 +50,8 @@ class DependencyCommandServiceTest {
     private FakeDependencyRepository depRepo;
     private RecordingAuditLog auditLog;
     private DependencyCommandService service;
+    private CountingPlanRepo planRepo;
+    private Plan plan;
     private long nextPk = 1000;
 
     @BeforeEach
@@ -58,9 +60,10 @@ class DependencyCommandServiceTest {
         depRepo = new FakeDependencyRepository();
         auditLog = new RecordingAuditLog();
         Map<Long, Plan> plans = new HashMap<>();
-        plans.put(PLAN_ID, plan(PLAN_ID, PlanStatus.DRAFT));
+        plan = plan(PLAN_ID, PlanStatus.DRAFT);
+        plans.put(PLAN_ID, plan);
         plans.put(OTHER_PLAN, plan(OTHER_PLAN, PlanStatus.DRAFT));
-        PlanRepository planRepo = planPk -> Optional.ofNullable(plans.get(planPk));
+        planRepo = new CountingPlanRepo(plans);
         service = new DependencyCommandService(taskRepo, depRepo, planRepo, auditLog);
     }
 
@@ -82,6 +85,47 @@ class DependencyCommandServiceTest {
         assertThat(auditLog.entries.get(0).afterData())
             .containsEntry("predecessorPk", a)
             .containsEntry("successorPk", b);
+    }
+
+    @Test
+    @DisplayName("L-80：建依赖必须推进结构代次 —— 版本不变拓扑序缓存永不失效，重算会按旧顺序排")
+    void addBumpsPlanVersion() {
+        Long a = newTask(PLAN_ID);
+        Long b = newTask(PLAN_ID);
+
+        service.add(b, new AddDependencyCommand(a, 0), OPERATOR);
+
+        assertThat(planRepo.bumpCount).isEqualTo(1);
+        assertThat(plan.planVersion()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("L-80：删掉依赖推进代次；删一条本来就不存在的（幂等重试）不推进")
+    void removeBumpsOnlyWhenActuallyDeleted() {
+        Long a = newTask(PLAN_ID);
+        Long b = newTask(PLAN_ID);
+        service.add(b, new AddDependencyCommand(a, 0), OPERATOR);
+        int afterAdd = planRepo.bumpCount;
+
+        service.remove(b, a, OPERATOR);
+        assertThat(planRepo.bumpCount).isEqualTo(afterAdd + 1);
+
+        // 再删一次：已经没了，属于幂等成功，但整张图的缓存不该因此失效
+        assertThat(service.remove(b, a, OPERATOR)).isZero();
+        assertThat(planRepo.bumpCount).isEqualTo(afterAdd + 1);
+    }
+
+    @Test
+    @DisplayName("L-80：代次推进落库失败（计划被并发删除）报 E20002，且不写成功审计")
+    void bumpFailureIsNotSilent() {
+        Long a = newTask(PLAN_ID);
+        Long b = newTask(PLAN_ID);
+        planRepo.failBump = true;
+
+        assertThatThrownBy(() -> service.add(b, new AddDependencyCommand(a, 0), OPERATOR))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E20002);
+        assertThat(auditLog.entries).isEmpty();
     }
 
     @Test
@@ -250,7 +294,7 @@ class DependencyCommandServiceTest {
         Long a = newTask(MISSING_PLAN);
         Long b = newTask(MISSING_PLAN);
         DependencyCommandService orphanService = new DependencyCommandService(
-            taskRepo, depRepo, pk -> Optional.empty(), auditLog);
+            taskRepo, depRepo, new CountingPlanRepo(new HashMap<>()), auditLog);
 
         assertThatThrownBy(() -> orphanService.add(b, new AddDependencyCommand(a, 0), OPERATOR))
             .isInstanceOf(BusinessException.class)
@@ -278,7 +322,7 @@ class DependencyCommandServiceTest {
     void removeRejectsMissingPlan() {
         Long a = newTask(MISSING_PLAN);
         DependencyCommandService orphanService = new DependencyCommandService(
-            taskRepo, depRepo, pk -> Optional.empty(), auditLog);
+            taskRepo, depRepo, new CountingPlanRepo(new HashMap<>()), auditLog);
 
         assertThatThrownBy(() -> orphanService.remove(a, a, OPERATOR))
             .isInstanceOf(BusinessException.class)
@@ -372,6 +416,42 @@ class DependencyCommandServiceTest {
             rows.removeIf(d -> Objects.equals(d.planId(), planId)
                 && (taskPks.contains(d.predecessorId()) || taskPks.contains(d.successorId())));
             return before - rows.size();
+        }
+    }
+
+    /**
+     * 计划仓储替身：必须实现结构代次自增。
+     *
+     * <p>用 lambda 简短，但端口新增 `bumpVersion` 后 lambda 会掉进默认实现而抛异常——
+     * 这条路径恰恰是要断言的（依赖变更多久推进一次代次），所以写成显式类并计数。
+     */
+    private static final class CountingPlanRepo implements PlanRepository {
+
+        private final Map<Long, Plan> plans;
+        private int bumpCount;
+        private boolean failBump;
+
+        CountingPlanRepo(Map<Long, Plan> plans) {
+            this.plans = plans;
+        }
+
+        @Override
+        public Optional<Plan> findById(Long planPk) {
+            return Optional.ofNullable(plans.get(planPk));
+        }
+
+        @Override
+        public int bumpVersion(Long planPk, long operatorId) {
+            if (failBump) {
+                return 0;
+            }
+            Plan plan = plans.get(planPk);
+            if (plan == null) {
+                return 0;
+            }
+            plan.bumpVersion();
+            bumpCount++;
+            return 1;
         }
     }
 

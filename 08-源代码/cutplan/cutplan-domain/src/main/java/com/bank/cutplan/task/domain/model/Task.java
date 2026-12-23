@@ -206,6 +206,22 @@ public class Task {
     }
 
     /**
+     * 清空计划时间，退回「未排程」状态（撤销首次排程用）。
+     *
+     * <p>不发 {@code TaskTimeChangedEvent}：那个事件要求 {@code after} 非空，
+     * 而这里没有「新时间」可发。这类回退的留痕由撤销变更集承担（谁撤的、撤了哪一步）。
+     *
+     * <p>工期保留不清：工期是用户输入的工作量，不是排程产物。清掉它会变成
+     * 「撤销一次排程，工作量也没了」，用户还得重新填一遍。
+     */
+    public void clearSchedule() {
+        if (this.planTime == null) {
+            return;
+        }
+        this.planTime = null;
+    }
+
+    /**
      * 直接改工期（用户填「3 小时」而不是拖拽）。
      *
      * <p>三种情况必须拒绝，且都不能"顺手帮忙修一下"：

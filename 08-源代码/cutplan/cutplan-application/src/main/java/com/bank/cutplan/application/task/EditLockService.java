@@ -53,10 +53,8 @@ public class EditLockService {
         if (existing.isPresent()) {
             if (isSelf(existing.get(), operatorId)) {
                 // 自己已经拿着：当成续期。刷新页面、重开抽屉都会走到这里，
-                // 不能因为“锁已存在”就把自己挡在外面
-                store.renew(taskPk, operatorId, DEFAULT_TTL);
-                return new EditLockAcquired(taskPk, operatorId,
-                    Instant.now().plus(DEFAULT_TTL), DEFAULT_TTL.toSeconds());
+                // 不能因为"锁已存在"就把自己挡在外面
+                return renewOrExplain(taskPk, operatorId, existing.get());
             }
             throw conflict(existing.get());
         }
@@ -128,6 +126,46 @@ public class EditLockService {
 
     private static boolean isSelf(EditLockHolder holder, String operatorId) {
         return operatorId.equals(holder.ownerId());
+    }
+
+    /**
+     * 续期，并在续期失败时如实回答（L-82）。
+     *
+     * <p>原实现直接丢弃 {@code renew} 的返回值、一律回「还剩 30 秒」。
+     * 锁若在「读到 holder」与「续期」之间过期并被他人抢走，本端会拿着一个
+     * 与事实相反的提示继续编辑：白改一轮，最后撞乐观锁 E30220 才发现。
+     *
+     * <p>现在的处理：续期失败就再查一次真实持有人——
+     * <ul>
+     *   <li>还是自己：说明只是 TTL 抖动（或另一实例刚帮我们续上），按成功返回；</li>
+     *   <li>是别人：抛 E30221 并带上真实持有人，前端据此提示「编辑权已被 X 接管」；</li>
+     *   <li>没人持有：锁过期后没人抢，重新走一次获取；拿不到再按冲突报。</li>
+     * </ul>
+     */
+    private EditLockAcquired renewOrExplain(Long taskPk, String operatorId, EditLockHolder seen) {
+        if (store.renew(taskPk, operatorId, DEFAULT_TTL)) {
+            return new EditLockAcquired(taskPk, operatorId,
+                Instant.now().plus(DEFAULT_TTL), DEFAULT_TTL.toSeconds());
+        }
+        Optional<EditLockHolder> now = store.holder(taskPk);
+        if (now.isPresent()) {
+            if (isSelf(now.get(), operatorId)) {
+                return new EditLockAcquired(taskPk, operatorId, now.get().expiresAt(),
+                    DEFAULT_TTL.toSeconds());
+            }
+            throw conflict(now.get());
+        }
+        Optional<EditLockHolder> reacquired =
+            store.tryAcquire(taskPk, operatorId, seen.displayName(), DEFAULT_TTL);
+        if (reacquired.isEmpty()) {
+            Optional<EditLockHolder> raced = store.holder(taskPk);
+            throw raced.map(EditLockService::conflict).orElseGet(() -> new BusinessException(
+                ErrorCode.E30221, "其他用户")
+                .withData(new EditLockConflict("其他用户", null, 0L)));
+        }
+        EditLockHolder holder = reacquired.get();
+        return new EditLockAcquired(taskPk, operatorId, holder.expiresAt(),
+            DEFAULT_TTL.toSeconds());
     }
 
     private static BusinessException conflict(EditLockHolder holder) {

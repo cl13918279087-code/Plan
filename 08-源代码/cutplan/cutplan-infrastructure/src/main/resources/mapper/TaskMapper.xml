@@ -126,6 +126,25 @@
     WHERE t.id = u.id AND t.version = u.version <include refid="notDeletedOfT"/>
   </update>
 
+  <!--
+    撤销首次排程：把计划时间清空（L-81）。
+    与上面那条同样是 UNNEST 一次提交、逐行带版本条件；区别只在于写的是 NULL。
+    工期不动——工期是用户输入，不是排程产物，撤销排程不该把它一起抹掉。
+  -->
+  <update id="clearScheduleBatch">
+    UPDATE task t SET
+      plan_start = NULL,
+      plan_finish = NULL,
+      version = t.version + 1,
+      updated_at = now(),
+      updated_by = #{operatorId}
+    FROM unnest(
+      CAST(#{ids,typeHandler=com.bank.cutplan.infrastructure.task.persistence.PgArrayTypeHandler} AS bigint[]),
+      CAST(#{versions,typeHandler=com.bank.cutplan.infrastructure.task.persistence.PgArrayTypeHandler} AS integer[])
+    ) AS u(id, version)
+    WHERE t.id = u.id AND t.version = u.version <include refid="notDeletedOfT"/>
+  </update>
+
   <!-- prefix 由调用方拼成 "1.2." 形式，末尾带点避免 1.2 误匹配 1.20 -->
   <select id="findSubtree" resultMap="TaskRowMap">
     SELECT <include refid="cols"/> FROM task

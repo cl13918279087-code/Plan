@@ -101,6 +101,7 @@ public class DependencyCommandService {
         assertAcyclic(planId, predecessorPk, successorPk);
 
         depRepo.save(dep);
+        bumpPlanVersion(plan, operatorId);
         writeAudit(planId, predecessorPk, successorPk, cmd.lagMinutes(), operatorId);
 
         return new DependencyAdded(planId, predecessorPk, successorPk, cmd.lagMinutes());
@@ -127,6 +128,8 @@ public class DependencyCommandService {
 
         int removed = depRepo.delete(planId, predecessorPk, successorPk);
         if (removed > 0) {
+            // 只有真删掉了才推进代次：幂等重试（删已经没了的那条）不该让整张图的缓存失效
+            bumpPlanVersion(plan, operatorId);
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("predecessorPk", predecessorPk);
             before.put("successorPk", successorPk);
@@ -160,6 +163,24 @@ public class DependencyCommandService {
         }
         return taskRepo.findById(taskPk)
             .orElseThrow(() -> new BusinessException(ErrorCode.E30222));
+    }
+
+    /**
+     * 依赖图变了，推结构代次（L-80）。
+     *
+     * <p>不做的后果不是「排程报错」而是「排程算错」：拓扑序缓存以 {@code plan_version}
+     * 为唯一命中判据，版本不变就继续复用旧顺序，后继任务会排到前置任务完成之前，
+     * 写库成功、不报错、不告警。
+     *
+     * <p>影响行数为 0 说明计划在本事务里已被删除（并发归档）：报 E20002，
+     * 不能当作成功继续写审计——那会留下一条「改了已经不存在的东西」的记录。
+     */
+    private void bumpPlanVersion(Plan plan, long operatorId) {
+        int rows = planRepo.bumpVersion(plan.id(), operatorId);
+        if (rows == 0) {
+            throw new BusinessException(ErrorCode.E20002);
+        }
+        // 不在本地再 bump 一次：真值在库里，本地加会与仓储自增错位（内存替身会双计）
     }
 
     /** 审计与业务同事务：业务回滚了审计也该回滚，否则日志里留下一次没发生的操作。 */
