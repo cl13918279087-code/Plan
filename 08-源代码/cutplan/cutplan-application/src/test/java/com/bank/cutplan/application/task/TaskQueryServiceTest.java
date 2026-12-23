@@ -163,6 +163,21 @@ class TaskQueryServiceTest {
     }
 
     @Test
+    @DisplayName("排期完全未填：起止时间必须出 null 而不是 1970，工期给 0、单位给默认")
+    void nodeToleratesBlankSchedule() {
+        Task t = Task.create(PLAN_ID, TaskId.of("000009"), "未排期任务", null,
+            WbsCode.root(9), 9);
+        taskRepo.save(t);
+
+        TaskQueryService.TaskNode node = service.children(PLAN_ID, null).get(0);
+
+        assertThat(node.planStart()).isNull();
+        assertThat(node.planFinish()).isNull();
+        assertThat(node.durationMinutes()).isZero();
+        assertThat(node.durationUnit()).isEqualTo("MINUTE");
+    }
+
+    @Test
     @DisplayName("executorIds 为 null：视图归一成空列表（可空性不能漏给前端）")
     void nodeNormalisesNullExecutors() {
         TaskQueryService.TaskNode node = new TaskQueryService.TaskNode(
@@ -170,6 +185,14 @@ class TaskQueryServiceTest {
             0, "MINUTE", false, false, "NOT_STARTED", 0, null, null, 0, false);
 
         assertThat(node.executorIds()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("TaskList 的 items 为 null：归一成空列表，前端遍历不会拿到 null")
+    void taskListNormalisesNullItems() {
+        TaskQueryService.TaskList list = new TaskQueryService.TaskList(0, null);
+
+        assertThat(list.items()).isEmpty();
     }
 
     // ---------- 脚手架 ----------

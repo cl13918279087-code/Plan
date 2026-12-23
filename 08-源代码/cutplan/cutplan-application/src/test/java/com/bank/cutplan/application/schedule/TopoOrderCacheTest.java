@@ -120,6 +120,36 @@ class TopoOrderCacheTest {
     }
 
     @Test
+    @DisplayName("clear 之后同一版本号也必须重算：运维清缓存不能只是清了个寂寞")
+    void clearForcesReload() {
+        TopoOrderCache cache = new TopoOrderCache();
+        AtomicInteger loads = new AtomicInteger();
+
+        cache.get(1L, 7L, () -> {
+            loads.incrementAndGet();
+            return order(1L);
+        });
+        cache.get(2L, 7L, () -> order(2L));
+        cache.clear();
+
+        assertThat(cache.size()).isZero();
+        assertThat(cache.contains(1L)).isFalse();
+        assertThat(cache.get(1L, 7L, () -> {
+            loads.incrementAndGet();
+            return order(1L);
+        }).pks()).containsExactly(1L);
+        assertThat(loads).hasValue(2);
+    }
+
+    @Test
+    @DisplayName("容量参数小于 1 直接拒绝：0 容量缓存在运行期等于每取必算")
+    void rejectsNonPositiveCapacity() {
+        assertThatThrownBy(() -> new TopoOrderCache(0))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("maxPlans");
+    }
+
+    @Test
     @DisplayName("显式失效后必须重算")
     void invalidateForcesReload() {
         TopoOrderCache cache = new TopoOrderCache();

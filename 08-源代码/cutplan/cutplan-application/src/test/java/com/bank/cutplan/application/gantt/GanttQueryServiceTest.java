@@ -7,6 +7,7 @@ import com.bank.cutplan.plan.domain.Plan;
 import com.bank.cutplan.plan.domain.PlanStatus;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.model.ChangeCause;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TaskId;
@@ -130,6 +131,47 @@ class GanttQueryServiceTest {
         GanttWindow window = service.load(PLAN_ID, WINDOW_START, WINDOW_END, 1, 999999);
 
         assertThat(window.size()).isEqualTo(GanttQueryService.MAX_PAGE_SIZE);
+    }
+
+    @Test
+    @DisplayName("计划不存在：报 E20002，不能拿空计划去查任务")
+    void unknownPlanRejected() {
+        GanttQueryService other = new GanttQueryService(taskRepo, depRepo, id -> Optional.empty());
+
+        assertThatThrownBy(() -> other.load(PLAN_ID, WINDOW_START, WINDOW_END, 1, 100))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E20002);
+    }
+
+    @Test
+    @DisplayName("脏数据：窗口仓储若返回无 planTime 的任务，甘特条出 null 而不是 NPE")
+    void toleratesTaskWithoutPlanTime() {
+        Task noTime = Task.create(PLAN_ID, TaskId.ofSequence(99), "无排期任务", null,
+            WbsCode.root(1), 1);
+        noTime.restoreIdentity(99L, 0);
+        InMemoryTaskRepository lenient = new InMemoryTaskRepository() {
+            @Override
+            public List<Task> findByPlanWindow(Long planId, Instant ws, Instant we,
+                                               int limit, int offset) {
+                return List.of(noTime);
+            }
+
+            @Override
+            public int countByPlanWindow(Long planId, Instant ws, Instant we) {
+                return 1;
+            }
+        };
+        GanttQueryService lenientService = new GanttQueryService(lenient, depRepo,
+            id -> Optional.of(Plan.create("P-G", "甘特测试计划", "B-1",
+                TimeRange.of(WINDOW_START, WINDOW_END.plusSeconds(86400 * 3)), 1L)));
+
+        GanttWindow window = lenientService.load(PLAN_ID, WINDOW_START, WINDOW_END, 1, 100);
+
+        assertThat(window.tasks()).hasSize(1);
+        assertThat(window.tasks().get(0).planStart()).isNull();
+        assertThat(window.tasks().get(0).planFinish()).isNull();
+        assertThat(window.tasks().get(0).durationMinutes()).isZero();
     }
 
     private static Task task(long pk, String start, String finish) {
