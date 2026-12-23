@@ -189,6 +189,30 @@ class ChangeSetRepositoryIT {
     }
 
     @Test
+    @DisplayName("撤销令牌被复用到另一个变更集：真库 23505 也被翻译为 E30401，不是冒泡成 500")
+    void undoTokenReusedOnAnotherChangeIsTranslated() {
+        // 前面的 doubleUndo 走的是「更新 0 行」那条路（WHERE undone_by IS NULL 拦住了）；
+        // 这里绕过它：另一个变更集的 undone_by 还是 NULL，会真的去写库，
+        // 撞上 uk_change_undone 的唯一冲突。翻译漏了这一路，用户看到的就是 500 而不是「已撤销」。
+        ChangeSet first = sampleSet(ChangeCause.MANUAL);
+        repo.save(first);
+        ChangeSet second = sampleSet(ChangeCause.CASCADE);
+        repo.save(second);
+
+        ChangeSet undo = ChangeSet.reversal(first, 9L, Map.of(t1, 3, t2, 2));
+        repo.save(undo);
+        repo.markUndone(first.id(), undo.id());
+
+        assertThatThrownBy(() -> repo.markUndone(second.id(), undo.id()))
+            .isInstanceOf(BusinessException.class)
+            .satisfies(e -> assertThat(((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E30401));
+
+        // 冲突失败后 second 不能被写成「已撤销」
+        assertThat(repo.findById(second.id()).orElseThrow().isUndone()).isFalse();
+    }
+
+    @Test
     @DisplayName("撤销一个不存在的变更集：报 E10001「不存在」，不能笼统说「已撤销」")
     void markUndoneUnknownId() {
         // 这两种情况在 SQL 层都是「更新 0 行」，必须靠再查一次区分：
