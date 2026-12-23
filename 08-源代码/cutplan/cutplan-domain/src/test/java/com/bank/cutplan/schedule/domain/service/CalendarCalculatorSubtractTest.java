@@ -207,4 +207,24 @@ class CalendarCalculatorSubtractTest {
             .satisfies(e -> assertThat(((BusinessException) e).renderMessage())
                 .contains("日历没有可用工作日"));
     }
+
+    @Test
+    @DisplayName("上班前倒推：当天没有可用的前序时段，退到上一个工作日收工（不能原地回绕）")
+    void walksBackToPreviousWorkingDay() {
+        // 09:00 是当天第一段的起点，此刻倒推 60 分钟只能落到前一工作日 17:00–18:00。
+        // 这一支写错会让「最晚开工时间」算在上班之前，用户照做就来不及，而系统不报错。
+        Instant start = calc(workCalendar(List.of()))
+            .subtractWorking(at(22, 9, 0), Duration.ofMinutes(60), CAL_ID);
+
+        assertThat(start).isEqualTo(at(21, 17, 0));
+    }
+
+    @Test
+    @DisplayName("上班前倒推且前一日是节假日：继续往前找，落到再上一个工作日")
+    void skipsHolidayWalkingBack() {
+        Instant start = calc(workCalendar(List.of(LocalDate.of(2026, 12, 21))))
+            .subtractWorking(at(22, 9, 0), Duration.ofMinutes(60), CAL_ID);
+
+        assertThat(start).isEqualTo(at(18, 17, 0));
+    }
 }

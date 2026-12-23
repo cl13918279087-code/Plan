@@ -162,4 +162,24 @@ class CalendarCalculatorTest {
             .satisfies(e -> assertThat(((BusinessException) e).renderMessage())
                 .contains("日历没有可用工作日"));
     }
+
+    @Test
+    @DisplayName("收工后起算：当天没有剩余工作时段，顺延到下一个工作日开工（不是原地回绕）")
+    void startsNextWorkingDayWhenNoPeriodLeft() {
+        // 18:00 是最后一个时段的终点，此刻起算 60 分钟只能落到次日 09:00–10:00。
+        // 这一支若写成「用当天时段硬算」，排出来的完成时间会早于开始时间，且不报错。
+        Instant finish = calc(workCalendar(List.of()))
+            .addWorking(at(21, 18, 0), Duration.ofMinutes(60), CAL_ID);
+
+        assertThat(finish).isEqualTo(at(22, 10, 0));
+    }
+
+    @Test
+    @DisplayName("收工后起算且次日是节假日：继续往后找，落到再下一个工作日")
+    void skipsHolidayAfterWorkEnds() {
+        Instant finish = calc(workCalendar(List.of(LocalDate.of(2026, 12, 22))))
+            .addWorking(at(21, 18, 0), Duration.ofMinutes(60), CAL_ID);
+
+        assertThat(finish).isEqualTo(at(23, 10, 0));
+    }
 }

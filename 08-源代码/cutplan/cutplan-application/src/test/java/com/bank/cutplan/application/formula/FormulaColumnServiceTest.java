@@ -1,5 +1,7 @@
 package com.bank.cutplan.application.formula;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -12,6 +14,7 @@ import com.bank.cutplan.plan.domain.Plan;
 import com.bank.cutplan.plan.domain.PlanStatus;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -50,6 +53,28 @@ class FormulaColumnServiceTest {
             }
         };
         service = new FormulaColumnService(repository, planRepository);
+    }
+
+    @Test
+    @DisplayName("查询公式列：按仓储顺序返回视图；列数不能凭空少（少一列前端就不显示，用户以为配丢了）")
+    void listReturnsViewsInOrder() {
+        service.save(PLAN_ID, List.of(command("c1", "预算(元)", "1+1", 0),
+            command("c2", "占比%", "2+2", 2)), OPERATOR);
+
+        List<FormulaColumnView> views = service.list(PLAN_ID);
+
+        assertThat(views).extracting(FormulaColumnView::fieldKey).containsExactly("c1", "c2");
+        assertThat(views).extracting(FormulaColumnView::fieldName)
+            .containsExactly("预算(元)", "占比%");
+        assertThat(views).extracting(FormulaColumnView::decimals).containsExactly(0, 2);
+    }
+
+    @Test
+    @DisplayName("查询公式列：计划不存在报 E20002，不能返回空列表（空列表会被前端当成「没配过」）")
+    void listRejectsUnknownPlan() {
+        assertThatThrownBy(() -> service.list(999L))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E20002);
     }
 
     @Test
