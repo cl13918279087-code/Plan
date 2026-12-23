@@ -22,6 +22,7 @@ import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.shared.audit.InMemoryAuditLogRepository;
 import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.DurationUnit;
 import com.bank.cutplan.task.domain.model.TaskId;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import com.bank.cutplan.task.domain.model.WbsCode;
@@ -241,6 +242,230 @@ class ImportServiceTest {
 
         assertThat(result.diff().errors()).hasSize(ImportParseResultLimits.MAX_ERRORS);
         assertThat(result.errorCount()).isEqualTo(250);
+    }
+
+    @Test
+    @DisplayName("只有表头没有数据行：差异为空，不报错（用户常传一份空模板上来）")
+    void headerOnlyFile() {
+        reader.rows = List.of(List.of("编号", "名称", "工期"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "empty.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        assertThat(result.errorCount()).isZero();
+        assertThat(result.diff().creates()).isEmpty();
+        assertThat(result.diff().updates()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("行里缺列（单元格少于表头）：缺的位置当空，不左移、不越界")
+    void rowShorterThanHeader() {
+        reader.rows = List.of(
+            List.of("编号", "名称", "工期"),
+            List.of("000001", "只有两格"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        assertThat(result.errorCount()).isZero();
+        assertThat(result.diff().creates()).hasSize(1);
+        // 名称不能被「工期」那列的位置挤走；缺的工期是空值，不是「只有两格」
+        java.util.Map<String, String> changes = result.diff().creates().get(0).changes();
+        assertThat(changes.get("name")).isEqualTo("只有两格");
+        assertThat(changes.get("duration_minutes")).isNull();
+    }
+
+    @Test
+    @DisplayName("缺编号 / 缺名称：逐行报错并指出是哪列，不是笼统「格式错误」")
+    void missingRequiredCells() {
+        reader.rows = List.of(
+            List.of("编号", "名称"),
+            List.of("", "没有编号"),
+            List.of("000002", ""));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        assertThat(result.errorCount()).isEqualTo(2);
+        assertThat(result.diff().errors()).extracting(ImportRowError::message)
+            .anySatisfy(m -> assertThat(m).contains("task_id"))
+            .anySatisfy(m -> assertThat(m).contains("name"));
+        assertThat(result.diff().creates()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("父任务写成自己：当行报错，不能建出「自己是自己的父」")
+    void selfParentRejected() {
+        reader.rows = List.of(
+            List.of("编号", "名称", "父任务编号"),
+            List.of("000001", "自环", "000001"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        assertThat(result.diff().creates()).isEmpty();
+        assertThat(result.diff().errors()).extracting(ImportRowError::message)
+            .anySatisfy(m -> assertThat(m).contains("父任务"));
+    }
+
+    @Test
+    @DisplayName("父任务编号在文件和库里都不存在：报错并指出具体编号（不是「数据有问题」）")
+    void unknownParentRejected() {
+        reader.rows = List.of(
+            List.of("编号", "名称", "父任务编号"),
+            List.of("000001", "孤儿行", "000999"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        assertThat(result.diff().creates()).isEmpty();
+        assertThat(result.diff().errors()).extracting(ImportRowError::message)
+            .anySatisfy(m -> assertThat(m).contains("000999"));
+    }
+
+    @Test
+    @DisplayName("工期为负：报「不能为负数」，不允许写进去（负工期会让正推算出过去的日期）")
+    void negativeDurationRejected() {
+        reader.rows = List.of(
+            List.of("编号", "名称", "工期"),
+            List.of("000001", "负工期", -30));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        assertThat(result.diff().creates()).isEmpty();
+        assertThat(result.diff().errors()).extracting(ImportRowError::message)
+            .anySatisfy(m -> assertThat(m).contains("负数"));
+    }
+
+    @Test
+    @DisplayName("工期长过整个割接窗口：报错并给出窗口长度（否则这任务永远排不进去）")
+    void durationBeyondCutoverWindowRejected() {
+        // 测试里的计划窗口是 2026-12-14 → 2026-12-20，共 8640 分钟
+        reader.rows = List.of(
+            List.of("编号", "名称", "工期"),
+            List.of("000001", "超长", 100_000));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        assertThat(result.diff().creates()).isEmpty();
+        assertThat(result.diff().errors()).extracting(ImportRowError::message)
+            .anySatisfy(m -> assertThat(m).contains("割接窗口"));
+    }
+
+    @Test
+    @DisplayName("开始晚于结束：报错，不当成「跨零点」放过")
+    void reversedWindowRejected() {
+        reader.rows = List.of(
+            List.of("编号", "名称", "计划开始", "计划结束"),
+            List.of("000001", "反了", "2026-12-15 10:00", "2026-12-15 09:00"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        assertThat(result.diff().creates()).isEmpty();
+        assertThat(result.diff().errors()).extracting(ImportRowError::message)
+            .anySatisfy(m -> assertThat(m).contains("早于"));
+    }
+
+    @Test
+    @DisplayName("时间落在割接窗口之外：报错（窗口外的任务排程器也排不出结果）")
+    void windowOutsideCutoverRejected() {
+        reader.rows = List.of(
+            List.of("编号", "名称", "计划开始", "计划结束"),
+            List.of("000001", "越界", "2026-12-25 08:00", "2026-12-25 09:00"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        assertThat(result.diff().creates()).isEmpty();
+        assertThat(result.diff().errors()).extracting(ImportRowError::message)
+            .anySatisfy(m -> assertThat(m).contains("割接窗口"));
+    }
+
+    @Test
+    @DisplayName("编号被别的计划占用：报错并指出编号（全系统唯一，不是本计划内唯一）")
+    void taskIdOccupiedByOtherPlanRejected() {
+        // 另一个计划（9999）先占了 000123
+        Task otherPlan = Task.create(9999L, TaskId.of("000123"), "别人的任务", null,
+            WbsCode.root(1), 1);
+        tasks.save(otherPlan);
+
+        reader.rows = List.of(
+            List.of("编号", "名称"),
+            List.of("000123", "我的任务"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        assertThat(result.diff().creates()).isEmpty();
+        assertThat(result.diff().errors()).extracting(ImportRowError::message)
+            .anySatisfy(m -> assertThat(m).contains("000123").contains("其他计划"));
+    }
+
+    @Test
+    @DisplayName("已完成任务不能靠导入改时间：批量动作没有逐条确认的余地，只能拒绝")
+    void terminalTaskTimeChangeRejected() {
+        Task done = saveExisting("000001", "已完成任务");
+        // 先把时间定好再置为已完成：已完成状态本身就会拦「改时间需二次确认」
+        done.changeTime(TimeRange.of(Instant.parse("2026-12-15T00:00:00Z"),
+            Instant.parse("2026-12-15T01:00:00Z")),
+            com.bank.cutplan.task.domain.model.ChangeCause.MANUAL, false);
+        done.changeStatus(com.bank.cutplan.task.domain.model.TaskStatus.DONE, 100);
+        tasks.save(done);
+
+        reader.rows = List.of(
+            List.of("编号", "名称", "计划开始", "计划结束"),
+            List.of("000001", "已完成任务", "2026-12-16 08:00", "2026-12-16 09:00"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.UPDATE, OWNER_ID);
+
+        assertThat(result.diff().updates()).isEmpty();
+        assertThat(result.diff().errors()).extracting(ImportRowError::message)
+            .anySatisfy(m -> assertThat(m).contains("已完成"));
+    }
+
+    @Test
+    @DisplayName("UPDATE 应用：时间、工期、进度三类字段都落到任务上（不是只改名）")
+    void appliesTimeDurationAndProgress() {
+        Task existing = saveExisting("000001", "原名");
+        existing.changeTime(TimeRange.of(Instant.parse("2026-12-15T00:00:00Z"),
+            Instant.parse("2026-12-15T01:00:00Z")),
+            com.bank.cutplan.task.domain.model.ChangeCause.MANUAL, false);
+        existing.changeDuration(com.bank.cutplan.task.domain.model.Duration.ofMinutes(60), DurationUnit.MINUTE);
+        tasks.save(existing);
+
+        reader.rows = List.of(
+            List.of("编号", "名称", "计划开始", "计划结束", "工期", "进度"),
+            List.of("000001", "新名", "2026-12-16 08:00", "2026-12-16 10:00", 120, 50));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.UPDATE, OWNER_ID);
+        service().apply(result.jobId(), result.previewToken(), OWNER_ID, false);
+
+        Task after = tasks.findByTaskId("000001").orElseThrow();
+        assertThat(after.name()).isEqualTo("新名");
+        assertThat(after.planTime().start()).isEqualTo(Instant.parse("2026-12-16T00:00:00Z"));
+        assertThat(after.duration().minutes()).isEqualTo(120);
+        assertThat(after.progress()).isEqualTo(50);
+        assertThat(after.status()).isEqualTo(com.bank.cutplan.task.domain.model.TaskStatus.IN_PROGRESS);
+    }
+
+    @Test
+    @DisplayName("显式传错令牌：即便任务上有正确令牌也拒绝（不能靠「任务自带令牌」兜住误传）")
+    void explicitWrongTokenRejected() {
+        reader.rows = List.of(
+            List.of("编号", "名称"),
+            List.of("000001", "任务"));
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.SKIP, OWNER_ID);
+
+        assertThatThrownBy(() -> service().apply(result.jobId(), "wrong-token",
+            OWNER_ID, false))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30410);
     }
 
     @Test
