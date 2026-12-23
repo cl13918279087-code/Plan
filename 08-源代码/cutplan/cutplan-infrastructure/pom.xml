@@ -11,12 +11,10 @@
   <artifactId>cutplan-infrastructure</artifactId>
   <name>cutplan-infrastructure</name>
   <properties>
-    <!-- 集成测试默认不跑：它要连真实 PostgreSQL，没库的环境不该因此构建失败。
-         需要时用 -DskipITs=false 打开。 -->
-    <skipITs>true</skipITs>
-    <it.db.url>jdbc:postgresql://localhost:5432/cutplan_test</it.db.url>
-    <it.db.user>clzxr</it.db.user>
-    <it.db.password>cutplan_dev</it.db.password>
+    <!-- 集成测试默认随 verify 执行：容器由测试自己拉起（见 PostgresTestSupport），
+         不再依赖「本机碰巧装了一个库」。没有 Docker 的环境用 -DskipITs=true 跳过，
+         或用 -Dit.db.url/-Dit.db.user/-Dit.db.password 指向外部库。 -->
+    <skipITs>false</skipITs>
     <!-- 预览令牌存 Redis；本机没跑 Redis 时 RedisPreviewStoreIT 会整体跳过 -->
     <it.redis.host>localhost</it.redis.host>
     <it.redis.port>6379</it.redis.port>
@@ -71,6 +69,19 @@
       <artifactId>postgresql</artifactId>
       <scope>runtime</scope>
     </dependency>
+    <!-- 集成测试用真实 PostgreSQL：容器由测试自己拉起（T-S7-02）。
+         为什么改成容器而不再依赖本机库：本机装不装库、装的是哪个版本，
+         不该决定「仓储层有没有被测过」；容器保证每次都是同一个干净的 16.x。 -->
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>postgresql</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
   <build>
     <plugins>
@@ -83,13 +94,6 @@
           <includes>
             <include>**/*IT.java</include>
           </includes>
-          <systemPropertyVariables>
-            <it.db.url>${it.db.url}</it.db.url>
-            <it.db.user>${it.db.user}</it.db.user>
-            <it.db.password>${it.db.password}</it.db.password>
-            <it.redis.host>${it.redis.host}</it.redis.host>
-            <it.redis.port>${it.redis.port}</it.redis.port>
-          </systemPropertyVariables>
         </configuration>
         <executions>
           <execution>

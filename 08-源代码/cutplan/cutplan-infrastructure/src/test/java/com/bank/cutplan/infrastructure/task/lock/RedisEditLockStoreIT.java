@@ -6,7 +6,6 @@ import com.bank.cutplan.task.domain.repository.EditLockHolder;
 import java.time.Duration;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,8 +23,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
  */
 class RedisEditLockStoreIT {
 
-    private static final String HOST = System.getProperty("it.redis.host", "localhost");
-    private static final int PORT = Integer.getInteger("it.redis.port", 6379);
+    private static final String HOST = com.bank.cutplan.infrastructure.support.RedisTestSupport.host();
+    private static final int PORT = com.bank.cutplan.infrastructure.support.RedisTestSupport.port();
     private static final Long TASK_PK = 987_654_321L;
 
     private LettuceConnectionFactory factory;
@@ -34,8 +33,6 @@ class RedisEditLockStoreIT {
 
     @BeforeEach
     void setUp() {
-        Assumptions.assumeTrue(redisReachable(),
-            "本机未运行 Redis（" + HOST + ":" + PORT + "），跳过 Redis 集成测试");
         factory = new LettuceConnectionFactory(new RedisStandaloneConfiguration(HOST, PORT));
         factory.afterPropertiesSet();
         template = new StringRedisTemplate(factory);
@@ -122,12 +119,4 @@ class RedisEditLockStoreIT {
             .isEqualTo("张三");
     }
 
-    private static boolean redisReachable() {
-        try (java.net.Socket socket = new java.net.Socket()) {
-            socket.connect(new java.net.InetSocketAddress(HOST, PORT), 300);
-            return true;
-        } catch (java.io.IOException e) {
-            return false;
-        }
-    }
 }

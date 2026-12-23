@@ -56,10 +56,9 @@ import org.junit.jupiter.api.Test;
  */
 class ReschedulePerfIT {
 
-    private static final String URL = System.getProperty("it.db.url",
-        "jdbc:postgresql://localhost:5432/cutplan_test");
-    private static final String USER = System.getProperty("it.db.user", "clzxr");
-    private static final String PASSWORD = System.getProperty("it.db.password", "cutplan_dev");
+    private static final String URL = com.bank.cutplan.infrastructure.support.PostgresTestSupport.url();
+    private static final String USER = com.bank.cutplan.infrastructure.support.PostgresTestSupport.username();
+    private static final String PASSWORD = com.bank.cutplan.infrastructure.support.PostgresTestSupport.password();
 
     private static final int TASKS = 5000;
     /** 每个节点 3 条出边（1 条主链 + 2 条旁支），共约 15000 条依赖。 */

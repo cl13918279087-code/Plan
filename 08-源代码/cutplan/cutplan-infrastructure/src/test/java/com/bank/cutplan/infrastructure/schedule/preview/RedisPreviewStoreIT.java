@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -33,8 +32,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
  */
 class RedisPreviewStoreIT {
 
-    private static final String HOST = System.getProperty("it.redis.host", "localhost");
-    private static final int PORT = Integer.getInteger("it.redis.port", 6379);
+    private static final String HOST = com.bank.cutplan.infrastructure.support.RedisTestSupport.host();
+    private static final int PORT = com.bank.cutplan.infrastructure.support.RedisTestSupport.port();
 
     private LettuceConnectionFactory factory;
     private StringRedisTemplate template;
@@ -42,8 +41,6 @@ class RedisPreviewStoreIT {
 
     @BeforeEach
     void setUp() {
-        Assumptions.assumeTrue(redisReachable(),
-            "本机未运行 Redis（" + HOST + ":" + PORT + "），跳过 Redis 集成测试");
         factory = new LettuceConnectionFactory(
             new RedisStandaloneConfiguration(HOST, PORT));
         factory.afterPropertiesSet();
@@ -122,12 +119,4 @@ class RedisPreviewStoreIT {
             Instant.parse("2026-12-20T08:00:00Z"));
     }
 
-    private static boolean redisReachable() {
-        try (java.net.Socket socket = new java.net.Socket()) {
-            socket.connect(new java.net.InetSocketAddress(HOST, PORT), 500);
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
-    }
 }

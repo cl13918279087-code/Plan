@@ -34,10 +34,9 @@ import org.junit.jupiter.api.Test;
  */
 class OutboxMapperIT {
 
-    private static final String URL = System.getProperty("it.db.url",
-        "jdbc:postgresql://localhost:5432/cutplan_test");
-    private static final String USER = System.getProperty("it.db.user", "clzxr");
-    private static final String PASSWORD = System.getProperty("it.db.password", "cutplan_dev");
+    private static final String URL = com.bank.cutplan.infrastructure.support.PostgresTestSupport.url();
+    private static final String USER = com.bank.cutplan.infrastructure.support.PostgresTestSupport.username();
+    private static final String PASSWORD = com.bank.cutplan.infrastructure.support.PostgresTestSupport.password();
     private static final String TOPIC = "CHANGESET_APPLIED";
     /**
      * 认领基准时间。
