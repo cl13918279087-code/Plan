@@ -4,6 +4,7 @@ import com.bank.cutplan.task.domain.repository.TaskIdSequenceRepository;
 import com.bank.cutplan.task.domain.repository.TaskIdVoidRepository;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
@@ -12,26 +13,36 @@ import org.apache.ibatis.annotations.Select;
  *
  * <p>{@code nextval} 不能写在注解里用 {@code SELECT}：PostgreSQL 的序列不是事务资源，
  * 取号即使事务回滚也不回退（这正是我们要的：宁可跳号，不可重号）。
+ *
+ * <p><b>为什么每个查询都要 {@code useCache = false}：</b>MyBatis 默认开启会话级一级缓存，
+ * 参数相同的 {@code SELECT} 第二次直接返回缓存结果——同一事务里连取两个号会拿到**同一个号**，
+ * 后果是重号（比跳号严重得多）。{@code countVoid} 同理：作废登记完再查一次会读到缓存里的 0，
+ * 于是「已作废」判断失效。只有显式关掉缓存才与真实库一致。
  */
 @Mapper
 public interface TaskIdMapper {
 
     @Select("SELECT nextval('task_id_seq_global')")
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
     long nextValue();
 
     @Select("SELECT last_value FROM task_id_seq_global")
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
     long currentValue();
 
     /** 仅测试用：把序列推到指定值，便于构造边界场景。 */
     @Select("SELECT setval('task_id_seq_global', #{value}, true)")
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
     long resetTo(@Param("value") long value);
 
     /** 只前进不后退地把序列推到至少指定值（批量导入沿用外部编号后用）。 */
     @Select("SELECT setval('task_id_seq_global',"
         + " GREATEST((SELECT last_value FROM task_id_seq_global), #{value}), true)")
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
     long advanceTo(@Param("value") long value);
 
     @Select("SELECT count(1) FROM task_id_void WHERE scope_key = #{scopeKey} AND task_id = #{taskId}")
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
     int countVoid(@Param("scopeKey") String scopeKey, @Param("taskId") String taskId);
 
     @Insert("INSERT INTO task_id_void (scope_key, task_id, reason, operator_id)"

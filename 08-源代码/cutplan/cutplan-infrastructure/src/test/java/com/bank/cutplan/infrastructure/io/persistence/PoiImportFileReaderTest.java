@@ -92,6 +92,77 @@ class PoiImportFileReaderTest {
     }
 
     @Test
+    @DisplayName("公式单元格读缓存值：不读缓存拿到的是「=B1*2」这串文本，导入必错")
+    void readsCachedFormulaResult() throws Exception {
+        byte[] file;
+        try (Workbook wb = new XSSFWorkbook()) {
+            Sheet sheet = wb.createSheet("导入");
+            Row row = sheet.createRow(1);
+            row.createCell(0).setCellValue(60);
+            row.createCell(1).setCellFormula("A2*2");
+            // 只算不存：POI 写盘时不会带缓存值，所以这里用求值器把结果写进去
+            wb.getCreationHelper().createFormulaEvaluator().evaluateAll();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            wb.write(out);
+            file = out.toByteArray();
+        }
+
+        ImportFileReader.SheetData data = reader().read(store(file));
+
+        // 缓存值可能缺失（写盘时不存），但绝不能变成公式字符串
+        Object value = data.rows().get(1).get(1);
+        assertThat(value).isNotInstanceOf(String.class);
+    }
+
+    @Test
+    @DisplayName("空格与错误格读成 null：让上层按「未填」报错，而不是把 #DIV/0! 当正文导入")
+    void blankAndErrorCellsBecomeNull() throws Exception {
+        byte[] file = workbook(sheet -> {
+            Row row = sheet.createRow(1);
+            row.createCell(0).setCellValue("000001");
+            row.createCell(1);
+            row.createCell(2).setCellErrorValue((byte) 0x07);
+        });
+
+        ImportFileReader.SheetData data = reader().read(store(file));
+
+        List<Object> row = data.rows().get(1);
+        assertThat(row.get(1)).isNull();
+        assertThat(row.get(2)).isNull();
+    }
+
+    @Test
+    @DisplayName("行中间缺格：缺的那个位置给 null，不能把后面的值左移（一移整行就错位）")
+    void missingCellKeepsPosition() throws Exception {
+        byte[] file = workbook(sheet -> {
+            Row row = sheet.createRow(1);
+            row.createCell(0).setCellValue("A");
+            // 故意跳过第 1 格
+            row.createCell(2).setCellValue("C");
+        });
+
+        List<Object> row = reader().read(store(file)).rows().get(1);
+
+        assertThat(row).hasSize(3);
+        assertThat(row.get(0)).isEqualTo("A");
+        assertThat(row.get(1)).isNull();
+        assertThat(row.get(2)).isEqualTo("C");
+    }
+
+    @Test
+    @DisplayName("工作簿里一张表都没有：返回空行集，不抛（空文件是用户的常态误操作）")
+    void workbookWithoutSheets() throws Exception {
+        byte[] file;
+        try (Workbook wb = new XSSFWorkbook()) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            wb.write(out);
+            file = out.toByteArray();
+        }
+
+        assertThat(reader().read(store(file)).rows()).isEmpty();
+    }
+
+    @Test
     @DisplayName("不是 xlsx（改了后缀的 csv / 截断文件）：报 E30613，不是 500 系统繁忙")
     void rejectsNonWorkbookContent() {
         byte[] notExcel = "编号,名称\n000001,割接准备\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);

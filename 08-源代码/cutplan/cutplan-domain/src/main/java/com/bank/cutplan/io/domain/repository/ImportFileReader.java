@@ -35,7 +35,11 @@ public interface ImportFileReader {
             List<List<Object>> copy = new ArrayList<>();
             if (rows != null) {
                 for (List<Object> row : rows) {
-                    copy.add(row == null ? List.of() : List.copyOf(row));
+                    // 不能用 List.copyOf：它拒收 null 元素，而「空格子」在 Excel 里是常态
+                    // （merge/留白/中途空列），一旦有一格为空就整份文件被判「无法解析」。
+                    // 空的语义由上层按列判断，这里只负责深拷贝 + 不可变。
+                    copy.add(row == null ? List.of()
+                        : java.util.Collections.unmodifiableList(new ArrayList<>(row)));
                 }
             }
             this.rows = List.copyOf(copy);
