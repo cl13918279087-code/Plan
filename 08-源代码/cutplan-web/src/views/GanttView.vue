@@ -317,6 +317,34 @@ async function onDrawerSaved(): Promise<void> {
   }
 }
 
+/**
+ * 抽屉里激活了任务且服务端要求重算（4.23）：先重载拿到新快照，再用它当前的
+ * 起止时间作种子跑一次预览（A-10）。
+ *
+ * <p>不直接用抽屉里那份旧快照：激活后服务端会恢复原工期，拿旧的 planFinish 作种子
+ * 等于把刚恢复的工期又改回去。也不用「抽屉交上来的 pks」自行拼种子。
+ * 无排期（未排期任务）不能作种子 → 直接返回，等用户自己排。
+ */
+async function onDrawerReactivated(taskPk: number): Promise<void> {
+  try {
+    await taskStore.loadPlan(planId.value)
+    const t = taskStore.get(taskPk)
+    if (!t || !t.planStart || !t.planFinish) {
+      return
+    }
+    committing.value = true
+    await reschedule.run([{
+      taskPk,
+      planStart: new Date(t.planStart).toISOString(),
+      planFinish: new Date(t.planFinish).toISOString(),
+    }])
+  } catch (e) {
+    commandError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    committing.value = false
+  }
+}
+
 // ------------------------------------------------------------------
 // 版本冲突三列表格（T-S3-10）
 // ------------------------------------------------------------------
@@ -410,6 +438,7 @@ function onConflictCancel(): void {
       :plan-id="planId"
       @close="closeDrawer"
       @saved="onDrawerSaved"
+      @reactivated="onDrawerReactivated"
       @locate="onDrawerLocate"
       @highlight="onPathHighlight"
       @only-chain="onPathOnlyChain"

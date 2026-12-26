@@ -12,7 +12,8 @@
 import { computed, ref, watch } from 'vue'
 import { EditLockError, VersionConflictError } from '@/api/client'
 import { createDependency, removeDependency } from '@/api/schedule'
-import { patchActual, updateTask, type ActualAction, type ActualPatch } from '@/api/task'
+import { patchActual, setActive, updateTask,
+  type ActualAction, type ActualPatch } from '@/api/task'
 import { actualActions, validateCorrection } from '@/utils/actualView'
 import EditLockHint from '@/components/gantt/EditLockHint.vue'
 import TaskInspectorPanel from '@/components/gantt/TaskInspectorPanel.vue'
@@ -53,6 +54,11 @@ const emit = defineEmits<{
    */
   (e: 'conflict', payload: TaskConflictPayload,
     mine: Record<string, unknown>, base: Record<string, unknown>): void
+  /**
+   * 激活落库且服务端要求重算（4.23/S-16c 的 `rescheduleRequired`）：
+   * 重算是两步流程（预览→确认），抽屉不自己静默应用，交给外层跑预览。
+   */
+  (e: 'reactivated', taskPk: number): void
 }>()
 
 const taskStore = useTaskStore()
@@ -76,6 +82,10 @@ const actualBusy = ref(false)
 const actualError = ref('')
 const correctOpen = ref(false)
 const correctForm = ref({ actualStart: '', actualFinish: '', reason: '' })
+
+/** 停用/激活（4.23）的态：同样声明在切换 watcher 之前，immediate 回调要用。 */
+const activeBusy = ref(false)
+const activeError = ref('')
 
 const actualState = computed(() => actualActions({
   status: task.value?.status ?? '',
@@ -143,6 +153,7 @@ watch(() => props.taskPk, (pk, previousPk) => {
   conflictNotice.value = ''
   lockConflict.value = null
   actualError.value = ''
+  activeError.value = ''
   correctOpen.value = false
   correctForm.value = { actualStart: '', actualFinish: '', reason: '' }
   if (previousPk !== null && previousPk !== undefined && previousPk !== pk) {
@@ -304,6 +315,36 @@ async function dropDependency(predPk: number): Promise<void> {
  * 合并进去会把只有四个字段的半个对象冒充成任务（名称、日期全丢），界面直接空白。
  */
 
+/** 当前是否活动：字段缺省（老数据）按活动处理，与树/甘特的置灰口径一致。 */
+const isActive = computed<boolean>(() => task.value?.active !== false)
+
+/**
+ * 停用 / 激活（4.23）。
+ *
+ * <p>必须带 task.version：与保存同一条乐观锁，不带就会把别人刚改的版本号擦掉。
+ * 汇总任务禁止停用（服务端也会拒），这里直接禁用按钮省一次注定失败的请求。
+ * 成功后只 emit：外层整棵重载才拿得到服务端归一化后的快照与新版本号。
+ */
+async function toggleActive(): Promise<void> {
+  const t = task.value
+  if (!t || activeBusy.value || t.isSummary) {
+    return
+  }
+  activeBusy.value = true
+  activeError.value = ''
+  try {
+    const result = await setActive(t.taskPk, t.version, !isActive.value)
+    emit('saved', t.taskPk)
+    if (result.rescheduleRequired) {
+      emit('reactivated', t.taskPk)
+    }
+  } catch (e) {
+    activeError.value = messageOf(e)
+  } finally {
+    activeBusy.value = false
+  }
+}
+
 function openCorrection(): void {
   actualError.value = ''
   correctForm.value = { actualStart: '', actualFinish: '', reason: '' }
@@ -430,6 +471,16 @@ function messageOf(e: unknown): string {
     <div v-if="task.isSummary" class="notice">
       汇总任务的时间与工期由子任务汇总，不能直接修改。
     </div>
+
+    <div class="active-row">
+      <button class="btn" type="button" data-test="set-active"
+        :disabled="activeBusy || task.isSummary"
+        @click="toggleActive">{{ isActive ? '停用' : '激活' }}</button>
+      <span class="muted">{{ isActive
+        ? '停用后按零工期参与排程，不进关键路径与进度汇总'
+        : '激活后原工期恢复，需重算下游' }}</span>
+    </div>
+    <p v-if="activeError" class="error" data-test="active-error">{{ activeError }}</p>
 
     <label class="field">
       <span class="field__label">名称</span>
@@ -580,6 +631,12 @@ function messageOf(e: unknown): string {
   border-left: 1px solid #dfe3e8;
   box-shadow: -2px 0 8px rgba(0, 0, 0, 0.06);
   z-index: 30;
+}
+
+.active-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .actual {

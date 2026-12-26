@@ -17,6 +17,7 @@ import type { TaskConflictPayload, TaskVO } from '@/types'
  */
 
 const mockUpdate = vi.fn()
+const mockSetActive = vi.fn()
 const mockPatchActual = vi.fn()
 const mockCreateDep = vi.fn()
 const mockRemoveDep = vi.fn()
@@ -33,6 +34,7 @@ vi.mock('@/api/lock', () => ({
 vi.mock('@/api/task', () => ({
   updateTask: (...args: unknown[]) => mockUpdate(...args),
   patchActual: (...args: unknown[]) => mockPatchActual(...args),
+  setActive: (...args: unknown[]) => mockSetActive(...args),
 }))
 
 vi.mock('@/api/schedule', () => ({
@@ -387,5 +389,63 @@ describe('TaskDrawer', () => {
     expect(payload.actualStart).toBe(new Date('2026-12-20T09:00').toISOString())
     expect(payload.actualFinish).toBe(new Date('2026-12-20T10:30').toISOString())
     expect(wrapper.find('[data-test="actual-dialog"]').exists()).toBe(false)
+  })
+
+  it('停用：带 version 且 active=false，不触发重算预览', async () => {
+    seed([task()])
+    mockSetActive.mockResolvedValue({
+      taskPk: 1000, wbsCode: '1', version: 4, planId: 1, active: false, rescheduleRequired: false,
+    })
+    const wrapper = mountDrawer()
+
+    expect(wrapper.find('[data-test="set-active"]').text()).toBe('停用')
+    await wrapper.find('[data-test="set-active"]').trigger('click')
+    await flushPromises()
+
+    expect(mockSetActive).toHaveBeenCalledWith(1000, 3, false)
+    expect(wrapper.emitted('saved')).toBeTruthy()
+    // 停用不改排程：弹一次空的重算面板只会让人以为下游动了
+    expect(wrapper.emitted('reactivated')).toBeFalsy()
+  })
+
+  it('激活：active=true 且服务端要求重算时发 reactivated，由外层跑预览', async () => {
+    seed([task({ active: false })])
+    mockSetActive.mockResolvedValue({
+      taskPk: 1000, wbsCode: '1', version: 4, planId: 1, active: true, rescheduleRequired: true,
+    })
+    const wrapper = mountDrawer()
+
+    expect(wrapper.find('[data-test="set-active"]').text()).toBe('激活')
+    await wrapper.find('[data-test="set-active"]').trigger('click')
+    await flushPromises()
+
+    expect(mockSetActive).toHaveBeenCalledWith(1000, 3, true)
+    expect(wrapper.emitted('reactivated')).toEqual([[1000]])
+    // 抽屉不自己静默应用重算（E30413：冲突必须用户确认）
+    expect(wrapper.emitted('saved')).toBeTruthy()
+  })
+
+  it('停用失败：服务端拒绝时显示原因，不把失败当成功发事件', async () => {
+    seed([task()])
+    mockSetActive.mockRejectedValueOnce(new ValidationError('E30212', '服务端：汇总任务不可停用', 400, ''))
+    const wrapper = mountDrawer()
+
+    await wrapper.find('[data-test="set-active"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="active-error"]').text()).toContain('服务端：汇总任务不可停用')
+    expect(wrapper.emitted('saved')).toBeFalsy()
+    expect(wrapper.emitted('reactivated')).toBeFalsy()
+  })
+
+  it('汇总任务：停用按钮禁用，不发请求', async () => {
+    seed([task({ isSummary: true })])
+    const wrapper = mountDrawer()
+
+    const btn = wrapper.find('[data-test="set-active"]')
+    expect((btn.element as HTMLButtonElement).disabled).toBe(true)
+    await btn.trigger('click')
+    await flushPromises()
+    expect(mockSetActive).not.toHaveBeenCalled()
   })
 })
