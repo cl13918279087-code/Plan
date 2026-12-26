@@ -145,6 +145,26 @@
     WHERE t.id = u.id AND t.version = u.version <include refid="notDeletedOfT"/>
   </update>
 
+  <!--
+    关键路径派生字段批量写回（S-03，需求 4.13.2）：UNNEST 一次提交，整行覆盖。
+    不带 version 条件、不递增 version：派生字段是系统推算，不是用户意图；
+    若递增，重算预览之后的撤销/再编辑会凭空撞乐观锁。
+    total_float_minutes 允许 NULL（未排期任务），传 null 就是写 NULL。
+  -->
+  <update id="updateDerivedBatch">
+    UPDATE task t SET
+      is_critical = u.is_critical,
+      total_float_minutes = u.total_float_minutes,
+      updated_at = now(),
+      updated_by = #{operatorId}
+    FROM unnest(
+      CAST(#{ids,typeHandler=com.bank.cutplan.infrastructure.task.persistence.PgArrayTypeHandler} AS bigint[]),
+      CAST(#{criticals,typeHandler=com.bank.cutplan.infrastructure.task.persistence.PgArrayTypeHandler} AS boolean[]),
+      CAST(#{floats,typeHandler=com.bank.cutplan.infrastructure.task.persistence.PgArrayTypeHandler} AS integer[])
+    ) AS u(id, is_critical, total_float_minutes)
+    WHERE t.id = u.id <include refid="notDeletedOfT"/>
+  </update>
+
   <!-- prefix 由调用方拼成 "1.2." 形式，末尾带点避免 1.2 误匹配 1.20 -->
   <select id="findSubtree" resultMap="TaskRowMap">
     SELECT <include refid="cols"/> FROM task

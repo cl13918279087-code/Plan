@@ -146,6 +146,30 @@ public class MyBatisTaskRepository implements TaskRepository {
         return affected;
     }
 
+    @Override
+    public int updateDerivedBatch(List<DerivedUpdate> updates, long operatorId) {
+        if (updates == null || updates.isEmpty()) {
+            return 0;
+        }
+        int affected = 0;
+        for (int from = 0; from < updates.size(); from += SCHEDULE_CHUNK) {
+            int to = Math.min(from + SCHEDULE_CHUNK, updates.size());
+            List<DerivedUpdate> chunk = updates.subList(from, to);
+            int size = chunk.size();
+            Long[] ids = new Long[size];
+            Boolean[] criticals = new Boolean[size];
+            Integer[] floats = new Integer[size];
+            for (int i = 0; i < size; i++) {
+                DerivedUpdate u = chunk.get(i);
+                ids[i] = u.taskPk();
+                criticals[i] = u.critical();
+                floats[i] = u.totalFloatMinutes();
+            }
+            affected += mapper.updateDerivedBatch(ids, criticals, floats, operatorId);
+        }
+        return affected;
+    }
+
     /** 把更新行拆成 UNNEST 需要的五个平行数组。 */
     private static ScheduleUpdateArrays toArrays(List<ScheduleUpdate> updates) {
         int size = updates.size();

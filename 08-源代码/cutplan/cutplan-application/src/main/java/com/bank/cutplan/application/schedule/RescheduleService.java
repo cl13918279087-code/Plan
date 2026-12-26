@@ -7,6 +7,7 @@ import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.schedule.domain.model.ChangeField;
 import com.bank.cutplan.schedule.domain.model.ChangeItem;
 import com.bank.cutplan.schedule.domain.model.ChangeSet;
+import com.bank.cutplan.schedule.domain.model.CriticalPathResult;
 import com.bank.cutplan.schedule.domain.model.SchedulePreview;
 import com.bank.cutplan.schedule.domain.model.PreviewItem;
 import com.bank.cutplan.schedule.domain.model.ScheduleMetrics;
@@ -17,6 +18,7 @@ import com.bank.cutplan.schedule.domain.repository.PreviewStore;
 import com.bank.cutplan.schedule.domain.service.CalendarCalculator;
 import com.bank.cutplan.schedule.domain.service.ConstraintPolicy;
 import com.bank.cutplan.schedule.domain.service.ConstraintResolver;
+import com.bank.cutplan.schedule.domain.service.CriticalPathAnalyzer;
 import com.bank.cutplan.schedule.domain.service.DependencyGraph;
 import com.bank.cutplan.schedule.domain.service.Scheduler;
 import com.bank.cutplan.schedule.domain.service.TopoSort;
@@ -171,7 +173,7 @@ public class RescheduleService {
         if (operatorId == null || operatorId <= 0) {
             throw new BusinessException(ErrorCode.E10001, "操作人不能为空");
         }
-        loadEditablePlan(planId);
+        Plan plan = loadEditablePlan(planId);
 
         SchedulePreview preview = previewStore.take(scopeOf(planId), previewToken)
             .orElseThrow(() -> new BusinessException(ErrorCode.E30410));
@@ -193,6 +195,8 @@ public class RescheduleService {
                 throw new BusinessException(ErrorCode.E30220);
             }
         }
+
+        refreshDerived(plan, operatorId);
 
         ChangeSet changeSet = buildChangeSet(planId, preview, afterVersions, operatorId);
         changeSetRepo.save(changeSet);
@@ -394,6 +398,43 @@ public class RescheduleService {
 
     private static String text(Instant instant) {
         return instant == null ? null : instant.toString();
+    }
+
+    /**
+     * 重算落库后刷新关键路径派生字段（S-03，需求 4.13.2）。
+     *
+     * <p>必须重读库里的任务：正推结果已写到 plan_start/plan_finish，派生值要与落库后的
+     * 真实时间一致，而不是拿内存里的预览对象算。updateScheduleBatch 会清 MyBatis 会话缓存，
+     * 同一事务内重读拿到的是写入后的新值。
+     *
+     * <p>传全计划每个任务一行（未排期 critical=false、float=null）：整行覆盖才能把
+     * 「上一轮关键、这一轮不再关键」的旧标记抹掉。
+     *
+     * <p>写失败直接抛错，整个 {@code @Transactional} 回滚——包括前面的时间写回与版本推进，
+     * 不留半套标记（验收：回滚后不残留半套标记）。
+     */
+    private void refreshDerived(Plan plan, long operatorId) {
+        Map<Long, Task> tasks = loadTasks(plan.id());
+        List<Dependency> deps = depRepo.findByPlan(plan.id());
+        DependencyGraph graph = DependencyGraph.build(tasks.keySet(), deps);
+        TopoSort.TopoOrder order = TopoSort.of(graph);
+        CriticalPathResult result = new CriticalPathAnalyzer(buildClock(plan))
+            .analyze(order, graph, tasks, deps);
+        List<TaskRepository.DerivedUpdate> derived = new ArrayList<>(tasks.size());
+        for (Task task : tasks.values()) {
+            CriticalPathResult.TaskFloat f = result.tasks().get(task.id());
+            if (f == null) {
+                derived.add(new TaskRepository.DerivedUpdate(task.id(), false, null));
+            } else {
+                derived.add(new TaskRepository.DerivedUpdate(task.id(), f.critical(),
+                    Math.toIntExact(f.totalFloatMinutes())));
+            }
+        }
+        int affected = taskRepo.updateDerivedBatch(derived, operatorId);
+        if (affected != derived.size()) {
+            // 读写之间任务被并发改动/软删：整批回滚，不让派生字段与任务表脱节
+            throw new BusinessException(ErrorCode.E30220);
+        }
     }
 
     private PreviewResult toResult(String token, SchedulePreview preview,

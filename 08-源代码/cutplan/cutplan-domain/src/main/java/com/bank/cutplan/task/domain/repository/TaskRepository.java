@@ -73,6 +73,32 @@ public interface TaskRepository {
      */
     int updateScheduleBatch(List<ScheduleUpdate> updates, long operatorId);
 
+    /**
+     * 批量写回关键路径派生字段（S-03，需求 4.13.2）。
+     *
+     * <p>只写 {@code is_critical} / {@code total_float_minutes}，**不递增 version**：
+     * 派生字段是系统推算结果，不是用户意图，递增会让前端在重算预览之后凭空撞版本冲突。
+     *
+     * <p>传入的必须是全计划每个任务的一行（未排期任务 critical=false、float=null）：
+     * 整行覆盖才能把「上一轮是关键、这一轮不再是」的旧标记清掉，只更新 true 的行会残留假关键。
+     */
+    int updateDerivedBatch(List<DerivedUpdate> updates, long operatorId);
+
+    /**
+     * 一条派生字段写回：临界标记 + 总时差（工作日分钟，null 表示尚未计算/不可计算）。
+     *
+     * @param taskPk             任务主键
+     * @param critical           是否在关键路径上（TF=0）
+     * @param totalFloatMinutes  总时差（分钟）；负值表示不可行；未排期任务为 null
+     */
+    record DerivedUpdate(Long taskPk, boolean critical, Integer totalFloatMinutes) {
+        public DerivedUpdate {
+            if (taskPk == null) {
+                throw new IllegalArgumentException("taskPk 不能为空");
+            }
+        }
+    }
+
     /** 子树查询：wbs_code 以 prefix 开头的全部任务（物化路径，一次扫描）。 */
     List<Task> findSubtree(Long planId, String prefix);
 

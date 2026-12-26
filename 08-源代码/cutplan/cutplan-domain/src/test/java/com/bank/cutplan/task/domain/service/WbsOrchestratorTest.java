@@ -354,6 +354,11 @@ class WbsOrchestratorTest {
                 }
 
                 @Override
+                public int updateDerivedBatch(List<DerivedUpdate> updates, long operatorId) {
+                    throw new UnsupportedOperationException();
+                }
+
+                @Override
                 public List<Task> findSubtree(Long planId, String prefix) {
                     throw new UnsupportedOperationException();
                 }

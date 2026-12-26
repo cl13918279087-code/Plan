@@ -606,6 +606,75 @@ class RescheduleServiceTest {
     // ------------------------------------------------------------------
 
     /** A 09:00–10:00 → B 10:00–11:00，FS 依赖。 */
+    @Test
+    @DisplayName("S-03：重算后派生字段与关键路径一致，旧的关键标记被整行覆盖抹掉")
+    void applyRefreshesCriticalPathFlags() {
+        // A→B、A→C、C→D；B 比 D 早完工 1 小时 ⇒ B 非关键 TF=60，其余 TF=0
+        taskRepo.save(task(1L, "任务A", "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z"));
+        taskRepo.save(task(2L, "任务B", "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z"));
+        taskRepo.save(task(3L, "任务C", "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z"));
+        taskRepo.save(task(4L, "任务D", "2026-12-20T11:00:00Z", "2026-12-20T12:00:00Z"));
+        depRepo.seed(1L, PLAN_ID, 1L, 2L, 0);
+        depRepo.seed(2L, PLAN_ID, 1L, 3L, 0);
+        depRepo.seed(3L, PLAN_ID, 3L, 4L, 0);
+        // B 上一轮被标成关键：整行覆盖必须把它抹掉，不能残留假红
+        taskRepo.updateDerivedBatch(List.of(
+            new com.bank.cutplan.task.domain.repository.TaskRepository.DerivedUpdate(2L, true, 0)), 9L);
+
+        String token = previewShift();
+        service.apply(PLAN_ID, token, true, 9L);
+
+        assertThat(taskRepo.derivedFlags().get(1L).critical()).isTrue();
+        assertThat(taskRepo.derivedFlags().get(1L).totalFloatMinutes()).isZero();
+        assertThat(taskRepo.derivedFlags().get(2L).critical()).isFalse();
+        assertThat(taskRepo.derivedFlags().get(2L).totalFloatMinutes()).isEqualTo(60);
+        assertThat(taskRepo.derivedFlags().get(3L).critical()).isTrue();
+        assertThat(taskRepo.derivedFlags().get(4L).critical()).isTrue();
+    }
+
+    @Test
+    @DisplayName("S-03：未排期任务也得一行（critical=false、float=null），不沿旧值")
+    void applyResetsFlagOfUnscheduledTask() {
+        seedChain();
+        Task idle = Task.create(PLAN_ID, TaskId.ofSequence(9L), "未排期任务", null,
+            WbsCode.root(9), 9);
+        idle.restoreIdentity(9L, 0);
+        taskRepo.save(idle);
+        taskRepo.updateDerivedBatch(List.of(
+            new com.bank.cutplan.task.domain.repository.TaskRepository.DerivedUpdate(9L, true, 0)), 9L);
+
+        String token = previewShift();
+        service.apply(PLAN_ID, token, true, 9L);
+
+        assertThat(taskRepo.derivedFlags().get(9L).critical()).isFalse();
+        assertThat(taskRepo.derivedFlags().get(9L).totalFloatMinutes()).isNull();
+    }
+
+    @Test
+    @DisplayName("S-03：派生字段只写成功一部分 → 报 E30220，不落变更集与审计")
+    void partialDerivedWriteIsRejected() {
+        seedChain();
+        HalfDerivedTaskRepository half = new HalfDerivedTaskRepository();
+        taskRepo.findByPlan(PLAN_ID).forEach(half::save);
+        RescheduleService fragile = serviceWith(half);
+        String token = previewShift(fragile);
+
+        assertThatThrownBy(() -> fragile.apply(PLAN_ID, token, true, 9L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30220);
+        assertThat(changeSetRepo.findRecent(PLAN_ID, 10)).isEmpty();
+        assertThat(auditLog.entries()).isEmpty();
+    }
+
+    /** 派生字段少写一行：模拟并发软删/改写导致行数对不上。 */
+    private static final class HalfDerivedTaskRepository extends InMemoryTaskRepository {
+        @Override
+        public int updateDerivedBatch(List<DerivedUpdate> updates, long operatorId) {
+            return super.updateDerivedBatch(updates.subList(0, updates.size() - 1), operatorId);
+        }
+    }
+
     private void seedChain() {
         Task a = task(1L, "任务A", "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z");
         Task b = task(2L, "任务B", "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");

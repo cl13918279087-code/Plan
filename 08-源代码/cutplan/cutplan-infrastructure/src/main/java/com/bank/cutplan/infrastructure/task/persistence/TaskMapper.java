@@ -75,6 +75,17 @@ public interface TaskMapper {
                            @Param("versions") Integer[] versions,
                            @Param("operatorId") Long operatorId);
 
+    /**
+     * 批量写回关键路径派生字段（S-03）：UNNEST 一次提交，整行覆盖 is_critical / total_float_minutes。
+     *
+     * <p>不带版本条件、不递增 version：派生字段不是用户意图（同 updateWbs 口径）。
+     * 调用方先把全计划的派生值算齐再整体传入，避免只写 true 的行、残留上一轮的假关键标记。
+     */
+    int updateDerivedBatch(@Param("ids") Long[] ids,
+                           @Param("criticals") Boolean[] criticals,
+                           @Param("floats") Integer[] floats,
+                           @Param("operatorId") Long operatorId);
+
     List<TaskRow> findSubtree(@Param("planId") Long planId, @Param("prefix") String prefix);
 
     String findWbsCode(@Param("id") Long id);

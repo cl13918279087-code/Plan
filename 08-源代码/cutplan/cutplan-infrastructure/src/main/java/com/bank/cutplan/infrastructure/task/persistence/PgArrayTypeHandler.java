@@ -70,6 +70,9 @@ public class PgArrayTypeHandler extends BaseTypeHandler<Object[]> {
         if (sample instanceof Integer) {
             return "integer";
         }
+        if (sample instanceof Boolean) {
+            return "boolean";
+        }
         if (sample instanceof OffsetDateTime) {
             return "timestamptz";
         }

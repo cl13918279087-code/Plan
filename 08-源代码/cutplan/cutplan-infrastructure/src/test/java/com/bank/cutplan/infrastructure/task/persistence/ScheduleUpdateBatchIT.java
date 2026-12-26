@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.repository.ScheduleUpdate;
+import com.bank.cutplan.task.domain.repository.TaskRepository;
 import java.io.InputStream;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -93,6 +94,40 @@ class ScheduleUpdateBatchIT {
         }
         session = factory.openSession(true);
         repo = new MyBatisTaskRepository(session.getMapper(TaskMapper.class));
+    }
+
+    @Test
+    @DisplayName("S-03 派生字段批量写：真库写入 boolean/integer，全 null 时写 NULL，version 不动")
+    void derivedBatchWritesFlagsWithNullFloat() throws Exception {
+        int affected = repo.updateDerivedBatch(List.of(
+            new TaskRepository.DerivedUpdate(t1, true, 0),
+            new TaskRepository.DerivedUpdate(t2, false, 60)), 7L);
+        assertThat(affected).isEqualTo(2);
+        assertThat(column(t1, "is_critical")).isEqualTo("t");
+        assertThat(column(t1, "total_float_minutes")).isEqualTo("0");
+        assertThat(column(t1, "version")).isEqualTo("3");
+        assertThat(column(t2, "is_critical")).isEqualTo("f");
+        assertThat(column(t2, "total_float_minutes")).isEqualTo("60");
+
+        // 单个未排期任务：critical=false、float=null（整列 null 的数组也得能转成 integer[]）
+        repo.updateDerivedBatch(List.of(
+            new TaskRepository.DerivedUpdate(t1, false, null)), 7L);
+        assertThat(column(t1, "is_critical")).isEqualTo("f");
+        assertThat(column(t1, "total_float_minutes")).isNull();
+        assertThat(column(t1, "version")).isEqualTo("3");
+
+        assertThat(repo.updateDerivedBatch(null, 1L)).isZero();
+        assertThat(repo.updateDerivedBatch(List.of(), 1L)).isZero();
+    }
+
+    private static String column(long taskPk, String col) throws Exception {
+        try (Connection c = DriverManager.getConnection(URL, USER, PASSWORD);
+             Statement st = c.createStatement();
+             java.sql.ResultSet rs = st.executeQuery(
+                 "SELECT " + col + " FROM task WHERE id = " + taskPk)) {
+            rs.next();
+            return rs.getString(1);
+        }
     }
 
     @AfterEach

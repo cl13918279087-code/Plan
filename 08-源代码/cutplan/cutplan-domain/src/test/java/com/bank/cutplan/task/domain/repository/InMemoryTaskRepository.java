@@ -23,7 +23,13 @@ import java.util.Optional;
 public class InMemoryTaskRepository implements TaskRepository {
 
     private final Map<Long, Task> store = new LinkedHashMap<>();
+    private final Map<Long, DerivedUpdate> derived = new LinkedHashMap<>();
     private long seq = 0;
+
+    /** 已落库的派生字段（taskPk → is_critical/total_float），供断言。 */
+    public Map<Long, DerivedUpdate> derivedFlags() {
+        return derived;
+    }
 
     @Override
     public Optional<Task> findById(Long taskPk) {
@@ -160,6 +166,24 @@ public class InMemoryTaskRepository implements TaskRepository {
             }
             task.restoreIdentity(task.id(), task.version() + 1);
             store.put(task.id(), task);
+            affected++;
+        }
+        return affected;
+    }
+
+    @Override
+    public int updateDerivedBatch(List<DerivedUpdate> updates, long operatorId) {
+        if (updates == null || updates.isEmpty()) {
+            return 0;
+        }
+        int affected = 0;
+        for (DerivedUpdate u : updates) {
+            Task task = store.get(u.taskPk());
+            if (task == null || task.isDeleted()) {
+                // 与生产 SQL 的 notDeleted 条件对齐：软删行更新不到，计入行数差额
+                continue;
+            }
+            derived.put(u.taskPk(), u);
             affected++;
         }
         return affected;
