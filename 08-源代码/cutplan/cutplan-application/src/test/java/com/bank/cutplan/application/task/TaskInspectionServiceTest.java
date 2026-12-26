@@ -8,6 +8,7 @@ import com.bank.cutplan.plan.domain.PlanCalendar;
 import com.bank.cutplan.plan.domain.PlanStatus;
 import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
+import com.bank.cutplan.schedule.domain.model.DeadlineWarning;
 import com.bank.cutplan.schedule.domain.model.TaskInspection;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
@@ -296,5 +297,48 @@ class TaskInspectionServiceTest {
         assertThat(view.nonWorkingDates()).containsExactly("2027-01-09", "2027-01-10");
         assertThat(view.kind()).isEqualTo("CALENDAR_SHIFT");
         assertThat(view.wallDelayMinutes()).isEqualTo(3780);
+    }
+
+    @Test
+    @DisplayName("预警接入检查器视图：最早可完成晚于截止时给出带分钟差的三级预警")
+    void deadlineWarningExposedInView() {
+        Task t = task(17L, PLAN_ID, T0, T0.plusSeconds(3600));
+        t.changeDeadline(T0.minusSeconds(3600));
+        TaskInspectionService svc = service(List.of(t), List.of(), Optional.of(plan()));
+
+        TaskInspectionService.InspectionView view = svc.inspectView(PLAN_ID, 17L);
+
+        assertThat(view.deadlineWarnings()).extracting(DeadlineWarning::level)
+            .contains(DeadlineWarning.Level.DEADLINE_EXCEEDED);
+        DeadlineWarning exceeded = view.deadlineWarnings().stream()
+            .filter(w -> w.level() == DeadlineWarning.Level.DEADLINE_EXCEEDED).findFirst().orElseThrow();
+        // 东八区 11:00 完成、09:00 截止，差 120 分钟：文案不带数字或算错时差都算坏
+        assertThat(exceeded.minutes()).isEqualTo(120L);
+        assertThat(exceeded.message()).contains("11:00").contains("09:00").contains("120");
+        assertThat(view.factors()).isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("未设截止且未排期：不编造预警（无 EF 就不报超截止，也不报假时差）")
+    void noWarningWhenUnscheduled() {
+        Task unscheduled = task(18L, PLAN_ID, null, null);
+        unscheduled.changeDeadline(T0);
+        TaskInspectionService svc = service(List.of(unscheduled), List.of(), Optional.of(plan()));
+
+        TaskInspectionService.InspectionView view = svc.inspectView(PLAN_ID, 18L);
+
+        assertThat(view.deadlineWarnings()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("未设截止日期：有时差耗尽预警也不会凭空报超截止")
+    void noDeadlineWarningWithoutDeadline() {
+        Task t = task(19L, PLAN_ID, T0, T0.plusSeconds(3600));
+        TaskInspectionService svc = service(List.of(t), List.of(), Optional.of(plan()));
+
+        TaskInspectionService.InspectionView view = svc.inspectView(PLAN_ID, 19L);
+
+        assertThat(view.deadlineWarnings()).extracting(DeadlineWarning::level)
+            .doesNotContain(DeadlineWarning.Level.DEADLINE_EXCEEDED);
     }
 }

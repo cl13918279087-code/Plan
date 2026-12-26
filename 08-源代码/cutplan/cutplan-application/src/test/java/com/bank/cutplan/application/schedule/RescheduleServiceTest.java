@@ -715,6 +715,34 @@ class RescheduleServiceTest {
         }
     }
 
+    @Test
+    @DisplayName("设截止日期不改变重算结果：两任务都超期时预览项与未设截止时逐项一致")
+    void deadlineDoesNotChangeReschedule() {
+        seedChain();
+        List<SeedChange> seeds = List.of(SeedChange.withTime(1L,
+            Instant.parse("2026-12-20T10:30:00Z"), Instant.parse("2026-12-20T11:30:00Z")));
+        PreviewResult before = service.preview(PLAN_ID, seeds, ChangeCause.MANUAL, 9L);
+
+        // 截止日期比两个任务的计划完成都早得多（早已超期），若它被当成约束参与排程，
+        // 下游 B 的级联时间或项数就会变——这里逐项钉住「只预警、不排程」
+        Task a = taskRepo.findById(1L).orElseThrow();
+        Task b = taskRepo.findById(2L).orElseThrow();
+        a.changeDeadline(Instant.parse("2026-12-20T09:10:00Z"));
+        b.changeDeadline(Instant.parse("2026-12-20T09:20:00Z"));
+        taskRepo.save(a);
+        taskRepo.save(b);
+        PreviewResult after = service.preview(PLAN_ID, seeds, ChangeCause.MANUAL, 9L);
+
+        assertThat(after.items()).hasSameSizeAs(before.items());
+        assertThat(after.items()).extracting(PreviewItem::taskPk, PreviewItem::field,
+                PreviewItem::before, PreviewItem::after)
+            .containsExactlyElementsOf(before.items().stream()
+                .map(i -> org.assertj.core.groups.Tuple.tuple(i.taskPk(), i.field(),
+                    i.before(), i.after())).toList());
+        assertThat(taskRepo.findById(1L).orElseThrow().deadline())
+            .isEqualTo(Instant.parse("2026-12-20T09:10:00Z"));
+    }
+
     private void seedChain() {
         Task a = task(1L, "任务A", "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z");
         Task b = task(2L, "任务B", "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");

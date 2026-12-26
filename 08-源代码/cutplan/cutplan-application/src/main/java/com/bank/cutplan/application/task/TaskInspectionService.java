@@ -4,12 +4,18 @@ import com.bank.cutplan.application.schedule.DerivedFieldRefresher;
 import com.bank.cutplan.plan.domain.Plan;
 import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
+import com.bank.cutplan.schedule.domain.model.CriticalPathResult;
+import com.bank.cutplan.schedule.domain.model.DeadlineWarning;
 import com.bank.cutplan.schedule.domain.model.TaskInspection;
 import com.bank.cutplan.schedule.domain.model.TaskInspection.DriverFactor;
 import com.bank.cutplan.schedule.domain.model.TaskInspection.FactorKind;
+import com.bank.cutplan.schedule.domain.service.CalendarCalculator;
 import com.bank.cutplan.schedule.domain.service.ConstraintResolver;
+import com.bank.cutplan.schedule.domain.service.CriticalPathAnalyzer;
+import com.bank.cutplan.schedule.domain.service.DeadlineWarningCalculator;
 import com.bank.cutplan.schedule.domain.service.DependencyGraph;
 import com.bank.cutplan.schedule.domain.service.TaskInspector;
+import com.bank.cutplan.schedule.domain.service.TopoSort;
 import com.bank.cutplan.schedule.domain.service.WorkingTimeCalculator;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
@@ -55,6 +61,13 @@ public class TaskInspectionService {
 
     /** 取某计划下某任务的检查结果；数据缺失按错误码拒绝，不静默返回空。 */
     public TaskInspection inspect(Long planId, Long taskPk) {
+        Context c = load(planId, taskPk);
+        return inspector(c).inspect(c.task(), c.graph(), c.byPk(), c.deps(),
+            c.plan().cutoverWindow().start());
+    }
+
+    /** 一次取数：检查与预警共用同一份任务表/依赖/时钟，避免两边口径漂移。 */
+    private Context load(Long planId, Long taskPk) {
         if (planId == null || taskPk == null) {
             throw new BusinessException(ErrorCode.E30222);
         }
@@ -73,15 +86,36 @@ public class TaskInspectionService {
         byPk.putIfAbsent(task.id(), task);
         List<Dependency> deps = depRepo.findByPlan(planId);
         WorkingTimeCalculator clock = DerivedFieldRefresher.buildClock(plan, calendarRepo);
-        DependencyGraph graph = DependencyGraph.build(byPk.keySet(), deps);
-        Instant projectStart = plan.cutoverWindow().start();
-        return new TaskInspector(clock, new ConstraintResolver(clock))
-            .inspect(task, graph, byPk, deps, projectStart);
+        return new Context(plan, task, byPk, deps, clock, DependencyGraph.build(byPk.keySet(), deps));
+    }
+
+    private static TaskInspector inspector(Context c) {
+        return new TaskInspector(c.clock(), new ConstraintResolver(c.clock()));
+    }
+
+    /**
+     * 截止日期三级预警（4.24）。
+     *
+     * <p>时差取**同一次**关键路径逆推（与甘特关键标记、S-10 路径分析同源），不另算一套口径；
+     * 未排期任务没有 EF，{@link DeadlineWarningCalculator} 不会报出「晚于截止」的假预警。
+     */
+    private static List<DeadlineWarning> deadlineWarnings(Context c) {
+        CriticalPathResult critical = new CriticalPathAnalyzer(c.clock())
+            .analyze(TopoSort.of(c.graph()), c.graph(), c.byPk(), c.deps());
+        return DeadlineWarningCalculator.evaluate(c.task(), c.plan().cutoverWindow().finish(),
+            critical, CalendarCalculator.DEFAULT_ZONE);
+    }
+
+    /** 检查与预警共用的一次取数结果。 */
+    private record Context(Plan plan, Task task, Map<Long, Task> byPk, List<Dependency> deps,
+                           WorkingTimeCalculator clock, DependencyGraph graph) {
     }
 
     /** 对外视图：与领域对象同形，但不把领域枚举的内部细节直接甩给前端。 */
     public InspectionView inspectView(Long planId, Long taskPk) {
-        TaskInspection r = inspect(planId, taskPk);
+        Context c = load(planId, taskPk);
+        TaskInspection r = inspector(c).inspect(c.task(), c.graph(), c.byPk(), c.deps(),
+            c.plan().cutoverWindow().start());
         // 约束操作人 / 锁定人不在 sch_task 列里，从审计回溯（S-08e）；查不到就是 null，
         // 绝不能填 0 或项目负责人——那是编造「谁定的」。
         String targetId = String.valueOf(r.taskPk());
@@ -94,7 +128,7 @@ public class TaskInspectionService {
             .toList();
         return new InspectionView(r.taskPk(), r.plannedStart(), r.plannedFinish(),
             r.scheduled(), r.dominantSource() == null ? null : r.dominantSource().name(),
-            r.totalDelayMinutes(), factors);
+            r.totalDelayMinutes(), factors, deadlineWarnings(c));
     }
 
     /** 只有「人工约束」与「时间锁定」两类因素有操作人；其余因素的操作人恒为 null。 */
@@ -136,13 +170,28 @@ public class TaskInspectionService {
         }
     }
 
-    /** 检查结果视图。{@code scheduled=false} 时时刻为 null、因素为空。 */
+    /**
+     * 检查结果视图。{@code scheduled=false} 时时刻为 null、因素为空。
+     *
+     * <p>{@code deadlineWarnings} 为 4.24 三级预警（无预警为空表）；旧 7 参构造保留给
+     * 不需要预警的调用方，默认空表——绝不填假的「无预警」以外的内容。
+     */
     public record InspectionView(Long taskPk, Instant plannedStart, Instant plannedFinish,
                                  boolean scheduled, String dominantSource,
-                                 long totalDelayMinutes, List<FactorView> factors) {
+                                 long totalDelayMinutes, List<FactorView> factors,
+                                 List<DeadlineWarning> deadlineWarnings) {
 
         public InspectionView {
             factors = factors == null ? List.of() : List.copyOf(factors);
+            deadlineWarnings = deadlineWarnings == null ? List.of() : List.copyOf(deadlineWarnings);
+        }
+
+        /** 不含截止日期预警的便捷构造（预警恒为空表）。 */
+        public InspectionView(Long taskPk, Instant plannedStart, Instant plannedFinish,
+                              boolean scheduled, String dominantSource,
+                              long totalDelayMinutes, List<FactorView> factors) {
+            this(taskPk, plannedStart, plannedFinish, scheduled, dominantSource,
+                totalDelayMinutes, factors, List.of());
         }
     }
 }
