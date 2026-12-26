@@ -59,6 +59,69 @@ export function listBaselines(planId: number): Promise<BaselineSummary[]> {
   })
 }
 
+/** 一侧的排期窗口（未排期时 start/finish 为 null，不能当 0）。 */
+export interface DiffWindow {
+  start: string | null
+  finish: string | null
+  durationMinutes: number | null
+}
+
+/** 偏差明细（分钟，正数＝比基线晚）；不可比时整个对象缺失。 */
+export interface DiffDeviation {
+  startMinutes: number | null
+  finishMinutes: number | null
+  durationMinutes: number | null
+  propagatedMinutes: number | null
+  selfMinutes: number | null
+}
+
+/** 对比行类别：可比 / 基线后新增 / 当前已删除 / 至少一侧未排期不可比。 */
+export type DiffKind = 'COMPARABLE' | 'ADDED' | 'REMOVED' | 'UNCOMPARABLE'
+
+export interface DiffTask {
+  taskPk: number
+  wbsCode: string
+  name: string
+  kind: DiffKind
+  baseline?: DiffWindow | null
+  current?: DiffWindow | null
+  deviation?: DiffDeviation | null
+}
+
+export interface DiffSummary {
+  comparableCount: number
+  addedCount: number
+  removedCount: number
+  uncomparableCount: number
+  projectStartDeviationMinutes: number | null
+  projectFinishDeviationMinutes: number | null
+  affectedCount: number
+  propagatedMinutes: number
+  selfMinutes: number
+}
+
+/** 基线对比结果（需求 V2.0 · 4.18.1~4.18.2，后端 S-11）。 */
+export interface BaselineDiffView {
+  baselineId: number
+  baselineNo: number
+  tasks: DiffTask[]
+  summary: DiffSummary
+}
+
+/**
+ * 基线对比：不传 baselineId 时后端取当前生效（ACTIVE）基线。
+ *
+ * <p>无基线时后端报错（不是回空列表）——前端必须显示「尚无基线」，
+ * 不能把报错吞成「零偏差」。
+ */
+export function fetchBaselineDiff(planId: number, baselineId?: number): Promise<BaselineDiffView> {
+  return request<BaselineDiffView>({
+    url: `/plans/${planId}/baselines/diff`,
+    method: 'GET',
+    ...(baselineId === undefined ? {} : { params: { baselineId } }),
+  })
+}
+
 /** A-13b：撤销基线。理由必填——撤销会解除结构锁，必须有据可查。 */
 export function revokeBaseline(planId: number, baselineId: number,
                                reason: string): Promise<unknown> {

@@ -10,6 +10,7 @@ import ImportDialog from '@/components/common/ImportDialog.vue'
 import ExportDialog from '@/components/common/ExportDialog.vue'
 import UndoDialog from '@/components/common/UndoDialog.vue'
 import BaselinePanel from '@/components/common/BaselinePanel.vue'
+import BaselineDiffPanel from '@/components/gantt/BaselineDiffPanel.vue'
 import FormulaPanel from '@/components/common/FormulaPanel.vue'
 import FilterToolbar from '@/components/common/FilterToolbar.vue'
 import { useGanttStore } from '@/stores/ganttStore'
@@ -255,6 +256,10 @@ const showUndo = ref(false)
 // 基线决定计划能不能结构性变更（E30212），所以面板打开/变更后都要重拉一次。
 const showBaseline = ref(false)
 const showFormula = ref(false)
+/** 基线偏差面板（S-12）：与基线管理面板互斥，两个同时开着时快照刚发就变成旧数。 */
+const showDiff = ref(false)
+/** 双层条的基线幽灵条（S-12b）：面板勾选后推上来，关面板/关开关推空数组。 */
+const ghostBars = ref<Array<{ taskPk: number; start: number; finish: number }>>([])
 
 function onImported(): void {
   // 弹窗本身不关：里面还显示着「新增 12、更新 3」的结果，关不关由用户决定
@@ -369,7 +374,10 @@ function onConflictCancel(): void {
       <button class="secondary" data-test="open-import" @click="showImport = true">导入</button>
       <button class="secondary" data-test="open-export" @click="showExport = true">导出</button>
       <button class="secondary" data-test="open-undo" @click="showUndo = true">撤销上一步</button>
-      <button class="secondary" data-test="open-baseline" @click="showBaseline = true">基线</button>
+      <button class="secondary" data-test="open-baseline"
+        @click="showBaseline = true; showDiff = false">基线</button>
+      <button class="secondary" data-test="open-diff"
+        @click="showDiff = true; showBaseline = false">基线偏差</button>
       <button class="secondary" data-test="open-formula" @click="showFormula = true">公式列</button>
     </div>
 
@@ -390,7 +398,7 @@ function onConflictCancel(): void {
         />
       </aside>
       <div class="gantt-layout__body">
-        <GanttCanvas :plan-id="planId" :highlight-pks="highlightPks"
+        <GanttCanvas :plan-id="planId" :highlight-pks="highlightPks" :ghost-bars="ghostBars"
           @scroll-sync="onScrollSync"
           @drag-command="onDragCommand" @task-click="onTaskClick" />
       </div>
@@ -438,6 +446,9 @@ function onConflictCancel(): void {
       @close="showBaseline = false"
       @changed="scheduleReload"
     />
+
+    <BaselineDiffPanel v-if="showDiff" :plan-id="planId"
+      @ghost="ghostBars = $event" @close="showDiff = false; ghostBars = []" />
 
     <FormulaPanel
       v-if="showFormula"

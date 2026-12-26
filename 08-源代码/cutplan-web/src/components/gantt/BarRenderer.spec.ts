@@ -233,3 +233,49 @@ describe('链路高亮框（S-10c）', () => {
     expect(ops.filter((o) => o.op === 'fill')).toHaveLength(1)
   })
 })
+
+describe('基线幽灵条（S-12）', () => {
+  function renderGhost(tasks: LayoutTask[], ghosts: Map<number, { x: number; width: number }>): Op[] {
+    const layout = computeLayout({
+      tasks, rowHeight: 28, originTime: BASE - 3600_000, pixelsPerHour: 12,
+    })
+    const { ctx, ops } = recordingContext()
+    drawBars(ctx, layout.bars, {
+      width: 800, height: 400, scrollTop: 0, rowHeight: 28,
+      startRow: 0, endRow: 5, offsetX: 0, ghosts,
+    })
+    return ops
+  }
+
+  it('不传 ghosts 时不画锤带：旧输出零变化', () => {
+    const { ops } = render(bar({ pk: 1 }))
+    expect(ops.filter((o) => o.fillStyle === PALETTE.ghostBar)).toHaveLength(0)
+    expect(ops.filter((o) => o.strokeStyle === PALETTE.ghostStroke)).toHaveLength(0)
+  })
+
+  it('幽灵条画在行顶，当前条几何不变（两层同现）', () => {
+    const ops = renderGhost([bar({ pk: 1 })], new Map([[1, { x: 6, width: 30 }]]))
+    const ghost = ops.filter((o) => o.op === 'fillRect' && o.fillStyle === PALETTE.ghostBar)
+    expect(ghost).toHaveLength(1)
+    expect(ghost[0].args[1]).toBe(1)
+    expect(ghost[0].args[2]).toBe(30)
+    // 当前条仍在（普通色，宽度仍为 12px）
+    const current = ops.filter((o) => o.op === 'fillRect' && o.fillStyle === PALETTE.bar)
+    expect(current).toHaveLength(1)
+    expect(current[0].args[2]).toBe(12)
+    // 虚线描边只用于幽灵条
+    expect(ops.filter((o) => o.op === 'strokeRect' && o.strokeStyle === PALETTE.ghostStroke))
+      .toHaveLength(1)
+  })
+
+  it('只给有基线的主键画锤带；零工期里程碑也能画', () => {
+    const ops = renderGhost(
+      [bar({ pk: 1 }), bar({ pk: 2, start: BASE, finish: BASE, isMilestone: true })],
+      new Map([[2, { x: 0, width: 4 }]]),
+    )
+    const ghost = ops.filter((o) => o.op === 'fillRect' && o.fillStyle === PALETTE.ghostBar)
+    expect(ghost).toHaveLength(1)
+    // 行 1 的 y = 28，锤带贴行顶
+    expect(ghost[0].args[1]).toBe(29)
+  })
+})

@@ -33,6 +33,12 @@ export interface BarsParams {
    * <p>缺省/空集即不画框：不传时输出与原来完全一致，旧截图与旧断言不受影响。
    */
   highlight?: ReadonlySet<number>
+  /**
+   * 基线幽灵条（4.18，S-12）：按任务主键给基线窗口的横向几何（与 bar.x/width 同一坐标系）。
+   *
+   * <p>缺省/空即不画，输出与原来完全一致。
+   */
+  ghosts?: ReadonlyMap<number, { x: number; width: number }>
 }
 
 /** 条的最大高度（像素）：再高就压过行距，看起来像一块色斑。 */
@@ -58,6 +64,23 @@ export function drawBars(ctx: Canvas2D, bars: BarLayout[], params: BarsParams): 
     const y = bar.y - scrollTop
     const state = stateOf(bar)
     const lit = params.highlight?.has(bar.pk) === true
+
+    // 基线幽灵条：贴在同行的顶部画一条半透明窄带，虚线描边。
+    // 放在里程碑分支之前：零工期里程碑的基线也得看得见。
+    // 不改当前条的几何：改了会让六种状态的既有截图/断言全部位移，
+    // 而且「当前条被压矮」这件事本身没有任何数据含义。
+    const ghost = params.ghosts?.get(bar.pk)
+    if (ghost) {
+      const ghostHeight = Math.max(3, Math.min(5, rowHeight - 16))
+      const ghostTop = y + 1
+      ctx.fillStyle = PALETTE.ghostBar
+      ctx.fillRect(ghost.x + offsetX, ghostTop, ghost.width, ghostHeight)
+      ctx.strokeStyle = PALETTE.ghostStroke
+      ctx.lineWidth = 1
+      ctx.setLineDash?.([3, 2])
+      ctx.strokeRect(ghost.x + offsetX, ghostTop, ghost.width, ghostHeight)
+      ctx.setLineDash?.([])
+    }
     if (state === 'milestone') {
       drawMilestone(ctx, bar.x + offsetX, y + rowHeight / 2)
       if (bar.hasConflict) {

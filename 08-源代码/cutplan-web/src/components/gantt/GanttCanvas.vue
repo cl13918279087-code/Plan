@@ -37,11 +37,19 @@ const props = withDefaults(defineProps<{
   overscan?: number
   /** 链路高亮主键（4.16，切片 S-10c）：空数组＝不高亮。 */
   highlightPks?: number[]
+  /**
+   * 基线幽灵条（4.18，S-12）：基线侧窗口的毫秒区间，空数组＝不画。
+   *
+   * <p>传毫秒而不是像素：像素要换算到画布坐标系，换算得用本组件的 layout 原点，
+   * 外面算早了/算错了都不会报错，只会画到别处。
+   */
+  ghostBars?: Array<{ taskPk: number; start: number; finish: number }>
 }>(), {
   rowHeight: 28,
   rowHeaderWidth: 0,
   overscan: 5,
   highlightPks: () => [],
+  ghostBars: () => [],
 })
 
 const emit = defineEmits<{
@@ -352,8 +360,26 @@ function drawBarLayer(): void {
     endRow: endRow.value,
     offsetX: offsetX.value,
     highlight: new Set(props.highlightPks ?? []),
+    ghosts: ghostGeometry.value,
   })
 }
+
+/** 基线窗口→画布横向几何（与 layout 同一原点、同一像素/小时）。 */
+const ghostGeometry = computed<Map<number, { x: number; width: number }>>(() => {
+  const out = new Map<number, { x: number; width: number }>()
+  const pph = ganttStore.scaleSpec.pixelsPerHour
+  const origin = layout.value.originTime
+  for (const g of props.ghostBars ?? []) {
+    if (!Number.isFinite(g.start) || !Number.isFinite(g.finish) || g.finish < g.start) {
+      continue
+    }
+    out.set(g.taskPk, {
+      x: ((g.start - origin) / 3_600_000) * pph,
+      width: Math.max(2, ((g.finish - g.start) / 3_600_000) * pph),
+    })
+  }
+  return out
+})
 
 function drawDependencyLayer(): void {
   const ctx = sizeCanvas(depCanvas.value)
@@ -631,6 +657,10 @@ watch(() => ganttStore.scale, () => {
 watch(() => props.highlightPks, () => {
   drawBarLayer()
 })
+// 基线幽灵条同理：只换条层，不重算布局（基线坐标与行布局无关）
+watch(() => props.ghostBars, () => {
+  drawBarLayer()
+}, { deep: true })
 watch(() => ganttStore.viewStart, () => {
   // 横向滚动：布局不变（条相对固定原点），只需重画
   drawBackgroundLayer()
