@@ -232,6 +232,46 @@ public class TaskCommandService {
     }
 
     /**
+     * 停用/激活任务（需求 4.23，切片 S-16c）。
+     *
+     * <p>门禁沿用 A-03：计划可结构化变更 → 编辑锁（别人持锁时不让人白干）→ 乐观锁版本。
+     * 状态本来就等于目标值时是幂等空操作：不保存、不写审计、版本不变。
+     *
+     * <p><b>激活触发重算的口径</b>：本系统的重算是 A-10/A-11 两段式（预览出令牌 → 用户确认
+     * 冲突后再落库），服务端不能静默替用户接受冲突，所以激活成功的响应带
+     * {@code rescheduleRequired=true}，由前端按标准重算流程对该任务取种子跑预览。
+     * 停用不需要重算：零工期语义只在「原本参与排程」的任务上产生约束，停用只是让它退出推导
+     * （后继按零工期节点紧跟原位置，见 S-16b）。
+     *
+     * <p><b>成环校验为何不在这里</b>：停用不断边、激活不恢复边，图结构与操作前完全一致，
+     * 所以激活不可能新造出环（若将来改方案 ①「停用断边」须回来补 CycleDetector 校验）。
+     */
+    @Transactional
+    public TaskActiveResult setActive(Long taskPk, int version, boolean active, Long operatorId) {
+        Task task = loadTask(taskPk);
+        loadEditablePlan(task.planId());
+        lockService.assertNotLockedByOther(taskPk, operatorId == null ? null
+            : String.valueOf(operatorId));
+        if (task.version() != version) {
+            throw new BusinessException(ErrorCode.E30220)
+                .withData(TaskConflictPayload.of(task, version));
+        }
+        if (task.active() == active) {
+            return new TaskActiveResult(task.id(), task.wbsCode().value(), task.version(),
+                task.planId(), active, false);
+        }
+        if (active) {
+            task.activate();
+        } else {
+            task.deactivate();
+        }
+        taskRepo.save(task);
+        auditActive(task, operatorId, active);
+        return new TaskActiveResult(task.id(), task.wbsCode().value(), task.version(),
+            task.planId(), active, active);
+    }
+
+    /**
      * 实际时间入口（需求 4.14.2 / Q20：自动打点 + 允许修正，切片 S-15b）。
      *
      * <p>三种动作共用一个入口：{@code START}/{@code FINISH} 用服务端时钟自动打点
@@ -277,6 +317,16 @@ public class TaskCommandService {
 
     private static String instantText(Instant at) {
         return at == null ? "" : at.toString();
+    }
+
+    /** 停用/激活留痕（S-16c）：无操作人不写，口径同 {@link #auditActual}。 */
+    private void auditActive(Task task, Long operatorId, boolean active) {
+        if (operatorId == null || operatorId <= 0) {
+            return;
+        }
+        auditLog.write(new AuditEntry(task.planId(), AuditAction.TASK_CHANGE, "TASK",
+            String.valueOf(task.id()), Map.of(), Map.of("active", String.valueOf(active)),
+            operatorId, AuditEntry.RESULT_SUCCESS));
     }
 
     /** 实际时间打点/修正的审计：无操作人不写（同 {@link #auditConstraintAndLock} 口径）。 */
@@ -457,5 +507,10 @@ public class TaskCommandService {
 
     /** A-03 响应载体。 */
     public record TaskUpdated(Long taskPk, String wbsCode, int version, Long planId) {
+    }
+
+    /** 停用/激活响应载体（S-16c）：{@code rescheduleRequired} 只在真激活时置 true。 */
+    public record TaskActiveResult(Long taskPk, String wbsCode, int version, Long planId,
+                                   boolean active, boolean rescheduleRequired) {
     }
 }

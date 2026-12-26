@@ -156,6 +156,25 @@ public class TaskController {
         return ApiResponse.ok(updated, TraceIdFilter.current());
     }
 
+    /**
+     * PATCH 停用/激活任务（需求 V2.0 · 4.23，切片 S-16c）。
+     *
+     * <p>乐观锁 version 必填（同 A-03）；激活成功时响应带 {@code rescheduleRequired=true}，
+     * 事件负载也写一份，前端据此跑标准重算预览（重算不在这里做，见服务层注释）。
+     */
+    @PatchMapping("/tasks/{taskPk}/active")
+    public ApiResponse<Object> patchActive(@PathVariable Long taskPk,
+                                           @RequestHeader(value = "X-User-Id", required = false) String userId,
+                                           @Valid @RequestBody ActiveTaskRequest req) {
+        TaskCommandService.TaskActiveResult result = commandService.setActive(taskPk,
+            req.version(), req.active(), parseUser(userId));
+        eventBus.publish(result.planId(), PlanEvent.TASK_UPDATED, PlanEvent.payload(
+            "taskPk", result.taskPk(), "version", result.version(),
+            "active", result.active(), "rescheduleRequired", result.rescheduleRequired(),
+            "operatorId", userId == null ? "" : userId));
+        return ApiResponse.ok(result, TraceIdFilter.current());
+    }
+
     /** A-04：删除任务及其子树。 */
     @DeleteMapping("/tasks/{taskPk}")
     public ApiResponse<Object> delete(@PathVariable Long taskPk,
@@ -269,6 +288,13 @@ public class TaskController {
         ActualTimeCommand toCommand() {
             return new ActualTimeCommand(version, action, actualStart, actualFinish, reason);
         }
+    }
+
+    /** 停用/激活请求体（S-16c）。 */
+    public record ActiveTaskRequest(
+        @NotNull(message = "缺少 version，无法做并发校验") Integer version,
+        @NotNull(message = "缺少 active（true 激活 / false 停用）") Boolean active
+    ) {
     }
 
     /** A-05 请求体。 */

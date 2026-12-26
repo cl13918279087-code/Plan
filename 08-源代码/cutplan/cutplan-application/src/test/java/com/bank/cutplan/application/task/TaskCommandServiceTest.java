@@ -1036,6 +1036,110 @@ class TaskCommandServiceTest {
         }
     }
 
+    @Nested
+    @DisplayName("停用与激活（S-16c）")
+    class ActiveToggle {
+
+        @Test
+        @DisplayName("停用：只翻标志位，时间/工期/约束不变，审计只写 active=false")
+        void deactivateKeepsScheduleAndWritesAudit() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            Task before = taskRepo.findById(created.taskPk()).orElseThrow();
+            audits.clear();
+
+            TaskCommandService.TaskActiveResult off = service.setActive(created.taskPk(),
+                created.version(), false, OPERATOR);
+
+            Task after = taskRepo.findById(created.taskPk()).orElseThrow();
+            assertThat(after.active()).isFalse();
+            assertThat(off.active()).isFalse();
+            assertThat(off.rescheduleRequired()).as("停用不触发重算").isFalse();
+            assertThat(after.planTime()).isEqualTo(before.planTime());
+            assertThat(after.duration()).isEqualTo(before.duration());
+            assertThat(after.constraintType()).isEqualTo(before.constraintType());
+            assertThat(audits).hasSize(1);
+            assertThat(audits.get(0).afterData())
+                .containsOnlyKeys("active").containsEntry("active", "false");
+        }
+
+        @Test
+        @DisplayName("重复停用：幂等空操作，零审计、版本不变")
+        void deactivateTwiceIsNoop() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            service.setActive(created.taskPk(), created.version(), false, OPERATOR);
+            audits.clear();
+            Task before = taskRepo.findById(created.taskPk()).orElseThrow();
+
+            TaskCommandService.TaskActiveResult again =
+                service.setActive(created.taskPk(), before.version(), false, OPERATOR);
+
+            assertThat(again.version()).isEqualTo(before.version());
+            assertThat(again.rescheduleRequired()).isFalse();
+            assertThat(audits).as("没翻标志就不该编一条审计").isEmpty();
+        }
+
+        @Test
+        @DisplayName("激活：真翻回活动时 rescheduleRequired=true，审计 active=true")
+        void activateRequiresReschedule() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            service.setActive(created.taskPk(), created.version(), false, OPERATOR);
+            audits.clear();
+            Task before = taskRepo.findById(created.taskPk()).orElseThrow();
+
+            TaskCommandService.TaskActiveResult on =
+                service.setActive(created.taskPk(), before.version(), true, OPERATOR);
+
+            assertThat(taskRepo.findById(created.taskPk()).orElseThrow().active()).isTrue();
+            assertThat(on.active()).isTrue();
+            assertThat(on.rescheduleRequired()).as("激活必须让前端跑重算").isTrue();
+            assertThat(audits).hasSize(1);
+            assertThat(audits.get(0).afterData()).containsEntry("active", "true");
+        }
+
+        @Test
+        @DisplayName("本来就活动时再激活：幂等空操作，不要求重算、零审计")
+        void activateWhenAlreadyActiveIsNoop() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            audits.clear();
+
+            TaskCommandService.TaskActiveResult on =
+                service.setActive(created.taskPk(), created.version(), true, OPERATOR);
+
+            assertThat(on.active()).isTrue();
+            assertThat(on.rescheduleRequired()).isFalse();
+            assertThat(audits).isEmpty();
+        }
+
+        @Test
+        @DisplayName("汇总任务停用：走领域 E30204，标志位不动")
+        void deactivateSummaryRejected() {
+            TaskCommandService.TaskCreated parent = service.create(cmd(null, "摘要"), OPERATOR);
+            service.create(cmd(parent.taskPk(), "子任务"), OPERATOR);
+            audits.clear();
+
+            assertThatThrownBy(() -> service.setActive(parent.taskPk(), parent.version(), false,
+                OPERATOR))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code()).isEqualTo(ErrorCode.E30204);
+            assertThat(taskRepo.findById(parent.taskPk()).orElseThrow().active()).isTrue();
+            assertThat(audits).isEmpty();
+        }
+
+        @Test
+        @DisplayName("版本过期：E30220，标志位不动、零审计")
+        void staleVersionRejected() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            audits.clear();
+
+            assertThatThrownBy(() -> service.setActive(created.taskPk(),
+                created.version() + 1, false, OPERATOR))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code()).isEqualTo(ErrorCode.E30220);
+            assertThat(taskRepo.findById(created.taskPk()).orElseThrow().active()).isTrue();
+            assertThat(audits).isEmpty();
+        }
+    }
+
     // ------------------------------------------------------------------
 
     private CreateTaskCommand cmd(Long parentPk, String name) {

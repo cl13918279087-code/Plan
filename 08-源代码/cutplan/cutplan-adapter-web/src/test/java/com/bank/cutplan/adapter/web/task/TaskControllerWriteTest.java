@@ -179,6 +179,42 @@ class TaskControllerWriteTest {
     }
 
     @Test
+    @DisplayName("停用/激活（S-16c）：PATCH /active 把 version/active 传到服务层，事件带 rescheduleRequired")
+    void patchActivePassesFlagAndBroadcasts() throws Exception {
+        when(commandService.setActive(88L, 3, true, 5001L))
+            .thenReturn(new TaskCommandService.TaskActiveResult(88L, "1.3", 4, 7L,
+                true, true));
+
+        mockMvc.perform(patch("/api/v1/tasks/88/active")
+                .header("X-User-Id", "5001")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":3,\"active\":true}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.active").value(true))
+            .andExpect(jsonPath("$.data.rescheduleRequired").value(true))
+            .andExpect(jsonPath("$.data.version").value(4));
+
+        verify(commandService).setActive(88L, 3, true, 5001L);
+        assertThat(eventWire(7L, PlanEvent.TASK_UPDATED))
+            .contains("\"taskPk\":88").contains("\"rescheduleRequired\":true");
+    }
+
+    @Test
+    @DisplayName("停用/激活：缺 active 被校验拦住，不调服务层也不广播")
+    void patchActiveRequiresActiveFlag() throws Exception {
+        mockMvc.perform(patch("/api/v1/tasks/88/active")
+                .header("X-User-Id", "5001")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":3}"))
+            .andExpect(status().isBadRequest());
+
+        verify(commandService, org.mockito.Mockito.never()).setActive(
+            org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyInt(),
+            org.mockito.ArgumentMatchers.anyBoolean(), any());
+        assertThat(bus.currentSeq(7L)).isZero();
+    }
+
+    @Test
     @DisplayName("实际时间（S-15b）：缺 action 被校验拦住，不调服务层也不广播")
     void patchActualRequiresAction() throws Exception {
         mockMvc.perform(patch("/api/v1/tasks/88/actual")
