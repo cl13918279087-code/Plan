@@ -129,7 +129,7 @@ class FormulaColumnControllerTest {
             .andExpect(jsonPath("$.data.rows[0].values.c_a").value(11))
             .andExpect(jsonPath("$.data.rows[0].values.c_b").doesNotExist())
             .andExpect(jsonPath("$.data.truncated").value(true))
-            .andExpect(jsonPath("$.data.failedCells").value(1));
+            .andExpect(jsonPath("$.data.failedCells").value(2));
     }
 
     @Test
@@ -175,7 +175,21 @@ class FormulaColumnControllerTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.rows.length()").value(2))
             .andExpect(jsonPath("$.data.rows[1].taskId").value("000002"))
-            .andExpect(jsonPath("$.data.rows[1].values.c_a").doesNotExist());
+            .andExpect(jsonPath("$.data.rows[1].values.c_a").doesNotExist())
+            .andExpect(jsonPath("$.data.rows[1].failures.c_a")
+                .value("公式引用了不存在的字段：plan_start"));
+    }
+
+    @Test
+    @DisplayName("A-19 求值：失败原因与被截掉的列同过滤，limit=1 不泄 c_b 的失败")
+    void filtersFailuresWithLimit() throws Exception {
+        when(evaluationService.evaluate(7L)).thenReturn(result());
+
+        mockMvc.perform(get("/api/v1/plans/7/formula-columns/values").param("limit", "1"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.rows[1].failures.c_a")
+                .value("公式引用了不存在的字段：plan_start"))
+            .andExpect(jsonPath("$.data.rows[1].failures.c_b").doesNotExist());
     }
 
     private static FormulaEvaluationResult result() {
@@ -184,9 +198,11 @@ class FormulaColumnControllerTest {
         firstRow.put("c_b", new BigDecimal("22"));
         return new FormulaEvaluationResult(
             List.of(view(1L, "c_a", 1), view(2L, "c_b", 2)),
-            List.of(new FormulaRow(11L, "000001", firstRow, 0),
-                new FormulaRow(12L, "000002", Map.of(), 1)),
-            1);
+            List.of(new FormulaRow(11L, "000001", firstRow, 0, Map.of()),
+                new FormulaRow(12L, "000002", Map.of(), 2,
+                    Map.of("c_a", "公式引用了不存在的字段：plan_start",
+                        "c_b", "公式表达式语法错误：除数为 0"))),
+            2);
     }
 
     private static FormulaColumnView view(long id, String fieldKey, int sortNo) {

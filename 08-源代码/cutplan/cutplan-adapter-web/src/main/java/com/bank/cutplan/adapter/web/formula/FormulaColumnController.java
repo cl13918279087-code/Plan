@@ -131,21 +131,29 @@ public class FormulaColumnController {
     }
     }
 
-    /** 一行结果（只带请求的列）。 */
-    public record Row(long taskPk, String taskId, Map<String, BigDecimal> values) {
+    /** 一行结果（只带请求的列）。{@code failures} 与 values 同过滤：被截掉的列不泄失败原因。 */
+    public record Row(long taskPk, String taskId, Map<String, BigDecimal> values,
+                      Map<String, String> failures) {
     public Row {
         values = values == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(values));
+        failures = failures == null ? Map.of()
+            : Collections.unmodifiableMap(new LinkedHashMap<>(failures));
     }
 
         static Row of(FormulaRow row, List<FormulaColumnView> visible) {
             Map<String, BigDecimal> filtered = new LinkedHashMap<>();
+            Map<String, String> failed = new LinkedHashMap<>();
             for (FormulaColumnView column : visible) {
                 BigDecimal value = row.values().get(column.fieldKey());
                 if (value != null) {
                     filtered.put(column.fieldKey(), value);
                 }
+                String reason = row.failures().get(column.fieldKey());
+                if (reason != null) {
+                    failed.put(column.fieldKey(), reason);
+                }
             }
-            return new Row(row.taskPk(), row.taskId(), filtered);
+            return new Row(row.taskPk(), row.taskId(), filtered, failed);
         }
     }
 }

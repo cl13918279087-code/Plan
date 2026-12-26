@@ -77,6 +77,26 @@ class FormulaEvaluationServiceTest {
         assertEquals(new BigDecimal("2.0"), row.values().get("hours"));
         assertEquals(1, row.failedCols());
         assertEquals(1, result.failedCells());
+        assertEquals("公式引用了不存在的字段：plan_start",
+            row.failures().get("days"));
+        assertFalse(row.failures().containsKey("hours"));
+    }
+
+    @Test
+    @DisplayName("有失败格的行不进缓存：第二次仍带回失败原因，不退化成空值")
+    void failedRowIsNotCachedSoReasonSurvives() {
+        columns.set(List.of(column("days", "DAYS({plan_start},{plan_finish})", 0),
+            column("ratio", "1 / ({duration_minutes} - {duration_minutes})", 2)));
+        saveTask("000001", 120, false);
+
+        FormulaEvaluationResult first = service.evaluate(PLAN_ID);
+        FormulaEvaluationResult second = service.evaluate(PLAN_ID);
+
+        assertEquals(0, cache.size());
+        assertEquals(2, first.failedCells());
+        assertEquals(first.rows().get(0).failures(), second.rows().get(0).failures());
+        assertEquals("公式表达式语法错误：除数为 0",
+            second.rows().get(0).failures().get("ratio"));
     }
 
     @Test

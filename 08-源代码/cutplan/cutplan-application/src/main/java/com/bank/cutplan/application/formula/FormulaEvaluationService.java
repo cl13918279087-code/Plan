@@ -87,16 +87,19 @@ public class FormulaEvaluationService {
             String cacheKey = planId + ":" + task.id() + ":" + task.version() + ":" + signature;
             Map<String, BigDecimal> cached = useCache ? cache.get(cacheKey) : null;
             if (cached != null) {
+                // 只有整行无失败才进缓存，所以命中缓存的行走这里必然 failures 为空
                 rows.add(new FormulaRow(task.id(), task.taskId().value(), cached,
-                    countMissing(columns, cached)));
+                    countMissing(columns, cached), Map.of()));
                 failedCells += countMissing(columns, cached);
                 continue;
             }
             CellResult result = evaluateRow(task, columns, ordered, asts);
             rows.add(new FormulaRow(task.id(), task.taskId().value(), result.values(),
-                result.failed()));
+                result.failed(), result.failures()));
             failedCells += result.failed();
-            if (useCache) {
+            // 有失败格的行不进缓存：缓存只存值，命中后拿不到失败原因，
+            // 会把「计算失败 + 原因」静默退化成「空值」（4.20）。失败行重算代价有界。
+            if (useCache && result.failed() == 0) {
                 cache.put(cacheKey, result.values());
             }
         }
@@ -115,8 +118,8 @@ public class FormulaEvaluationService {
     private CellResult evaluateRow(Task task, List<FormulaColumn> columns, List<String> ordered,
                                    Map<String, FormulaAst> asts) {
         Map<String, BigDecimal> values = new HashMap<>();
+        Map<String, String> failures = new LinkedHashMap<>();
         Map<String, FormulaColumn> byKey = index(columns);
-        int failed = 0;
         for (String key : ordered) {
             FormulaColumn column = byKey.get(key);
             try {
@@ -124,11 +127,12 @@ public class FormulaEvaluationService {
                     contextOf(task, values));
                 values.put(key, value.setScale(column.decimals(), RoundingMode.HALF_UP));
             } catch (BusinessException ex) {
-                // 单格失败：这一列在本行没有值，继续算下一列（有的列不依赖日期）
-                failed++;
+                // 单格失败：这一列在本行没有值，继续算下一列（有的列不依赖日期）。
+                // 原因必须带出去（4.20），不能只留一个空值让人当 0 用。
+                failures.put(key, ex.renderMessage());
             }
         }
-        return new CellResult(Map.copyOf(values), failed);
+        return new CellResult(Map.copyOf(values), failures);
     }
 
     /**
@@ -179,6 +183,10 @@ public class FormulaEvaluationService {
         return Integer.toHexString(builder.toString().hashCode());
     }
 
-    private record CellResult(Map<String, BigDecimal> values, int failed) {
+    private record CellResult(Map<String, BigDecimal> values, Map<String, String> failures) {
+
+        int failed() {
+            return failures.size();
+        }
     }
 }
