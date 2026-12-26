@@ -31,6 +31,7 @@ function view(over: Partial<InspectionView> = {}): InspectionView {
       wallDelayMinutes: 0, nonWorkingDates: [], detail: '前置任务 900 完成后才能开始',
       operatorId: null,
     }],
+    deadlineWarnings: [],
     ...over,
   }
 }
@@ -133,5 +134,43 @@ describe('TaskInspectorPanel', () => {
 
     expect(wrapper.find('[data-test="factor-detail"]').text()).toContain('时间锁定')
     expect(wrapper.text()).not.toContain('人工约束不得早于某日')
+  })
+
+  it('截止预警区按服务端顺序渲染级别与文案（S-14f）', async () => {
+    mockFetch.mockResolvedValue(view({
+      deadlineWarnings: [
+        { taskPk: 1000, level: 'DEADLINE_EXCEEDED', message: '最早完成晚于截止日期 90 分', minutes: 90 },
+        { taskPk: 1000, level: 'FLOAT_EXHAUSTED', message: '总时差 -30 分，已耗尽', minutes: -30 },
+      ],
+    }))
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const items = wrapper.findAll('[data-test="inspect-warning"]')
+    expect(items).toHaveLength(2)
+    expect(items[0].attributes('data-level')).toBe('DEADLINE_EXCEEDED')
+    expect(items[0].find('[data-test="warning-level"]').text()).toBe('超出任务截止')
+    expect(items[0].find('[data-test="warning-message"]').text()).toContain('90 分')
+    expect(items[1].find('[data-test="warning-level"]').text()).toBe('时差耗尽')
+    expect(wrapper.find('[data-test="inspect-factors"]').exists()).toBe(true)
+  })
+
+  it('无预警时不渲染预警区；未排期仍渲染服务端给出的预警', async () => {
+    mockFetch.mockResolvedValueOnce(view())
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.find('[data-test="inspect-warnings"]').exists()).toBe(false)
+
+    mockFetch.mockResolvedValueOnce(view({
+      scheduled: false, plannedStart: null, plannedFinish: null,
+      dominantSource: null, totalDelayMinutes: 0, factors: [],
+      deadlineWarnings: [
+        { taskPk: 1000, level: 'CUTOVER_EXCEEDED', message: '最早完成晚于投产窗口 120 分', minutes: 120 },
+      ],
+    }))
+    await wrapper.setProps({ taskPk: 1001 })
+    await flushPromises()
+    expect(wrapper.find('[data-test="inspect-unscheduled"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-test="inspect-warning"]')).toHaveLength(1)
   })
 })

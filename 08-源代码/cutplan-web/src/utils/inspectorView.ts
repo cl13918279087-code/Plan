@@ -1,4 +1,4 @@
-import type { FactorView, InspectionView } from '@/api/inspection'
+import type { DeadlineWarningView, FactorView, InspectionView } from '@/api/inspection'
 
 /**
  * 检查器展示层转换（需求 V2.0 · 4.15，切片 S-09）。
@@ -96,6 +96,36 @@ export function toFactorRows(view: InspectionView): FactorRow[] {
       ? `跨过非工作日：${(f.nonWorkingDates ?? []).join('、')}`
       : '',
     relatedTaskPk: f.relatedTaskPk ?? null,
+  }))
+}
+
+/** 三级预警的中文名（需求 V2.0 · 4.24，S-14f）。未知级别原样返回，与因素标签同口径。 */
+const WARNING_LABELS: Record<string, string> = {
+  DEADLINE_EXCEEDED: '超出任务截止',
+  CUTOVER_EXCEEDED: '超出投产窗口',
+  FLOAT_EXHAUSTED: '时差耗尽',
+}
+
+export function warningLabel(level: string | null | undefined): string {
+  if (!level) {
+    return '未知预警'
+  }
+  return WARNING_LABELS[level] ?? level
+}
+
+/** 一行截止预警的展示文案；分钟数不在前端重算（message 已带数字）。 */
+export interface WarningRow {
+  level: string
+  levelText: string
+  message: string
+}
+
+export function toWarningRows(view: InspectionView): WarningRow[] {
+  const warnings: DeadlineWarningView[] = view.deadlineWarnings ?? []
+  return warnings.map((w) => ({
+    level: w.level,
+    levelText: warningLabel(w.level),
+    message: w.message ?? '',
   }))
 }
 

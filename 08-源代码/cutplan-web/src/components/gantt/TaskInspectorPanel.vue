@@ -6,10 +6,11 @@
  * 未排期不是错误（服务端返回 scheduled=false、factors 为空，要显示说明而不是报错）；
  * 五类因素按服务端顺序渲染（顺序即优先级，前端不得重排）；
  * 只有带 relatedTaskPk 的前置因素才有跳转按钮（其余因素点了只会跳到自己）。
+ * 截止三级预警（4.24，S-14f）独立于排期状态：服务端给多少就渲染多少，标题不重算。
  */
 import { ref, watch } from 'vue'
 import { fetchInspection, type InspectionView } from '@/api/inspection'
-import { atText, kindLabel, summaryText, toFactorRows } from '@/utils/inspectorView'
+import { atText, kindLabel, summaryText, toFactorRows, toWarningRows } from '@/utils/inspectorView'
 
 const props = defineProps<{
   planId: number
@@ -67,6 +68,14 @@ watch(() => [props.planId, props.taskPk] as const, () => {
     <p v-else-if="error" class="inspect__error" data-test="inspect-error">{{ error }}</p>
 
     <template v-else-if="view">
+      <ul v-if="toWarningRows(view).length" class="inspect__warnings" data-test="inspect-warnings">
+        <li v-for="(w, idx) in toWarningRows(view)" :key="idx" class="inspect__warning"
+          data-test="inspect-warning" :data-level="w.level">
+          <span class="tag tag--warn" data-test="warning-level">{{ w.levelText }}</span>
+          <span data-test="warning-message">{{ w.message }}</span>
+        </li>
+      </ul>
+
       <p v-if="!view.scheduled" class="inspect__hint" data-test="inspect-unscheduled">
         该任务尚未排期，暂无驱动因素。
       </p>
@@ -184,5 +193,30 @@ watch(() => [props.planId, props.taskPk] as const, () => {
 .inspect__dates {
   margin: 0;
   color: #444;
+}
+
+.inspect__warnings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.inspect__warning {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  border: 1px solid #f0c8c0;
+  background: #fdf5f3;
+  border-radius: 4px;
+  padding: 6px 8px;
+  color: #8a2b1c;
+}
+
+.tag--warn {
+  background: #f7dcd4;
 }
 </style>

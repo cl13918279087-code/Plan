@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  atText, formatMinutes, kindLabel, sourceLabel, summaryText, toFactorRows,
+  atText, formatMinutes, kindLabel, sourceLabel, summaryText, toFactorRows, toWarningRows, warningLabel,
 } from '@/utils/inspectorView'
 import type { InspectionView } from '@/api/inspection'
 
@@ -21,6 +21,7 @@ function view(over: Partial<InspectionView> = {}): InspectionView {
     dominantSource: 'PREDECESSOR',
     totalDelayMinutes: 120,
     factors: [],
+    deadlineWarnings: [],
     ...over,
   }
 }
@@ -124,5 +125,37 @@ describe('summaryText', () => {
   it('未排期返回空串：不得编造「未受驱动因素影响」', () => {
     expect(summaryText(view({ scheduled: false, plannedStart: null, plannedFinish: null })))
       .toBe('')
+  })
+})
+describe('toWarningRows / warningLabel（S-14f，4.24 三级预警）', () => {
+  it('三级预警翻译成中文，未知级别原样返回', () => {
+    expect(warningLabel('DEADLINE_EXCEEDED')).toBe('超出任务截止')
+    expect(warningLabel('CUTOVER_EXCEEDED')).toBe('超出投产窗口')
+    expect(warningLabel('FLOAT_EXHAUSTED')).toBe('时差耗尽')
+    expect(warningLabel('SOMETHING_NEW')).toBe('SOMETHING_NEW')
+    expect(warningLabel(null)).toBe('未知预警')
+  })
+
+  it('无预警返回空表，文案直接取服务端 message（含负时差不重算）', () => {
+    expect(toWarningRows(view())).toEqual([])
+    const rows = toWarningRows(view({
+      deadlineWarnings: [
+        { taskPk: 1000, level: 'DEADLINE_EXCEEDED', message: '最早完成晚于截止日期 90 分', minutes: 90 },
+        { taskPk: 1000, level: 'FLOAT_EXHAUSTED', message: '总时差 -30 分，已耗尽', minutes: -30 },
+        { taskPk: 1000, level: 'NEW_LEVEL', message: '', minutes: 0 },
+      ],
+    }))
+    expect(rows).toHaveLength(3)
+    expect(rows[0].levelText).toBe('超出任务截止')
+    expect(rows[1].message).toContain('-30')
+    expect(rows[2].levelText).toBe('NEW_LEVEL')
+    expect(rows[2].message).toBe('')
+  })
+
+  it('后端未给 deadlineWarnings 字段时当空表，不抛错', () => {
+    const bare = view()
+    // 模拟旧后端（S-14d 之前的响应）缺字段
+    delete (bare as Partial<InspectionView>).deadlineWarnings
+    expect(toWarningRows(bare)).toEqual([])
   })
 })

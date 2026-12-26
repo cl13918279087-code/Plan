@@ -35,6 +35,25 @@ export interface FactorView {
   operatorId: number | null
 }
 
+/** 截止日期三级预警级别（与后端 DeadlineWarning.Level 一致，S-14f）。 */
+export type DeadlineWarningLevel =
+  | 'DEADLINE_EXCEEDED'
+  | 'CUTOVER_EXCEEDED'
+  | 'FLOAT_EXHAUSTED'
+
+/**
+ * 单条截止预警视图（需求 V2.0 · 4.24）。
+ *
+ * <p>message 是服务端已带数字的中文文案，minutes 只是数字口径（时差耗尽时为 0 或负数）；
+ * 前端只做展示，不重算分钟差——重算就是第二套语义。
+ */
+export interface DeadlineWarningView {
+  taskPk: number
+  level: DeadlineWarningLevel | string
+  message: string
+  minutes: number
+}
+
 /** 检查结果视图；scheduled=false 时时刻为 null、因素为空。 */
 export interface InspectionView {
   taskPk: number
@@ -44,6 +63,8 @@ export interface InspectionView {
   dominantSource: DelaySource | string | null
   totalDelayMinutes: number
   factors: FactorView[]
+  /** 截止三级预警（无预警为空表）；与排程无关，未排期任务也可能有时差预警。 */
+  deadlineWarnings: DeadlineWarningView[]
 }
 
 /** 取某任务的驱动因素解释（GET /plans/{planId}/tasks/{taskPk}/inspection）。 */
