@@ -138,6 +138,42 @@ public final class CalendarCalculator implements WorkingTimeCalculator {
         return cursor.toInstant();
     }
 
+    @Override
+    public long workingMinutesBetween(Instant from, Instant to, Long calendarId) {
+        Objects.requireNonNull(from, "from");
+        Objects.requireNonNull(to, "to");
+        if (!to.isAfter(from)) {
+            return 0;
+        }
+        PlanCalendar cal = resolve(calendarId);
+        if (isAlwaysOn(cal)) {
+            return Duration.between(from, to).toMinutes();
+        }
+        ZonedDateTime begin = from.atZone(zone);
+        ZonedDateTime end = to.atZone(zone);
+        long total = 0;
+        LocalDate lastDate = end.toLocalDate();
+        LocalDate date = begin.toLocalDate();
+        for (int guard = 0; !date.isAfter(lastDate); guard++) {
+            if (guard > MAX_DAYS) {
+                throw new BusinessException(ErrorCode.E10001, "日历区间过长，无法统计工作分钟");
+            }
+            if (cal.isWorkingDay(date)) {
+                for (WorkPeriod p : cal.workPeriods()) {
+                    ZonedDateTime periodStart = date.atTime(p.start()).atZone(zone);
+                    ZonedDateTime periodEnd = date.atTime(p.end()).atZone(zone);
+                    ZonedDateTime lo = periodStart.isBefore(begin) ? begin : periodStart;
+                    ZonedDateTime hi = periodEnd.isAfter(end) ? end : periodEnd;
+                    if (hi.isAfter(lo)) {
+                        total += Duration.between(lo, hi).toMinutes();
+                    }
+                }
+            }
+            date = date.plusDays(1);
+        }
+        return total;
+    }
+
     /** 不晚于 moment 的最近可工作时刻：已在上工时原样返回，否则退到上一段收工时刻。 */
     private ZonedDateTime lastWorkingMoment(PlanCalendar cal, ZonedDateTime moment) {
         LocalDate date = moment.toLocalDate();

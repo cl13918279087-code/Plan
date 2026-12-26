@@ -44,6 +44,19 @@ public interface WorkingTimeCalculator {
      */
     Instant subtractWorking(Instant finish, Duration working, Long calendarId);
 
+    /**
+     * 统计半开区间 {@code [from, to)} 内的工作分钟数（只算工作日的工作时段）。
+     *
+     * <p>关键路径的总时差必须按工作日计：跨周末的两个时刻用自然分钟相减会把周六周日
+     * 算进时差，TF=0 的关键任务会被误判成非关键。{@code to} 不晚于 {@code from} 时返回 0；
+     * 需要负值时由调用方取反。
+     *
+     * @param from       区间起点（含）
+     * @param to         区间终点（不含）
+     * @param calendarId 任务绑定的日历；null 表示使用计划默认日历
+     */
+    long workingMinutesBetween(Instant from, Instant to, Long calendarId);
+
     /** 24×7 连续日历：不做顺延，工期按自然时间累加。用于无日历场景与算法基准。 */
     static WorkingTimeCalculator continuous() {
         return new WorkingTimeCalculator() {
@@ -60,6 +73,16 @@ public interface WorkingTimeCalculator {
             @Override
             public Instant subtractWorking(Instant finish, Duration working, Long calendarId) {
                 return finish.minus(working);
+            }
+
+            @Override
+            public long workingMinutesBetween(Instant from, Instant to, Long calendarId) {
+                java.util.Objects.requireNonNull(from, "from");
+                java.util.Objects.requireNonNull(to, "to");
+                if (!to.isAfter(from)) {
+                    return 0;
+                }
+                return Duration.between(from, to).toMinutes();
             }
         };
     }
