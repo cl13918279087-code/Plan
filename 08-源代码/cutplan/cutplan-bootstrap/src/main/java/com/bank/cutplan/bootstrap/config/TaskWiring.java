@@ -1,5 +1,7 @@
 package com.bank.cutplan.bootstrap.config;
 
+import com.bank.cutplan.application.report.ReportService;
+import com.bank.cutplan.application.schedule.BaselineDiffService;
 import com.bank.cutplan.application.task.DependencyCommandService;
 import com.bank.cutplan.application.task.EditLockService;
 import com.bank.cutplan.application.task.TaskCommandService;
@@ -161,5 +163,13 @@ public class TaskWiring {
                                            DependencyRepository depRepo,
                                            PlanCalendarRepository calendarRepo) {
         return new TaskPathService(taskRepo, planRepo, depRepo, calendarRepo);
+    }
+
+    /** 内置报告入口（S-17b）：四张只读报告，偏差看板复用基线对比服务。 */
+    @Bean
+    public ReportService reportService(TaskRepository taskRepo,
+                                       PlanRepository planRepo,
+                                       BaselineDiffService baselineDiffService) {
+        return new ReportService(taskRepo, planRepo, baselineDiffService);
     }
 }
