@@ -4,7 +4,9 @@ import com.bank.cutplan.adapter.web.common.ApiResponse;
 import com.bank.cutplan.adapter.web.common.TraceIdFilter;
 import com.bank.cutplan.adapter.web.ws.PlanEvent;
 import com.bank.cutplan.adapter.web.ws.PlanEventBus;
+import com.bank.cutplan.application.schedule.BaselineDiffService;
 import com.bank.cutplan.application.schedule.BaselineService;
+import com.bank.cutplan.schedule.domain.model.BaselineDiff;
 import com.bank.cutplan.schedule.domain.model.Baseline;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -29,10 +32,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class BaselineController {
 
     private final BaselineService baselineService;
+    private final BaselineDiffService diffService;
     private final PlanEventBus eventBus;
 
-    public BaselineController(BaselineService baselineService, PlanEventBus eventBus) {
+    public BaselineController(BaselineService baselineService, BaselineDiffService diffService,
+                              PlanEventBus eventBus) {
         this.baselineService = baselineService;
+        this.diffService = diffService;
         this.eventBus = eventBus;
     }
 
@@ -77,6 +83,18 @@ public class BaselineController {
         Baseline baseline = baselineService.snapshot(planId, baselineId);
         return ApiResponse.ok(new SnapshotResponse(baseline.id(), baseline.baselineNo(),
             baseline.taskCount(), baseline.status(), baseline.snapshot()), TraceIdFilter.current());
+    }
+
+    /**
+     * 基线对比（需求 V2.0 · 4.18.1~4.18.2）。
+     *
+     * <p>不传 baselineId 用当前生效基线；传了（含已撤销的历史基线）就比那一条。
+     * 没有基线时由服务抛 E30222，不能在这里兜成一份空结果。
+     */
+    @GetMapping("/diff")
+    public ApiResponse<BaselineDiff> diff(@PathVariable long planId,
+                                         @RequestParam(required = false) Long baselineId) {
+        return ApiResponse.ok(diffService.compare(planId, baselineId), TraceIdFilter.current());
     }
 
     private static long parseUser(String userId) {

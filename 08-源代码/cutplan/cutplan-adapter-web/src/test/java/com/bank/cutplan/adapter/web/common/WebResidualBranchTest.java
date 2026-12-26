@@ -147,7 +147,8 @@ class WebResidualBranchTest {
         PlanEventBus bus = new PlanEventBus();
         when(baselineService.publish(eq(1024L), anyLong(), any())).thenReturn(
             new BaselineService.BaselinePublished(11L, 1, 20, null));
-        mvc(new BaselineController(baselineService, bus))
+        mvc(new BaselineController(baselineService,
+            mock(com.bank.cutplan.application.schedule.BaselineDiffService.class), bus))
             .perform(post("/api/v1/plans/1024/baselines"))
             .andExpect(status().isOk());
         verify(baselineService).publish(1024L, 0L, null);

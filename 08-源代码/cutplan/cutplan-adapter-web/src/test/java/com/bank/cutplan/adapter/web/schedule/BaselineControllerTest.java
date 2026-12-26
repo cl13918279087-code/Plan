@@ -12,7 +12,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.bank.cutplan.adapter.web.ws.PlanEventBus;
+import com.bank.cutplan.application.schedule.BaselineDiffService;
 import com.bank.cutplan.application.schedule.BaselineService;
+import com.bank.cutplan.schedule.domain.model.BaselineDiff;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,14 +33,17 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class BaselineControllerTest {
 
     private BaselineService service;
+    private BaselineDiffService diffService;
     private PlanEventBus eventBus;
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         service = org.mockito.Mockito.mock(BaselineService.class);
+        diffService = org.mockito.Mockito.mock(BaselineDiffService.class);
         eventBus = new PlanEventBus();
-        mockMvc = MockMvcBuilders.standaloneSetup(new BaselineController(service, eventBus)).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(
+            new BaselineController(service, diffService, eventBus)).build();
     }
 
     @Test
@@ -108,6 +113,35 @@ class BaselineControllerTest {
         mockMvc.perform(get("/api/v1/plans/1024/baselines/77/snapshot"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.snapshot").value("{\"tasks\":[]}"));
+    }
+
+    @Test
+    @DisplayName("基线对比：不传 baselineId 时以 null 交给服务取生效基线，汇总字段原样透出")
+    void diffWithoutBaselineIdUsesActive() throws Exception {
+        BaselineDiff diff = new BaselineDiff(12L, 2, List.of(),
+            new BaselineDiff.Summary(3, 1, 1, 0, -10, 30, 2, 40, 10));
+        when(diffService.compare(eq(1024L), eq(null))).thenReturn(diff);
+
+        mockMvc.perform(get("/api/v1/plans/1024/baselines/diff"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.baselineId").value(12))
+            .andExpect(jsonPath("$.data.summary.affectedCount").value(2))
+            .andExpect(jsonPath("$.data.summary.projectFinishDeviationMinutes").value(30))
+            .andExpect(jsonPath("$.data.summary.selfMinutes").value(10));
+        verify(diffService).compare(1024L, null);
+    }
+
+    @Test
+    @DisplayName("基线对比：传了 baselineId 就按主键比，不偷换成生效基线")
+    void diffWithBaselineIdPassesItThrough() throws Exception {
+        when(diffService.compare(eq(1024L), eq(11L)))
+            .thenReturn(new BaselineDiff(11L, 1, List.of(),
+                new BaselineDiff.Summary(1, 0, 0, 0, 0, 0, 0, 0, 0)));
+
+        mockMvc.perform(get("/api/v1/plans/1024/baselines/diff").param("baselineId", "11"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.baselineNo").value(1));
+        verify(diffService).compare(1024L, 11L);
     }
 
     @Test

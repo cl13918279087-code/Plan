@@ -80,7 +80,9 @@ class ParamDegradationContractTest {
         when(service.publish(eq(1024L), eq(1001L), isNull()))
             .thenReturn(new BaselineService.BaselinePublished(77L, 3, 42, null));
 
-        mvc(new BaselineController(service, new PlanEventBus()))
+        mvc(new BaselineController(service,
+            mock(com.bank.cutplan.application.schedule.BaselineDiffService.class),
+            new PlanEventBus()))
             .perform(post("/api/v1/plans/1024/baselines")
                 .header("X-User-Id", " 1001 ")
                 .contentType(MediaType.APPLICATION_JSON))
@@ -96,7 +98,9 @@ class ParamDegradationContractTest {
         when(service.publish(eq(1024L), eq(0L), isNull()))
             .thenReturn(new BaselineService.BaselinePublished(77L, 3, 42, null));
 
-        mvc(new BaselineController(service, new PlanEventBus()))
+        mvc(new BaselineController(service,
+            mock(com.bank.cutplan.application.schedule.BaselineDiffService.class),
+            new PlanEventBus()))
             .perform(post("/api/v1/plans/1024/baselines")
                 .header("X-User-Id", "u-1001")
                 .contentType(MediaType.APPLICATION_JSON))
