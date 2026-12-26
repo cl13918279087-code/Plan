@@ -97,7 +97,8 @@ public class TaskCommandService {
         taskRepo.markSummary(cmd.parentPk(), true);
         reindex(plan.id(), cmd.parentPk());
         // 约束只在新建时可设（更新命令无约束字段），操作人记在这里，检查器才有「谁定的」
-        auditConstraintAndLock(task, operatorId, cmd.constraintType() != null, false, false);
+        auditConstraintAndLock(task, operatorId, cmd.constraintType() != null, false, false,
+            false);
         return new TaskCreated(task.id(), task.taskId().value(), task.wbsCode().value(),
             task.version());
     }
@@ -171,10 +172,15 @@ public class TaskCommandService {
         if (cmd.timeLocked() != null) {
             task.lockTime(cmd.timeLocked());
         }
+        // 截止日期（需求 4.24）：独立于排程约束，只写字段不动约束/排程/事件
+        boolean deadlineChanged = cmd.deadline() != null;
+        if (deadlineChanged) {
+            task.changeDeadline(cmd.deadline());
+        }
 
         taskRepo.save(task);
         auditConstraintAndLock(task, operatorId, manualTime, cmd.timeLocked() != null,
-            manualTime);
+            manualTime, deadlineChanged);
         return new TaskUpdated(task.id(), task.wbsCode().value(), task.version(), task.planId());
     }
 
@@ -223,9 +229,10 @@ public class TaskCommandService {
      * 只写 {@code after_data} 的键，值不落人名，避免把可变字段当历史快照。
      */
     private void auditConstraintAndLock(Task task, Long operatorId, boolean constraintChanged,
-                                       boolean lockChanged, boolean manualTime) {
+                                       boolean lockChanged, boolean manualTime,
+                                       boolean deadlineChanged) {
         if (operatorId == null || operatorId <= 0
-            || (!constraintChanged && !lockChanged && !manualTime)) {
+            || (!constraintChanged && !lockChanged && !manualTime && !deadlineChanged)) {
             return;
         }
         Map<String, Object> after = new LinkedHashMap<>();
@@ -238,6 +245,9 @@ public class TaskCommandService {
         }
         if (lockChanged) {
             after.put("timeLocked", "changed");
+        }
+        if (deadlineChanged) {
+            after.put("deadline", "changed");
         }
         auditLog.write(new AuditEntry(task.planId(), AuditAction.TASK_CHANGE, "TASK",
             String.valueOf(task.id()), Map.of(), after, operatorId, AuditEntry.RESULT_SUCCESS));

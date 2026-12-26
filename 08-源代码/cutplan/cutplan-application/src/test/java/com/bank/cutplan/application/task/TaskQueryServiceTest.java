@@ -178,11 +178,25 @@ class TaskQueryServiceTest {
     }
 
     @Test
+    @DisplayName("截止日期透出：视图原样带出 deadline，未设时为 null（不是 1970）")
+    void nodeCarriesDeadline() {
+        Task withDeadline = task("000001", null, "1", 1);
+        withDeadline.changeDeadline(T0.plusSeconds(43_200));
+        taskRepo.save(withDeadline);
+        taskRepo.save(task("000002", null, "2", 2));
+
+        List<TaskQueryService.TaskNode> nodes = service.children(PLAN_ID, null);
+
+        assertThat(nodes.get(0).deadline()).isEqualTo(T0.plusSeconds(43_200));
+        assertThat(nodes.get(1).deadline()).isNull();
+    }
+
+    @Test
     @DisplayName("executorIds 为 null：视图归一成空列表（可空性不能漏给前端）")
     void nodeNormalisesNullExecutors() {
         TaskQueryService.TaskNode node = new TaskQueryService.TaskNode(
             1L, "000001", null, "1", 1, "任务", null, null, null, null,
-            0, "MINUTE", false, false, "NOT_STARTED", 0, null, null, 0, false);
+            0, "MINUTE", false, false, "NOT_STARTED", 0, null, null, 0, false, null);
 
         assertThat(node.executorIds()).isEmpty();
     }

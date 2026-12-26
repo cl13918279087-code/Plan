@@ -19,6 +19,7 @@ import java.time.Instant;
  * @param planFinish     新计划结束
  * @param confirmFinished 已完工任务改时间时的二次确认
  * @param timeLocked     锁定/解锁时间
+ * @param deadline       新截止日期（需求 4.24，独立于排程约束；不参与排程）
  */
 public record UpdateTaskCommand(
     int version,
@@ -31,6 +32,7 @@ public record UpdateTaskCommand(
     Instant planStart,
     Instant planFinish,
     boolean confirmFinished,
-    Boolean timeLocked
+    Boolean timeLocked,
+    Instant deadline
 ) {
 }

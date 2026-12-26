@@ -210,11 +210,13 @@ public class TaskController {
         Instant planStart,
         Instant planFinish,
         boolean confirmFinished,
-        Boolean timeLocked
+        Boolean timeLocked,
+        Instant deadline
     ) {
         UpdateTaskCommand toCommand() {
             return new UpdateTaskCommand(version, name, durationValue, durationUnit,
-                ownerId, stageId, systemId, planStart, planFinish, confirmFinished, timeLocked);
+                ownerId, stageId, systemId, planStart, planFinish, confirmFinished, timeLocked,
+                deadline);
         }
     }
 

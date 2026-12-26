@@ -286,7 +286,7 @@ class TaskCommandServiceTest {
             TaskCommandService.TaskCreated created = service.create(cmd(null, "旧名"), OPERATOR);
 
             service.update(created.taskPk(), new UpdateTaskCommand(0, "新名", 90,
-                DurationUnit.MINUTE, null, null, null, null, null, false, null));
+                DurationUnit.MINUTE, null, null, null, null, null, false, null, null));
 
             Task task = taskRepo.findById(created.taskPk()).orElseThrow();
             assertThat(task.name()).isEqualTo("新名");
@@ -300,7 +300,7 @@ class TaskCommandServiceTest {
 
             assertThatThrownBy(() -> service.update(created.taskPk(),
                 new UpdateTaskCommand(99, "新名", null, null, null, null, null, null, null,
-                    false, null)))
+                    false, null, null)))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).code())
                 .isEqualTo(ErrorCode.E30220);
@@ -314,7 +314,7 @@ class TaskCommandServiceTest {
             TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
 
             service.update(created.taskPk(), new UpdateTaskCommand(0, null, 120,
-                DurationUnit.MINUTE, null, null, null, T0, T0.plusSeconds(7200), false, null));
+                DurationUnit.MINUTE, null, null, null, T0, T0.plusSeconds(7200), false, null, null));
 
             assertThat(taskRepo.findById(created.taskPk()).orElseThrow()
                 .duration().minutes()).isEqualTo(120);
@@ -326,10 +326,10 @@ class TaskCommandServiceTest {
             TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
             Instant start = Instant.parse("2026-12-21T03:30:00Z");   // 周一 11:30（当地）
             service.update(created.taskPk(), new UpdateTaskCommand(0, null, null, null, null,
-                null, null, start, start.plusSeconds(3600), false, null), OPERATOR);
+                null, null, start, start.plusSeconds(3600), false, null, null), OPERATOR);
 
             service.update(created.taskPk(), new UpdateTaskCommand(0, null, 60,
-                DurationUnit.MINUTE, null, null, null, null, null, false, null), OPERATOR);
+                DurationUnit.MINUTE, null, null, null, null, null, false, null, null), OPERATOR);
 
             Task task = taskRepo.findById(created.taskPk()).orElseThrow();
             assertThat(task.planTime().start()).as("开始是人工钉住的").isEqualTo(start);
@@ -346,13 +346,13 @@ class TaskCommandServiceTest {
             Instant start = Instant.parse("2026-12-21T03:30:00Z");
             TimeRange original = TimeRange.of(start, start.plusSeconds(1800));
             service.update(created.taskPk(), new UpdateTaskCommand(0, null, null, null, null,
-                null, null, start, original.finish(), false, null), OPERATOR);
+                null, null, start, original.finish(), false, null, null), OPERATOR);
             Task manual = taskRepo.findById(created.taskPk()).orElseThrow();
             manual.markScheduledTime();
             taskRepo.save(manual);
 
             service.update(created.taskPk(), new UpdateTaskCommand(0, null, 60,
-                DurationUnit.MINUTE, null, null, null, null, null, false, null), OPERATOR);
+                DurationUnit.MINUTE, null, null, null, null, null, false, null, null), OPERATOR);
 
             Task task = taskRepo.findById(created.taskPk()).orElseThrow();
             assertThat(task.planTime()).isEqualTo(original);
@@ -364,7 +364,7 @@ class TaskCommandServiceTest {
             TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
 
             service.update(created.taskPk(), new UpdateTaskCommand(0, null, null, null, null,
-                null, null, T0, T0.plusSeconds(3600), false, null), OPERATOR);
+                null, null, T0, T0.plusSeconds(3600), false, null, null), OPERATOR);
 
             Task task = taskRepo.findById(created.taskPk()).orElseThrow();
             assertThat(task.constraintType()).isEqualTo(ConstraintType.MSO);
@@ -381,7 +381,7 @@ class TaskCommandServiceTest {
             TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
 
             service.update(created.taskPk(), new UpdateTaskCommand(0, null, null, null, null,
-                null, null, T0, T0.plusSeconds(3600), false, null), OPERATOR);
+                null, null, T0, T0.plusSeconds(3600), false, null, null), OPERATOR);
 
             assertThat(audits).hasSize(1);
             com.bank.cutplan.shared.audit.AuditEntry e = audits.get(0);
@@ -396,7 +396,7 @@ class TaskCommandServiceTest {
             TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
 
             service.update(created.taskPk(), new UpdateTaskCommand(0, null, 30,
-                DurationUnit.MINUTE, null, null, null, null, null, false, null), OPERATOR);
+                DurationUnit.MINUTE, null, null, null, null, null, false, null, null), OPERATOR);
 
             Task task = taskRepo.findById(created.taskPk()).orElseThrow();
             assertThat(task.constraintType()).isEqualTo(ConstraintType.ASAP);
@@ -411,7 +411,7 @@ class TaskCommandServiceTest {
 
             assertThatThrownBy(() -> service.update(created.taskPk(),
                 new UpdateTaskCommand(0, null, null, null, null, null, null, null,
-                    T0.plusSeconds(60), false, null)))
+                    T0.plusSeconds(60), false, null, null)))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).code())
                 .isEqualTo(ErrorCode.E30225);
@@ -424,7 +424,7 @@ class TaskCommandServiceTest {
 
             assertThatThrownBy(() -> service.update(created.taskPk(),
                 new UpdateTaskCommand(3, "我的新名", null, null, null, null, null, null, null,
-                    false, null), OPERATOR))
+                    false, null, null), OPERATOR))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(e -> assertThat(((BusinessException) e).data())
                     .isInstanceOfSatisfying(TaskConflictPayload.class, payload -> {
@@ -446,7 +446,7 @@ class TaskCommandServiceTest {
 
             assertThatThrownBy(() -> service.update(created.taskPk(),
                 new UpdateTaskCommand(0, "我的新名", null, null, null, null, null, null, null,
-                    false, null), OPERATOR))
+                    false, null, null), OPERATOR))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).code())
                 .isEqualTo(ErrorCode.E30221);
@@ -462,7 +462,7 @@ class TaskCommandServiceTest {
                 java.time.Duration.ofSeconds(30));
 
             service.update(created.taskPk(), new UpdateTaskCommand(0, "新名", null, null, null,
-                null, null, null, null, false, null), OPERATOR);
+                null, null, null, null, false, null, null), OPERATOR);
 
             assertThat(taskRepo.findById(created.taskPk()).orElseThrow().name()).isEqualTo("新名");
         }
@@ -647,7 +647,7 @@ class TaskCommandServiceTest {
             TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
 
             service.update(created.taskPk(), new UpdateTaskCommand(0, null, null, null, 33L,
-                11L, 22L, null, null, false, true), OPERATOR);
+                11L, 22L, null, null, false, true, null), OPERATOR);
 
             Task saved = taskRepo.findById(created.taskPk()).orElseThrow();
             assertThat(saved.ownerId()).isEqualTo(33L);
@@ -662,7 +662,7 @@ class TaskCommandServiceTest {
             TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
 
             service.update(created.taskPk(), new UpdateTaskCommand(0, null, 75, null, null,
-                null, null, null, null, false, null), OPERATOR);
+                null, null, null, null, false, null, null), OPERATOR);
 
             Task saved = taskRepo.findById(created.taskPk()).orElseThrow();
             assertThat(saved.duration().minutes()).isEqualTo(75);
@@ -674,7 +674,7 @@ class TaskCommandServiceTest {
         void updateNullPk() {
             assertThatThrownBy(() -> service.update(null,
                 new UpdateTaskCommand(0, "新名", null, null, null, null, null, null, null,
-                    false, null), OPERATOR))
+                    false, null, null), OPERATOR))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).code())
                 .isEqualTo(ErrorCode.E30222);
@@ -758,11 +758,11 @@ class TaskCommandServiceTest {
             TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
 
             service.update(created.taskPk(), new UpdateTaskCommand(0, "只改名", null, null,
-                null, null, null, null, null, false, null), OPERATOR);
+                null, null, null, null, null, false, null, null), OPERATOR);
             assertThat(audits).as("没碰锁定不该产生「锁定人」").isEmpty();
 
             service.update(created.taskPk(), new UpdateTaskCommand(0, null, null, null,
-                null, null, null, null, null, false, true), OPERATOR);
+                null, null, null, null, null, false, true, null), OPERATOR);
 
             assertThat(audits).hasSize(1);
             com.bank.cutplan.shared.audit.AuditEntry e = audits.get(0);
@@ -770,6 +770,42 @@ class TaskCommandServiceTest {
             assertThat(e.targetId()).isEqualTo(String.valueOf(created.taskPk()));
             assertThat(e.operatorId()).isEqualTo(OPERATOR);
             assertThat(e.afterData()).containsOnlyKeys("timeLocked");
+        }
+
+        @Test
+        @DisplayName("设截止日期：只写 deadline 键，不动约束/计划时间/锁定")
+        void updateDeadlineAuditsDeadlineKeyOnly() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            Task before = taskRepo.findById(created.taskPk()).orElseThrow();
+
+            service.update(created.taskPk(), new UpdateTaskCommand(0, null, null, null,
+                null, null, null, null, null, false, null, T0.plusSeconds(7200)), OPERATOR);
+
+            Task after = taskRepo.findById(created.taskPk()).orElseThrow();
+            assertThat(after.deadline()).isEqualTo(T0.plusSeconds(7200));
+            assertThat(after.constraintType()).as("截止不是约束，不许顺手改约束类型")
+                .isEqualTo(before.constraintType());
+            assertThat(after.constraintDate()).isNull();
+            assertThat(after.planTime()).isEqualTo(before.planTime());
+            assertThat(after.isTimeLocked()).isFalse();
+            assertThat(audits).hasSize(1);
+            assertThat(audits.get(0).afterData()).containsOnlyKeys("deadline");
+        }
+
+        @Test
+        @DisplayName("不带截止日期的更新：截止保持原值，且不产生 deadline 审计键")
+        void updateWithoutDeadlineKeepsIt() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            service.update(created.taskPk(), new UpdateTaskCommand(0, null, null, null,
+                null, null, null, null, null, false, null, T0.plusSeconds(7200)), OPERATOR);
+            audits.clear();
+
+            service.update(created.taskPk(), new UpdateTaskCommand(0, "改名", null, null,
+                null, null, null, null, null, false, null, null), OPERATOR);
+
+            assertThat(taskRepo.findById(created.taskPk()).orElseThrow().deadline())
+                .isEqualTo(T0.plusSeconds(7200));
+            assertThat(audits).as("null 表示本次不改，不能当成清空").isEmpty();
         }
     }
 
