@@ -807,6 +807,62 @@ class TaskCommandServiceTest {
                 .isEqualTo(T0.plusSeconds(7200));
             assertThat(audits).as("null 表示本次不改，不能当成清空").isEmpty();
         }
+
+        @Test
+        @DisplayName("清空截止日期（L-89）：专门入口只写 deadline=cleared 审计，字段真变 null")
+        void clearDeadlineWritesClearedAuditKeyOnly() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            TaskCommandService.TaskUpdated set = service.update(created.taskPk(),
+                new UpdateTaskCommand(0, null, null, null,
+                    null, null, null, null, null, false, null, T0.plusSeconds(7200)), OPERATOR);
+            audits.clear();
+            Task before = taskRepo.findById(created.taskPk()).orElseThrow();
+
+            TaskCommandService.TaskUpdated cleared =
+                service.clearDeadline(created.taskPk(), set.version(), OPERATOR);
+
+            Task after = taskRepo.findById(created.taskPk()).orElseThrow();
+            assertThat(after.deadline()).as("清空后截止日期真为 null").isNull();
+            assertThat(after.constraintDate()).as("清空不是约束变更").isNull();
+            assertThat(after.constraintType()).isEqualTo(before.constraintType());
+            assertThat(after.planTime()).isEqualTo(before.planTime());
+            assertThat(after.isTimeLocked()).isFalse();
+            assertThat(cleared.version()).isEqualTo(after.version());
+            assertThat(audits).hasSize(1);
+            assertThat(audits.get(0).afterData())
+                .containsOnlyKeys("deadline").containsEntry("deadline", "cleared");
+        }
+
+        @Test
+        @DisplayName("清空截止日期：版本过期报 E30220，不静默按新值覆盖")
+        void clearDeadlineRejectsStaleVersion() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            service.update(created.taskPk(), new UpdateTaskCommand(0, null, null, null,
+                null, null, null, null, null, false, null, T0.plusSeconds(7200)), OPERATOR);
+            audits.clear();
+
+            assertThatThrownBy(() -> service.clearDeadline(created.taskPk(), 0 - 1, OPERATOR))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code()).isEqualTo(ErrorCode.E30220);
+            assertThat(taskRepo.findById(created.taskPk()).orElseThrow().deadline())
+                .as("被拒后截止日期不能被清").isEqualTo(T0.plusSeconds(7200));
+            assertThat(audits).isEmpty();
+        }
+
+        @Test
+        @DisplayName("清空截止日期：本来就是空时幂等、零审计、版本不变")
+        void clearDeadlineWhenAlreadyNullIsNoop() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            Task before = taskRepo.findById(created.taskPk()).orElseThrow();
+
+            TaskCommandService.TaskUpdated again =
+                service.clearDeadline(created.taskPk(), before.version(), OPERATOR);
+
+            Task after = taskRepo.findById(created.taskPk()).orElseThrow();
+            assertThat(after.deadline()).isNull();
+            assertThat(again.version()).isEqualTo(before.version());
+            assertThat(audits).as("没东西可清就不该编一条 cleared 审计").isEmpty();
+        }
     }
 
     // ------------------------------------------------------------------

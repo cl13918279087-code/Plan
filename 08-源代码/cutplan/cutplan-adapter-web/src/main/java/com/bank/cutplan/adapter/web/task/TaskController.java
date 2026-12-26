@@ -30,6 +30,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -112,6 +113,24 @@ public class TaskController {
             commandService.update(taskPk, req.toCommand(), parseUser(userId));
         // 广播放在控制器而不是服务层：服务层是领域事务的边界，
         // 让它依赖「谁在线」这种展示层概念，会把应用层拖进传输协议里
+        eventBus.publish(updated.planId(), PlanEvent.TASK_UPDATED, PlanEvent.payload(
+            "taskPk", updated.taskPk(), "version", updated.version(),
+            "operatorId", userId == null ? "" : userId));
+        return ApiResponse.ok(updated, TraceIdFilter.current());
+    }
+
+    /**
+     * 显式清空截止日期（需求 V2.0 · 4.24，切片 S-14e，补 L-89）。
+     *
+     * <p>PATCH 的 null 在 A-03 里是「本次不改」，清空不能靠传 null 猜；这里走专门入口，
+     * 乐观锁 version 必填（与 A-03 同口径），事件同 A-03 推 TASK_UPDATED。
+     */
+    @DeleteMapping("/tasks/{taskPk}/deadline")
+    public ApiResponse<Object> clearDeadline(@PathVariable Long taskPk,
+                                             @RequestHeader(value = "X-User-Id", required = false) String userId,
+                                             @RequestParam int version) {
+        TaskCommandService.TaskUpdated updated =
+            commandService.clearDeadline(taskPk, version, parseUser(userId));
         eventBus.publish(updated.planId(), PlanEvent.TASK_UPDATED, PlanEvent.payload(
             "taskPk", updated.taskPk(), "version", updated.version(),
             "operatorId", userId == null ? "" : userId));

@@ -98,7 +98,7 @@ public class TaskCommandService {
         reindex(plan.id(), cmd.parentPk());
         // 约束只在新建时可设（更新命令无约束字段），操作人记在这里，检查器才有「谁定的」
         auditConstraintAndLock(task, operatorId, cmd.constraintType() != null, false, false,
-            false);
+            null);
         return new TaskCreated(task.id(), task.taskId().value(), task.wbsCode().value(),
             task.version());
     }
@@ -180,7 +180,7 @@ public class TaskCommandService {
 
         taskRepo.save(task);
         auditConstraintAndLock(task, operatorId, manualTime, cmd.timeLocked() != null,
-            manualTime, deadlineChanged);
+            manualTime, deadlineAuditValue(deadlineChanged));
         return new TaskUpdated(task.id(), task.wbsCode().value(), task.version(), task.planId());
     }
 
@@ -204,6 +204,33 @@ public class TaskCommandService {
     }
 
     /**
+     * 显式清空任务截止日期（需求 V2.0 · 4.24，切片 S-14e，补 L-89）。
+     *
+     * <p>PATCH 的 null 表示「本次不改」，清空是一个显式动作、必须有专门入口——
+     * 否则「传了 null 就是想清空」与「没传这个字段」在协议上无法区分。
+     * 只写字段并留痕（{@code after_data.deadline=cleared}），不动约束、排程与时间来源；
+     * 本来就是空时是无副作用的空操作（不保存、不写审计），乐观锁照旧校验。
+     */
+    @Transactional
+    public TaskUpdated clearDeadline(Long taskPk, int version, Long operatorId) {
+        Task task = loadTask(taskPk);
+        loadEditablePlan(task.planId());
+        lockService.assertNotLockedByOther(taskPk, operatorId == null ? null
+            : String.valueOf(operatorId));
+        if (task.version() != version) {
+            throw new BusinessException(ErrorCode.E30220)
+                .withData(TaskConflictPayload.of(task, version));
+        }
+        if (task.deadline() == null) {
+            return new TaskUpdated(task.id(), task.wbsCode().value(), task.version(), task.planId());
+        }
+        task.changeDeadline(null);
+        taskRepo.save(task);
+        auditConstraintAndLock(task, operatorId, false, false, false, "cleared");
+        return new TaskUpdated(task.id(), task.wbsCode().value(), task.version(), task.planId());
+    }
+
+    /**
      * 删除任务及其整棵子树（软删）。
      *
      * @return 受影响（被软删）的任务数
@@ -220,6 +247,11 @@ public class TaskCommandService {
         return affected;
     }
 
+    /** 截止日期审计口径：只在真改了/真清了时写，没动就是 null（不占分支）。 */
+    private static String deadlineAuditValue(boolean changed) {
+        return changed ? "changed" : null;
+    }
+
     /**
      * 约束/锁定谁定的，只能靠审计回溯（{@code sch_task} 无操作人列），检查器据此回填
      * 「约束操作人 / 锁定人」（需求 4.15.1，切片 S-08e）。
@@ -230,9 +262,9 @@ public class TaskCommandService {
      */
     private void auditConstraintAndLock(Task task, Long operatorId, boolean constraintChanged,
                                        boolean lockChanged, boolean manualTime,
-                                       boolean deadlineChanged) {
+                                       String deadlineValue) {
         if (operatorId == null || operatorId <= 0
-            || (!constraintChanged && !lockChanged && !manualTime && !deadlineChanged)) {
+            || (!constraintChanged && !lockChanged && !manualTime && deadlineValue == null)) {
             return;
         }
         Map<String, Object> after = new LinkedHashMap<>();
@@ -246,8 +278,8 @@ public class TaskCommandService {
         if (lockChanged) {
             after.put("timeLocked", "changed");
         }
-        if (deadlineChanged) {
-            after.put("deadline", "changed");
+        if (deadlineValue != null) {
+            after.put("deadline", deadlineValue);
         }
         auditLog.write(new AuditEntry(task.planId(), AuditAction.TASK_CHANGE, "TASK",
             String.valueOf(task.id()), Map.of(), after, operatorId, AuditEntry.RESULT_SUCCESS));

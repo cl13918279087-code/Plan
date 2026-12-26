@@ -127,6 +127,35 @@ class TaskControllerWriteTest {
     }
 
     @Test
+    @DisplayName("清空截止日期（L-89）：version 传到服务层，事件推 TASK_UPDATED 到结果的计划")
+    void clearDeadlinePassesVersionAndBroadcasts() throws Exception {
+        when(commandService.clearDeadline(88L, 3, 5001L))
+            .thenReturn(new TaskCommandService.TaskUpdated(88L, "1.3", 5, 7L));
+
+        mockMvc.perform(delete("/api/v1/tasks/88/deadline")
+                .header("X-User-Id", "5001")
+                .param("version", "3"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.version").value(5));
+
+        verify(commandService).clearDeadline(88L, 3, 5001L);
+        assertThat(eventWire(7L, PlanEvent.TASK_UPDATED))
+            .contains("\"taskPk\":88").contains("\"version\":5");
+    }
+
+    @Test
+    @DisplayName("清空截止日期：缺 version 被拒，不调服务层（乐观锁入口保护）")
+    void clearDeadlineRequiresVersion() throws Exception {
+        mockMvc.perform(delete("/api/v1/tasks/88/deadline").header("X-User-Id", "5001"))
+            .andExpect(status().isBadRequest());
+
+        verify(commandService, org.mockito.Mockito.never())
+            .clearDeadline(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyInt(),
+                any());
+        assertThat(bus.currentSeq(7L)).isZero();
+    }
+
+    @Test
     @DisplayName("A-03 更新：缺 version 被校验拦住（并发校验的入口保护）")
     void updateRequiresVersion() throws Exception {
         mockMvc.perform(patch("/api/v1/tasks/88")
