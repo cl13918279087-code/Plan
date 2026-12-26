@@ -1,9 +1,13 @@
 package com.bank.cutplan.bootstrap.config;
 
 import com.bank.cutplan.application.meta.CustomFieldService;
+import com.bank.cutplan.application.meta.CustomFieldValueService;
 import com.bank.cutplan.formula.domain.repository.FormulaColumnRepository;
 import com.bank.cutplan.meta.domain.repository.CustomFieldRepository;
+import com.bank.cutplan.meta.domain.repository.TaskCustomValueRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
+import com.bank.cutplan.shared.audit.AuditLogRepository;
+import com.bank.cutplan.task.domain.repository.TaskRepository;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -25,5 +29,16 @@ public class MetaWiring {
                                                  PlanRepository planRepository,
                                                  FormulaColumnRepository formulaColumnRepository) {
         return new CustomFieldService(repository, planRepository, formulaColumnRepository);
+    }
+
+    /** 任务级取值服务（S-18c2）：校验用字段定义，审计写 audit_log。 */
+    @Bean
+    public CustomFieldValueService customFieldValueService(TaskCustomValueRepository valueRepository,
+                                                          CustomFieldRepository fieldRepository,
+                                                          TaskRepository taskRepository,
+                                                          PlanRepository planRepository,
+                                                          AuditLogRepository auditLog) {
+        return new CustomFieldValueService(valueRepository, fieldRepository, taskRepository,
+            planRepository, auditLog);
     }
 }
