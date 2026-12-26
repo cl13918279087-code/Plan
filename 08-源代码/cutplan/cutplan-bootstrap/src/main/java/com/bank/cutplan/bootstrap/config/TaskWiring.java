@@ -4,6 +4,7 @@ import com.bank.cutplan.application.task.DependencyCommandService;
 import com.bank.cutplan.application.task.EditLockService;
 import com.bank.cutplan.application.task.TaskCommandService;
 import com.bank.cutplan.application.task.TaskInspectionService;
+import com.bank.cutplan.application.task.TaskPathService;
 import com.bank.cutplan.application.task.TaskQueryService;
 import com.bank.cutplan.application.task.TaskStructureService;
 import com.bank.cutplan.infrastructure.plan.persistence.MyBatisPlanListRepository;
@@ -150,5 +151,14 @@ public class TaskWiring {
                                                        PlanCalendarRepository calendarRepo,
                                                        AuditLogRepository auditLog) {
         return new TaskInspectionService(taskRepo, planRepo, depRepo, calendarRepo, auditLog);
+    }
+
+    /** 任务路径分析入口（S-10 / S-10b）：与重算、检查器同源取数（整计划任务 + 依赖 + 同一时钟）。 */
+    @Bean
+    public TaskPathService taskPathService(TaskRepository taskRepo,
+                                           PlanRepository planRepo,
+                                           DependencyRepository depRepo,
+                                           PlanCalendarRepository calendarRepo) {
+        return new TaskPathService(taskRepo, planRepo, depRepo, calendarRepo);
     }
 }
