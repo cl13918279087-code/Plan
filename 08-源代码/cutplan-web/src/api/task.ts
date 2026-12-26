@@ -34,6 +34,26 @@ export function updateTask(taskPk: number, patch: Record<string, unknown>): Prom
   return request<unknown>({ url: `/tasks/${taskPk}`, method: 'PATCH', data: patch })
 }
 
+/**
+ * 4.14.2 实际时间动作（S-15b 的 `PATCH /tasks/{taskPk}/actual`）。
+ *
+ * <p>START/FINISH 是自动打点（时间取服务端时钟，不传 actualStart/actualFinish）；
+ * CORRECT 是人工修正，reason 必填（后端 E30227），两个时间传 null 表示清空。
+ */
+export type ActualAction = 'START' | 'FINISH' | 'CORRECT'
+
+export interface ActualPatch {
+  version: number
+  action: ActualAction
+  actualStart?: string | null
+  actualFinish?: string | null
+  reason?: string
+}
+
+export function patchActual(taskPk: number, patch: ActualPatch): Promise<unknown> {
+  return request<unknown>({ url: `/tasks/${taskPk}/actual`, method: 'PATCH', data: patch })
+}
+
 /** A-05：移动 / 升降级。 */
 export function moveTask(taskPk: number, newParentPk: number | null, newSortNo: number,
                          expectedVersion: number): Promise<unknown> {

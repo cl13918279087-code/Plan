@@ -12,7 +12,8 @@
 import { computed, ref, watch } from 'vue'
 import { EditLockError, VersionConflictError } from '@/api/client'
 import { createDependency, removeDependency } from '@/api/schedule'
-import { updateTask } from '@/api/task'
+import { patchActual, updateTask, type ActualAction, type ActualPatch } from '@/api/task'
+import { actualActions, validateCorrection } from '@/utils/actualView'
 import EditLockHint from '@/components/gantt/EditLockHint.vue'
 import TaskInspectorPanel from '@/components/gantt/TaskInspectorPanel.vue'
 import TaskPathPanel from '@/components/gantt/TaskPathPanel.vue'
@@ -69,6 +70,17 @@ const conflictNotice = ref('')
 const lockConflict = ref<LockView | null>(null)
 /** 载入时的字段基线：三列弹窗的「当前值」列靠它，抽屉自身只负责记住它。 */
 const baseSnapshot = ref<Record<string, unknown>>({})
+
+/** 实际执行（4.14.2）的态：声明在切换 watcher 之前——immediate 回调在 setup 里就跑。 */
+const actualBusy = ref(false)
+const actualError = ref('')
+const correctOpen = ref(false)
+const correctForm = ref({ actualStart: '', actualFinish: '', reason: '' })
+
+const actualState = computed(() => actualActions({
+  status: task.value?.status ?? '',
+  progress: task.value?.progress ?? 0,
+}))
 
 const { acquire: acquireLock, release: releaseLock } = useEditLock()
 
@@ -130,6 +142,9 @@ watch(() => props.taskPk, (pk, previousPk) => {
   error.value = ''
   conflictNotice.value = ''
   lockConflict.value = null
+  actualError.value = ''
+  correctOpen.value = false
+  correctForm.value = { actualStart: '', actualFinish: '', reason: '' }
   if (previousPk !== null && previousPk !== undefined && previousPk !== pk) {
     void releaseLock(previousPk)
   }
@@ -278,6 +293,62 @@ async function dropDependency(predPk: number): Promise<void> {
     emit('saved', self.taskPk)
   } catch (e) {
     error.value = messageOf(e)
+  }
+}
+
+/**
+ * 实际时间（4.14.2）：开始 / 完成是自动打点（时间取服务端时钟），修正走同一条 PATCH。
+ *
+ * <p>成功后只 emit saved：外层会整棵重载，版本号随之刷新。
+ * 这里不把 {@code TaskUpdated} 当任务快照 merge 进 store——它只有 taskPk/version，
+ * 合并进去会把只有四个字段的半个对象冒充成任务（名称、日期全丢），界面直接空白。
+ */
+
+function openCorrection(): void {
+  actualError.value = ''
+  correctForm.value = { actualStart: '', actualFinish: '', reason: '' }
+  correctOpen.value = true
+}
+
+async function submitActual(action: ActualAction): Promise<void> {
+  const t = task.value
+  if (!t || actualBusy.value) {
+    return
+  }
+  if (action === 'START' && !actualState.value.canStart) {
+    return
+  }
+  if (action === 'FINISH' && !actualState.value.canFinish) {
+    return
+  }
+  const payload: ActualPatch = { version: t.version, action }
+  if (action === 'CORRECT') {
+    const input = {
+      reason: correctForm.value.reason,
+      actualStart: fromLocalInput(correctForm.value.actualStart),
+      actualFinish: fromLocalInput(correctForm.value.actualFinish),
+    }
+    const problem = validateCorrection(input)
+    if (problem) {
+      actualError.value = problem
+      return
+    }
+    payload.actualStart = input.actualStart
+    payload.actualFinish = input.actualFinish
+    payload.reason = input.reason.trim()
+  }
+  actualBusy.value = true
+  actualError.value = ''
+  try {
+    await patchActual(t.taskPk, payload)
+    if (action === 'CORRECT') {
+      correctOpen.value = false
+    }
+    emit('saved', t.taskPk)
+  } catch (e) {
+    actualError.value = messageOf(e)
+  } finally {
+    actualBusy.value = false
   }
 }
 
@@ -430,6 +501,46 @@ function messageOf(e: unknown): string {
       <p v-else class="deps__empty">无后继</p>
     </section>
 
+    <section class="actual">
+      <h4 class="deps__title">实际执行（{{ task.progress }}%）</h4>
+      <div class="actual__row">
+        <button class="btn" type="button" data-test="actual-start"
+          :disabled="actualBusy || !actualState.canStart"
+          @click="submitActual('START')">开始</button>
+        <button class="btn" type="button" data-test="actual-finish"
+          :disabled="actualBusy || !actualState.canFinish"
+          @click="submitActual('FINISH')">完成</button>
+        <button class="btn btn--ghost" type="button" data-test="actual-correct"
+          :disabled="actualBusy" @click="openCorrection">修正</button>
+      </div>
+
+      <div v-if="correctOpen" class="actual__dialog" data-test="actual-dialog">
+        <label class="field">
+          <span class="field__label">实际开始</span>
+          <input v-model="correctForm.actualStart" class="input" type="datetime-local"
+            data-test="actual-start-input">
+        </label>
+        <label class="field">
+          <span class="field__label">实际完成</span>
+          <input v-model="correctForm.actualFinish" class="input" type="datetime-local"
+            data-test="actual-finish-input">
+        </label>
+        <label class="field">
+          <span class="field__label">修正原因（必填，进审计）</span>
+          <textarea v-model="correctForm.reason" class="input" rows="2" maxlength="500"
+            data-test="actual-reason" />
+        </label>
+        <div class="actual__row">
+          <button class="btn" type="button" data-test="actual-cancel"
+            @click="correctOpen = false">取消</button>
+          <button class="btn btn--primary" type="button" data-test="actual-submit"
+            :disabled="actualBusy" @click="submitActual('CORRECT')">提交修正</button>
+        </div>
+      </div>
+
+      <p v-if="actualError" class="error" data-test="actual-error">{{ actualError }}</p>
+    </section>
+
     <p v-if="lockConflict" class="lock-row" data-test="lock-row">
       <EditLockHint :lock="lockConflict" />
       <span class="muted">可先查看，等对方释放后再保存。</span>
@@ -469,6 +580,29 @@ function messageOf(e: unknown): string {
   border-left: 1px solid #dfe3e8;
   box-shadow: -2px 0 8px rgba(0, 0, 0, 0.06);
   z-index: 30;
+}
+
+.actual {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid #eef0f3;
+}
+
+.actual__row {
+  display: flex;
+  gap: 8px;
+}
+
+.actual__dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid #dfe3e8;
+  border-radius: 4px;
+  background: #fafbfc;
 }
 
 .lock-row {

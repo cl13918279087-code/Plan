@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest'
+import { actualActions, validateCorrection } from '@/utils/actualView'
+
+/**
+ * 实际时间展示层口径（S-15c）。
+ *
+ * <p>只钉「静默出错」的分支：已完成判定漏一边会放出一个必被 E30229 挡回的点，
+ * 原因空白放行会让一条无原因的审计记录落库（4.14.2 要求注明原因）。
+ */
+describe('actualView', () => {
+  it('未开始/进行中都可打点', () => {
+    expect(actualActions({ status: 'NOT_STARTED', progress: 0 }))
+      .toEqual({ canStart: true, canFinish: true })
+    expect(actualActions({ status: 'IN_PROGRESS', progress: 42 }))
+      .toEqual({ canStart: true, canFinish: true })
+  })
+
+  it('状态或进度任一说已完成就都禁用（不能只信 progress）', () => {
+    expect(actualActions({ status: 'FINISHED', progress: 0 }))
+      .toEqual({ canStart: false, canFinish: false })
+    expect(actualActions({ status: 'IN_PROGRESS', progress: 100 }))
+      .toEqual({ canStart: false, canFinish: false })
+  })
+
+  it('空白原因（含全空格）不通过', () => {
+    expect(validateCorrection({ reason: '   ', actualStart: null, actualFinish: null }))
+      .toBe('修正原因不能为空')
+  })
+
+  it('原因超 500 字不通过（与后端 @Size 同口径，前后空格不算字数）', () => {
+    expect(validateCorrection({ reason: '啊'.repeat(500), actualStart: null, actualFinish: null }))
+      .toBe('')
+    expect(validateCorrection({ reason: `  ${'啊'.repeat(501)}`, actualStart: null, actualFinish: null }))
+      .toBe('修正原因不能超过 500 字')
+  })
+
+  it('实际开始晚于实际完成不通过（同时给两项时才判）', () => {
+    expect(validateCorrection({
+      reason: '补录', actualStart: '2026-12-20T02:00:00.000Z', actualFinish: '2026-12-20T01:00:00.000Z',
+    })).toBe('实际开始不能晚于实际完成')
+    expect(validateCorrection({
+      reason: '补录', actualStart: '2026-12-20T02:00:00.000Z', actualFinish: null,
+    })).toBe('')
+  })
+})

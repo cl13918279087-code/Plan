@@ -17,6 +17,7 @@ import type { TaskConflictPayload, TaskVO } from '@/types'
  */
 
 const mockUpdate = vi.fn()
+const mockPatchActual = vi.fn()
 const mockCreateDep = vi.fn()
 const mockRemoveDep = vi.fn()
 const mockAcquire = vi.fn()
@@ -31,6 +32,7 @@ vi.mock('@/api/lock', () => ({
 
 vi.mock('@/api/task', () => ({
   updateTask: (...args: unknown[]) => mockUpdate(...args),
+  patchActual: (...args: unknown[]) => mockPatchActual(...args),
 }))
 
 vi.mock('@/api/schedule', () => ({
@@ -314,5 +316,76 @@ describe('TaskDrawer', () => {
     await flushPromises()
     expect(wrapper.find('[data-test="save"]').exists()).toBe(true)
     expect(wrapper.emitted('highlight')?.at(-1)).toEqual([[]])
+  })
+
+  it('点「开始」发自动打点（只带 version+action，不传时间）并通知外层刷新', async () => {
+    seed([task()])
+    mockPatchActual.mockResolvedValue({ taskPk: 1000, wbsCode: '1', version: 4, planId: 1 })
+    const wrapper = mountDrawer()
+
+    await wrapper.find('[data-test="actual-start"]').trigger('click')
+    await flushPromises()
+
+    expect(mockPatchActual).toHaveBeenCalledWith(1000, { version: 3, action: 'START' })
+    expect(wrapper.emitted('saved')?.[0]).toEqual([1000])
+    // 返回的 TaskUpdated 不是任务快照：store 里不能变成只有 4 个字段的半个任务
+    expect(useTaskStore().get(1000)?.name).toBe('切换数据库')
+  })
+
+  it('已完成任务两个打点按钮都禁用', () => {
+    seed([task({ status: 'FINISHED', progress: 100 })])
+    const wrapper = mountDrawer()
+
+    expect((wrapper.find('[data-test="actual-start"]').element as HTMLButtonElement).disabled)
+      .toBe(true)
+    expect((wrapper.find('[data-test="actual-finish"]').element as HTMLButtonElement).disabled)
+      .toBe(true)
+    expect((wrapper.find('[data-test="actual-correct"]').element as HTMLButtonElement).disabled)
+      .toBe(false)
+  })
+
+  it('修正弹窗：原因空白只报错不提交（4.14.2 原因必填）', async () => {
+    seed([task({ status: 'IN_PROGRESS', progress: 50 })])
+    const wrapper = mountDrawer()
+
+    await wrapper.find('[data-test="actual-correct"]').trigger('click')
+    await wrapper.find('[data-test="actual-start-input"]').setValue('2026-12-20T09:00')
+    await wrapper.find('[data-test="actual-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(mockPatchActual).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="actual-error"]').text()).toContain('修正原因不能为空')
+    // 弹窗不关：关掉等于把用户填的两个时间丢了
+    expect(wrapper.find('[data-test="actual-dialog"]').exists()).toBe(true)
+  })
+
+  it('修正提交带 reason 与 ISO 时间，成功后关弹窗；服务端拒绝时留在弹窗显示原因', async () => {
+    seed([task({ status: 'IN_PROGRESS', progress: 50 })])
+    mockPatchActual.mockRejectedValueOnce(new ValidationError('E30228', '服务端：开始晚于完成', 400, ''))
+    const wrapper = mountDrawer()
+
+    await wrapper.find('[data-test="actual-correct"]').trigger('click')
+    await wrapper.find('[data-test="actual-start-input"]').setValue('2026-12-20T09:00')
+    await wrapper.find('[data-test="actual-finish-input"]').setValue('2026-12-20T10:30')
+    await wrapper.find('[data-test="actual-reason"]').setValue('  系统故障，补录  ')
+    await wrapper.find('[data-test="actual-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="actual-error"]').text()).toContain('服务端：开始晚于完成')
+    expect(wrapper.find('[data-test="actual-dialog"]').exists()).toBe(true)
+    // 原因前后空格不能进审计
+    expect(mockPatchActual.mock.calls[0][1].reason).toBe('系统故障，补录')
+
+    mockPatchActual.mockResolvedValueOnce({ taskPk: 1000, version: 5, planId: 1 })
+    await wrapper.find('[data-test="actual-submit"]').trigger('click')
+    await flushPromises()
+
+    const payload = mockPatchActual.mock.calls[1][1]
+    expect(payload.action).toBe('CORRECT')
+    expect(payload.reason).toBe('系统故障，补录')
+    // datetime-local 按浏览器本地时区转 ISO，不能把无时区的字串直接发给后端
+    expect(payload.actualStart).toBe(new Date('2026-12-20T09:00').toISOString())
+    expect(payload.actualFinish).toBe(new Date('2026-12-20T10:30').toISOString())
+    expect(wrapper.find('[data-test="actual-dialog"]').exists()).toBe(false)
   })
 })
