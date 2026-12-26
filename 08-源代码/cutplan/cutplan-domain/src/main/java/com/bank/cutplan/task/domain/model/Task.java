@@ -49,6 +49,8 @@ public class Task {
     private Instant constraintDate;
     /** 截止日期（需求 4.24）：只做校验与预警，**不参与排程**，与约束（FNLT 等）解耦。 */
     private Instant deadline;
+    private Instant actualStart;
+    private Instant actualFinish;
     private TimeSource timeSource;
     private Long timeSourceBy;
     private Instant timeSourceAt;
@@ -310,6 +312,86 @@ public class Task {
         this.timeSource = TimeSource.SCHEDULED;
         this.timeSourceBy = null;
         this.timeSourceAt = null;
+    }
+
+    // ------------------------------------------------------------------
+    // 实际时间（需求 V2.0 §4.14.2 / Q20：自动打点 + 允许修正）
+    // ------------------------------------------------------------------
+
+    /**
+     * 自动打点：责任人点「开始」。
+     *
+     * <p>状态机随之自动推进（未开始/受阻 → 进行中，进度至少 1%），与 §4.14.3
+     * 「0% 未开始、1–99% 进行中」一致：只改状态不改进度会留下「进行中但 0%」的自相矛盾数据。
+     *
+     * <p>已完成的任务不允许重新打点：完成时间与 100% 是一组事实，重开须走
+     * {@link #correctActual}（带原因、进审计），而不是悄悄把终态改回去。
+     */
+    public void recordActualStart(Instant at) {
+        Objects.requireNonNull(at, "at");
+        ensureNotSummary("实际时间");
+        if (status == TaskStatus.DONE) {
+            throw new BusinessException(ErrorCode.E30229);
+        }
+        if (actualFinish != null && at.isAfter(actualFinish)) {
+            throw new BusinessException(ErrorCode.E30228);
+        }
+        this.actualStart = at;
+        if (status == TaskStatus.NOT_STARTED || status == TaskStatus.BLOCKED) {
+            this.status = TaskStatus.IN_PROGRESS;
+        }
+        if (status == TaskStatus.IN_PROGRESS && progress < 1) {
+            this.progress = 1;
+        }
+    }
+
+    /**
+     * 自动打点：责任人点「完成」。状态推到已完成、进度 100%。
+     *
+     * <p>没有实际开始也能直接点完成（现实中常有人事后补录）：此时 actualStart 留空，
+     * 不拿完成时间去编一个起点——编出来的「实际工期 0 分钟」比空值更难识破。
+     */
+    public void recordActualFinish(Instant at) {
+        Objects.requireNonNull(at, "at");
+        ensureNotSummary("实际时间");
+        if (status == TaskStatus.CANCELLED) {
+            throw new BusinessException(ErrorCode.E10001, "已取消的任务不能记录实际完成");
+        }
+        if (status == TaskStatus.DONE) {
+            throw new BusinessException(ErrorCode.E30229);
+        }
+        if (actualStart != null && at.isBefore(actualStart)) {
+            throw new BusinessException(ErrorCode.E30228);
+        }
+        this.actualFinish = at;
+        this.status = TaskStatus.DONE;
+        this.progress = 100;
+    }
+
+    /**
+     * 人工修正实际开始/完成（Q20：允许修正，修正必填原因并进审计）。
+     *
+     * <p>传 null 表示清掉该打点；只改时间不动状态——修正是「时间记错了」，
+     * 不是「任务又开始了/没做完」。原因的非空校验放在领域里，避免应用层漏判。
+     */
+    public void correctActual(Instant start, Instant finish, String reason) {
+        ensureNotSummary("实际时间");
+        if (reason == null || reason.isBlank()) {
+            throw new BusinessException(ErrorCode.E30227);
+        }
+        if (start != null && finish != null && finish.isBefore(start)) {
+            throw new BusinessException(ErrorCode.E30228);
+        }
+        this.actualStart = start;
+        this.actualFinish = finish;
+    }
+
+    public Instant actualStart() {
+        return actualStart;
+    }
+
+    public Instant actualFinish() {
+        return actualFinish;
     }
 
     // ------------------------------------------------------------------
@@ -584,6 +666,8 @@ public class Task {
         t.constraintType = s.constraintType() == null ? ConstraintType.ASAP : s.constraintType();
         t.constraintDate = s.constraintDate();
         t.deadline = s.deadline();
+        t.actualStart = s.actualStart();
+        t.actualFinish = s.actualFinish();
         t.timeSource = s.timeSource() == null ? TimeSource.SCHEDULED : s.timeSource();
         t.timeSourceBy = s.timeSourceBy();
         t.timeSourceAt = s.timeSourceAt();
@@ -638,6 +722,9 @@ public class Task {
         c.executorIds = new ArrayList<>(this.executorIds);
         c.version = this.version;
         c.deletedAt = this.deletedAt;
+        c.deadline = this.deadline;
+        c.actualStart = this.actualStart;
+        c.actualFinish = this.actualFinish;
         return c;
     }
 }

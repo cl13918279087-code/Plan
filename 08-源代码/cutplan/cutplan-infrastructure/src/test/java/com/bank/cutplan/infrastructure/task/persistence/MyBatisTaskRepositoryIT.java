@@ -144,6 +144,39 @@ class MyBatisTaskRepositoryIT {
     }
 
     @Nested
+    @DisplayName("实际时间（需求 4.14.2，S-15a）")
+    class ActualTime {
+
+        @Test
+        @DisplayName("真库往返：打点写入、修正覆盖、清空写 NULL")
+        void actualTimeRoundTrip() {
+            Task t = newTask("42", null, "42", 1);
+            Instant s1 = Instant.parse("2026-12-26T01:00:00Z");
+            Instant f1 = Instant.parse("2026-12-26T03:00:00Z");
+            t.recordActualStart(s1);
+            Long pk = repo.save(t);
+            session.commit();
+            Task loaded = repo.findById(pk).orElseThrow();
+            assertThat(loaded.actualStart()).isEqualTo(s1);
+            assertThat(loaded.actualFinish()).isNull();
+
+            loaded.recordActualFinish(f1);
+            repo.save(loaded);
+            session.commit();
+            Task done = repo.findById(pk).orElseThrow();
+            assertThat(done.actualFinish()).isEqualTo(f1);
+            assertThat(done.status()).isEqualTo(com.bank.cutplan.task.domain.model.TaskStatus.DONE);
+
+            done.correctActual(null, null, "打点是误触，两处都清掉");
+            repo.save(done);
+            session.commit();
+            Task cleared = repo.findById(pk).orElseThrow();
+            assertThat(cleared.actualStart()).isNull();
+            assertThat(cleared.actualFinish()).isNull();
+        }
+    }
+
+    @Nested
     @DisplayName("清空计划时间（撤销首次排程，L-81）")
     class ClearSchedule {
 

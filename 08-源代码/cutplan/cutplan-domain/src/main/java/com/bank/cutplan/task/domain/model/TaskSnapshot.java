@@ -39,7 +39,11 @@ public record TaskSnapshot(
     int version,
     Instant deletedAt,
     /** 截止日期（需求 4.24）；追加在末尾以免打乱既有位置参数。 */
-    Instant deadline
+    Instant deadline,
+    /** 实际开始（需求 4.14.2）；追加在末尾，语义同 deadline。 */
+    Instant actualStart,
+    /** 实际完成（需求 4.14.2）。 */
+    Instant actualFinish
 ) {
 
     public TaskSnapshot {
