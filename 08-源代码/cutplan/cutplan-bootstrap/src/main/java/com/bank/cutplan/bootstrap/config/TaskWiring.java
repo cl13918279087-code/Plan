@@ -20,6 +20,7 @@ import com.bank.cutplan.task.domain.repository.TaskIdSequenceRepository;
 import com.bank.cutplan.task.domain.repository.TaskIdVoidRepository;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
 import com.bank.cutplan.task.domain.service.DurationAggregator;
+import com.bank.cutplan.task.domain.service.ProgressAggregator;
 import com.bank.cutplan.task.domain.service.HierarchyValidator;
 import com.bank.cutplan.task.domain.service.TaskIdGenerator;
 import com.bank.cutplan.task.domain.service.WbsOrchestrator;
@@ -82,6 +83,11 @@ public class TaskWiring {
     @Bean
     public DurationAggregator durationAggregator(TaskRepository taskRepo) {
         return new DurationAggregator(taskRepo);
+    }
+
+    @Bean
+    public ProgressAggregator progressAggregator(TaskRepository taskRepo) {
+        return new ProgressAggregator(taskRepo);
     }
 
     @Bean

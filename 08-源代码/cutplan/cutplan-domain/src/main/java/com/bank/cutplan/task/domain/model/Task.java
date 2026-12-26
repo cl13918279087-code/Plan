@@ -318,9 +318,14 @@ public class Task {
         this.calendarId = calendarId;
     }
 
-    /** 推进执行状态。进度与状态的一致性由调用方（应用层）保证，不在此互相推导。 */
+    /**
+     * 推进执行状态。进度与状态的一致性由调用方（应用层）保证，不在此互相推导。
+     *
+     * <p>汇总任务的进度由子任务按工期加权派生（ProgressAggregator），自身只读（V2.0 §4.14.4）。
+     */
     public void changeStatus(TaskStatus newStatus, int newProgress) {
         Objects.requireNonNull(newStatus, "newStatus");
+        ensureNotSummary("进度");
         if (newProgress < 0 || newProgress > 100) {
             throw new BusinessException(ErrorCode.E10001, "进度必须在 0–100 之间");
         }

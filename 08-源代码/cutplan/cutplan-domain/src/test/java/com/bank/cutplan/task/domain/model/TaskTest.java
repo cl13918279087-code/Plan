@@ -189,6 +189,15 @@ class TaskTest {
         }
 
         @Test
+        void 汇总任务不可直改进度() {
+            task.markSummary(true);
+            assertThat(codeOf(() ->
+                task.changeStatus(TaskStatus.IN_PROGRESS, 50)))
+                .isEqualTo(ErrorCode.E30204);
+            assertThat(task.progress()).isEqualTo(0);
+        }
+
+        @Test
         void 里程碑工期必须是零() {
             task.markMilestone(true);
             assertThat(codeOf(() ->
