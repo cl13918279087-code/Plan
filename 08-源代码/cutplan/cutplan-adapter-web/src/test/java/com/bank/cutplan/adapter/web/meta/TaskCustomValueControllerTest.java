@@ -101,6 +101,19 @@ class TaskCustomValueControllerTest {
     }
 
     @Test
+    @DisplayName("PUT：未带 X-User-Id 时操作人为 0（不写审计），不报错")
+    void saveWithoutUserHeader() throws Exception {
+        CustomFieldValueService service = mock(CustomFieldValueService.class);
+        when(service.save(eq(7L), eq(9001L), anyMap(), eq(0L))).thenReturn(Map.of());
+
+        mvc(service).perform(put(BASE)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"a\":\"b\"}"))
+            .andExpect(status().isOk());
+        verify(service).save(eq(7L), eq(9001L), anyMap(), eq(0L));
+    }
+
+    @Test
     @DisplayName("GET：任务不属于本计划时 404 E30222")
     void listUnknownTask() throws Exception {
         CustomFieldValueService service = mock(CustomFieldValueService.class);

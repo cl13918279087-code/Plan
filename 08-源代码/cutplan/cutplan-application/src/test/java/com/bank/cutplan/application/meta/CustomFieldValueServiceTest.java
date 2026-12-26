@@ -265,6 +265,21 @@ class CustomFieldValueServiceTest {
     }
 
     @Test
+    @DisplayName("直接传 LocalDate 也归一化；请求体为 null 报 E30506；计划不存在报 E20002")
+    void datePassthroughNullBodyAndMissingPlan() {
+        define("day", CustomFieldType.DATE, optional());
+
+        assertThat(service.save(PLAN_ID, TASK_PK, Map.of("day", LocalDate.of(2026, 12, 27)), OPERATOR))
+            .containsEntry("day", LocalDate.of(2026, 12, 27));
+        assertThatThrownBy(() -> service.save(PLAN_ID, TASK_PK, null, OPERATOR))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30506);
+        assertThatThrownBy(() -> service.save(999L, TASK_PK, Map.of("day", "2026-12-27"), OPERATOR))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E20002);
+    }
+
+    @Test
     @DisplayName("list：从未录入返回空表；任务不存在报 E30222")
     void listReadsEmptyWhenAbsent() {
         define("a", CustomFieldType.TEXT, optional());

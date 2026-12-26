@@ -126,4 +126,15 @@ class TaskCustomValueRepositoryIT {
             TASK_PK);
         assertThat(text).isEqualTo("{}");
     }
+
+    @Test
+    @DisplayName("库中为 json null 时读成空表；save(null) 写回 {} 不报错")
+    void jsonNullAndNullMap() throws Exception {
+        exec("INSERT INTO task_custom_value (task_pk, plan_id, values) VALUES (" + TASK_PK
+            + ", " + PLAN_ID + ", 'null'::jsonb)");
+
+        assertThat(repo.findByTask(TASK_PK)).isEmpty();
+        repo.save(TASK_PK, PLAN_ID, null);
+        assertThat(repo.findByTask(TASK_PK)).isEmpty();
+    }
 }
