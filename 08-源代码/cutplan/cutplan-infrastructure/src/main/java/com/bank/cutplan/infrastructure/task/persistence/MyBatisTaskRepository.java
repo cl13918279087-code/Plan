@@ -110,6 +110,20 @@ public class MyBatisTaskRepository implements TaskRepository {
     }
 
     @Override
+    public List<ScheduleDerived> findScheduleDerived(List<Long> taskPks) {
+        if (taskPks == null || taskPks.isEmpty()) {
+            return List.of();
+        }
+        Long[] ids = taskPks.toArray(new Long[0]);
+        List<ScheduleDerived> out = new ArrayList<>();
+        for (TaskMapper.DerivedRow row : mapper.findDerivedByPks(ids)) {
+            out.add(new ScheduleDerived(row.id, Boolean.TRUE.equals(row.critical),
+                row.totalFloatMinutes));
+        }
+        return out;
+    }
+
+    @Override
     public int updateScheduleBatch(List<ScheduleUpdate> updates, long operatorId) {
         if (updates == null || updates.isEmpty()) {
             return 0;

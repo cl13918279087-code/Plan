@@ -86,6 +86,9 @@ public interface TaskMapper {
                            @Param("floats") Integer[] floats,
                            @Param("operatorId") Long operatorId);
 
+    /** 按主键批量读关键路径派生字段（S-05，需求 4.13.3）。 */
+    List<DerivedRow> findDerivedByPks(@Param("ids") Long[] ids);
+
     List<TaskRow> findSubtree(@Param("planId") Long planId, @Param("prefix") String prefix);
 
     String findWbsCode(@Param("id") Long id);
@@ -188,5 +191,17 @@ public interface TaskMapper {
         private static Instant toInstant(Timestamp ts) {
             return ts == null ? null : ts.toInstant();
         }
+    }
+
+    /**
+     * 派生字段读数行（S-05）：只接 id / is_critical / total_float_minutes。
+     *
+     * <p>不往 {@link TaskRow} 里加字段：那个行对象要转成领域快照，
+     * 而派生字段刻意不进领域模型（见 TaskRepository 的派生写接口注释）。
+     */
+    class DerivedRow {
+        public Long id;
+        public Boolean critical;
+        public Integer totalFloatMinutes;
     }
 }

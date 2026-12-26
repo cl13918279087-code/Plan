@@ -46,8 +46,17 @@ public record GanttWindow(
         int durationMinutes,
         int progress,
         String status,
-        int version
+        int version,
+        boolean isCritical,
+        Integer totalFloatMinutes
     ) {
+        /**
+         * 关键路径标红（S-05，需求 4.13.3）用的两个派生字段。
+         *
+         * <p>{@code isCritical} 只认落库值（重算时算出，不在查询时现算，4.13.2）；
+         * {@code totalFloatMinutes} 为 null 表示尚未计算，负值表示不可行（不得当关键）。
+         * 前端图例开关只管渲染，不改这两个值。
+         */
     }
 
     /** 视窗内的一条依赖。 */
@@ -56,7 +65,8 @@ public record GanttWindow(
         Long predecessorId,
         Long successorId,
         String depType,
-        int lagMinutes
+        int lagMinutes,
+        boolean isCritical
     ) {
     }
 }

@@ -58,6 +58,27 @@ public interface TaskRepository {
     int countByPlanWindow(Long planId, Instant windowStart, Instant windowEnd);
 
     /**
+     * 按主键批量取关键路径派生字段（S-05，需求 4.13.3）。
+     *
+     * <p>派生字段不落在 {@link Task} 领域模型上（S-03 刻意只走仓储旁路写），
+     * 甘特要在同一页里按主键一次取回，避免逐条查库。
+     * 返回的行不回填 {@code is_critical} 默认值：未排期任务 total_float 为 null。
+     *
+     * @param taskPks 任务主键；空集合直接返回空表，不发 SQL
+     */
+    List<ScheduleDerived> findScheduleDerived(List<Long> taskPks);
+
+    /**
+     * 一条派生字段读数。
+     *
+     * @param taskPk             任务主键
+     * @param critical           是否在关键路径上（TF=0）
+     * @param totalFloatMinutes  总时差（工作日分钟）；null=尚未计算，负值=不可行
+     */
+    record ScheduleDerived(Long taskPk, boolean critical, Integer totalFloatMinutes) {
+    }
+
+    /**
      * 批量写回重算结果（T-S2-10，UNNEST 一次提交）。
      *
      * <p>只写 {@code plan_start} / {@code plan_finish} / {@code duration_minutes}

@@ -349,6 +349,11 @@ class WbsOrchestratorTest {
                 }
 
                 @Override
+                public List<ScheduleDerived> findScheduleDerived(List<Long> taskPks) {
+                    throw new UnsupportedOperationException();
+                }
+
+                @Override
                 public int updateScheduleBatch(List<ScheduleUpdate> updates, long operatorId) {
                     throw new UnsupportedOperationException();
                 }

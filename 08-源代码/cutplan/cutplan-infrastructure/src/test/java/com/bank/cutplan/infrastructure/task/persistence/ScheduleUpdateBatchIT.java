@@ -120,6 +120,34 @@ class ScheduleUpdateBatchIT {
         assertThat(repo.updateDerivedBatch(List.of(), 1L)).isZero();
     }
 
+    @Test
+    @DisplayName("S-05 派生字段读回：真库按主键回传 is_critical / total_float，NULL 时差不当 0")
+    void findScheduleDerivedReadsStoredFlags() {
+        repo.updateDerivedBatch(List.of(
+            new TaskRepository.DerivedUpdate(t1, true, 0),
+            new TaskRepository.DerivedUpdate(t2, false, -30)), 7L);
+
+        List<TaskRepository.ScheduleDerived> rows =
+            repo.findScheduleDerived(List.of(t1, t2));
+
+        assertThat(rows).hasSize(2);
+        TaskRepository.ScheduleDerived first = rows.stream()
+            .filter(r -> r.taskPk().equals(t1)).findFirst().orElseThrow();
+        TaskRepository.ScheduleDerived second = rows.stream()
+            .filter(r -> r.taskPk().equals(t2)).findFirst().orElseThrow();
+        assertThat(first.critical()).isTrue();
+        assertThat(first.totalFloatMinutes()).isZero();
+        assertThat(second.critical()).isFalse();
+        assertThat(second.totalFloatMinutes()).isEqualTo(-30);
+
+        // 时差全为 NULL 的写回：读回仍是 null，不得被当 0（否则页面会把「未算」画成关键）
+        repo.updateDerivedBatch(List.of(
+            new TaskRepository.DerivedUpdate(t2, false, null)), 7L);
+        assertThat(repo.findScheduleDerived(List.of(t2)).get(0).totalFloatMinutes()).isNull();
+        assertThat(repo.findScheduleDerived(null)).isEmpty();
+        assertThat(repo.findScheduleDerived(List.of())).isEmpty();
+    }
+
     private static String column(long taskPk, String col) throws Exception {
         try (Connection c = DriverManager.getConnection(URL, USER, PASSWORD);
              Statement st = c.createStatement();

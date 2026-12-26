@@ -121,6 +121,22 @@ public class InMemoryTaskRepository implements TaskRepository {
         return windowTasks(planId, windowStart, windowEnd).size();
     }
 
+    /** 从已落库的派生字段读回（与 updateDerivedBatch 同源），能反映重算后的真实值。 */
+    @Override
+    public List<ScheduleDerived> findScheduleDerived(List<Long> taskPks) {
+        if (taskPks == null || taskPks.isEmpty()) {
+            return List.of();
+        }
+        List<ScheduleDerived> out = new ArrayList<>();
+        for (Long pk : taskPks) {
+            DerivedUpdate u = derived.get(pk);
+            if (u != null) {
+                out.add(new ScheduleDerived(pk, u.critical(), u.totalFloatMinutes()));
+            }
+        }
+        return out;
+    }
+
     /** 视窗内的任务：与视窗有交集的（跨边界的也要，用户最想看的就是它）。 */
     private List<Task> windowTasks(Long planId, java.time.Instant windowStart,
                                    java.time.Instant windowEnd) {

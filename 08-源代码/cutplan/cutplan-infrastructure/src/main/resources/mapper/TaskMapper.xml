@@ -165,6 +165,24 @@
     WHERE t.id = u.id <include refid="notDeletedOfT"/>
   </update>
 
+  <!--
+    按主键批量读关键路径派生字段（S-05，需求 4.13.3）：一次 ANY 数组，不逐条查库。
+    is_critical 列 NOT NULL DEFAULT false，读出时仍兜底：老库或未来加列期间可能为 NULL。
+    total_float_minutes 保持可为 NULL（未排期/尚未计算），不在此处当 0。
+  -->
+  <resultMap id="DerivedRowMap" type="com.bank.cutplan.infrastructure.task.persistence.TaskMapper$DerivedRow">
+    <id column="id" property="id"/>
+    <result column="is_critical" property="critical"/>
+    <result column="total_float_minutes" property="totalFloatMinutes"/>
+  </resultMap>
+
+  <select id="findDerivedByPks" resultMap="DerivedRowMap">
+    SELECT id, is_critical, total_float_minutes FROM task
+    WHERE id = ANY(
+      CAST(#{ids,typeHandler=com.bank.cutplan.infrastructure.task.persistence.PgArrayTypeHandler} AS bigint[])
+    ) <include refid="notDeleted"/>
+  </select>
+
   <!-- prefix 由调用方拼成 "1.2." 形式，末尾带点避免 1.2 误匹配 1.20 -->
   <select id="findSubtree" resultMap="TaskRowMap">
     SELECT <include refid="cols"/> FROM task

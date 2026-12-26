@@ -10,8 +10,10 @@ import com.bank.cutplan.task.domain.repository.DependencyRepository;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -72,7 +74,17 @@ public class GanttQueryService {
         List<GanttWindow.GanttTask> ganttTasks = new ArrayList<>(tasks.size());
         for (Task task : tasks) {
             pks.add(task.id());
-            ganttTasks.add(toGanttTask(task));
+        }
+        // S-05（4.13.3）：关键路径派生字段一次按主键取回，不在查询时现算时差
+        Map<Long, TaskRepository.ScheduleDerived> derived = loadDerived(pks);
+        Set<Long> criticalPks = new HashSet<>();
+        for (Task task : tasks) {
+            TaskRepository.ScheduleDerived d = derived.get(task.id());
+            GanttWindow.GanttTask row = toGanttTask(task, d);
+            if (row.isCritical()) {
+                criticalPks.add(task.id());
+            }
+            ganttTasks.add(row);
         }
 
         List<GanttWindow.GanttDependency> dependencies = new ArrayList<>();
@@ -80,22 +92,41 @@ public class GanttQueryService {
             // 只回两端都在本页的依赖：另一端不在，前端本来就画不出这条线
             if (pks.contains(dependency.predecessorId())
                 && pks.contains(dependency.successorId())) {
+                // 关键连线：两端都在关键路径上。是否「驱动」的那条边留给路径分析（S-10），
+                // 甘特只做标红渲染，不另算一套驱动判定。
+                boolean depCritical = criticalPks.contains(dependency.predecessorId())
+                    && criticalPks.contains(dependency.successorId());
                 dependencies.add(new GanttWindow.GanttDependency(dependency.id(),
                     dependency.predecessorId(), dependency.successorId(),
-                    dependency.depType(), dependency.lagMinutes()));
+                    dependency.depType(), dependency.lagMinutes(), depCritical));
             }
         }
 
         return new GanttWindow(plan.id(), ganttTasks, dependencies, total, safePage, safeSize);
     }
 
-    private static GanttWindow.GanttTask toGanttTask(Task task) {
+    private static GanttWindow.GanttTask toGanttTask(Task task,
+                                                      TaskRepository.ScheduleDerived derived) {
         return new GanttWindow.GanttTask(task.id(), task.taskId().value(), task.parentId(),
             task.wbsCode().value(), task.wbsCode().level(), task.isSummary(), task.isMilestone(),
             task.isTimeLocked(), task.name(),
             task.planTime() == null ? null : task.planTime().start(),
             task.planTime() == null ? null : task.planTime().finish(),
             task.duration() == null ? 0 : task.duration().minutes(), task.progress(),
-            task.status().name(), task.version());
+            task.status().name(), task.version(),
+            derived != null && derived.critical(),
+            derived == null ? null : derived.totalFloatMinutes());
+    }
+
+    /** 派生字段按主键取回；读不到（已删/未排期）的不补默认关键。 */
+    private Map<Long, TaskRepository.ScheduleDerived> loadDerived(Set<Long> pks) {
+        if (pks.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, TaskRepository.ScheduleDerived> map = new HashMap<>();
+        for (TaskRepository.ScheduleDerived d : taskRepo.findScheduleDerived(List.copyOf(pks))) {
+            map.put(d.taskPk(), d);
+        }
+        return map;
     }
 }

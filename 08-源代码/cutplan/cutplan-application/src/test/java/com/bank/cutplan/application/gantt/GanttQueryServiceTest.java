@@ -15,6 +15,7 @@ import com.bank.cutplan.task.domain.model.TimeRange;
 import com.bank.cutplan.task.domain.model.WbsCode;
 import com.bank.cutplan.task.domain.repository.InMemoryDependencyRepository;
 import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
+import com.bank.cutplan.task.domain.repository.TaskRepository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -172,6 +173,83 @@ class GanttQueryServiceTest {
         assertThat(window.tasks().get(0).planStart()).isNull();
         assertThat(window.tasks().get(0).planFinish()).isNull();
         assertThat(window.tasks().get(0).durationMinutes()).isZero();
+    }
+
+    @Test
+    @DisplayName("S-05 关键标红：落库的 isCritical/时差原样回传，未计算的时差为 null 不当 0")
+    void criticalFlagsAreReturnedAsStored() {
+        taskRepo.save(task(1L, "2026-12-20T01:00:00Z", "2026-12-20T02:00:00Z"));
+        taskRepo.save(task(2L, "2026-12-20T03:00:00Z", "2026-12-20T04:00:00Z"));
+        taskRepo.save(task(3L, "2026-12-20T05:00:00Z", "2026-12-20T06:00:00Z"));
+        taskRepo.updateDerivedBatch(List.of(
+            new TaskRepository.DerivedUpdate(1L, true, 0),
+            new TaskRepository.DerivedUpdate(2L, false, 120)), 1L);
+
+        GanttWindow window = service.load(PLAN_ID, WINDOW_START, WINDOW_END, 1, 100);
+
+        GanttWindow.GanttTask crit = window.tasks().get(0);
+        assertThat(crit.taskPk()).isEqualTo(1L);
+        assertThat(crit.isCritical()).isTrue();
+        assertThat(crit.totalFloatMinutes()).isZero();
+        GanttWindow.GanttTask nonCrit = window.tasks().get(1);
+        assertThat(nonCrit.isCritical()).isFalse();
+        assertThat(nonCrit.totalFloatMinutes()).isEqualTo(120);
+        // 任务 3 从未算过派生：不能补成关键，也不能把时差写 0
+        GanttWindow.GanttTask unknown = window.tasks().get(2);
+        assertThat(unknown.isCritical()).isFalse();
+        assertThat(unknown.totalFloatMinutes()).isNull();
+    }
+
+    @Test
+    @DisplayName("S-05 负时差（不可行）：不当关键路径标红，分钟数原样带出")
+    void negativeFloatIsNotCritical() {
+        taskRepo.save(task(1L, "2026-12-20T01:00:00Z", "2026-12-20T02:00:00Z"));
+        taskRepo.updateDerivedBatch(List.of(
+            new TaskRepository.DerivedUpdate(1L, false, -30)), 1L);
+
+        GanttWindow window = service.load(PLAN_ID, WINDOW_START, WINDOW_END, 1, 100);
+
+        assertThat(window.tasks().get(0).isCritical()).isFalse();
+        assertThat(window.tasks().get(0).totalFloatMinutes()).isEqualTo(-30);
+    }
+
+    @Test
+    @DisplayName("S-05 关键连线：只有两端都在关键路径上的依赖才标红")
+    void dependencyIsCriticalOnlyWhenBothEndpointsCritical() {
+        taskRepo.save(task(1L, "2026-12-20T01:00:00Z", "2026-12-20T02:00:00Z"));
+        taskRepo.save(task(2L, "2026-12-20T03:00:00Z", "2026-12-20T04:00:00Z"));
+        taskRepo.save(task(3L, "2026-12-20T05:00:00Z", "2026-12-20T06:00:00Z"));
+        depRepo.seed(1L, PLAN_ID, 1L, 2L, 0);
+        depRepo.seed(2L, PLAN_ID, 2L, 3L, 0);
+        taskRepo.updateDerivedBatch(List.of(
+            new TaskRepository.DerivedUpdate(1L, true, 0),
+            new TaskRepository.DerivedUpdate(2L, true, 0),
+            new TaskRepository.DerivedUpdate(3L, false, 60)), 1L);
+
+        GanttWindow window = service.load(PLAN_ID, WINDOW_START, WINDOW_END, 1, 100);
+
+        assertThat(window.dependencies()).hasSize(2);
+        assertThat(window.dependencies().get(0).isCritical()).isTrue();
+        assertThat(window.dependencies().get(1).isCritical()).isFalse();
+    }
+
+    @Test
+    @DisplayName("S-05 空视窗：页内无任务就不去查派生字段，也不得报错")
+    void emptyPageSkipsDerivedLookup() {
+        InMemoryTaskRepository strict = new InMemoryTaskRepository() {
+            @Override
+            public List<TaskRepository.ScheduleDerived> findScheduleDerived(List<Long> pks) {
+                throw new AssertionError("空页不应查派生字段");
+            }
+        };
+        GanttQueryService empty = new GanttQueryService(strict, depRepo,
+            id -> Optional.of(Plan.create("P-G", "甘特测试计划", "B-1",
+                TimeRange.of(WINDOW_START, WINDOW_END.plusSeconds(86400 * 3)), 1L)));
+
+        GanttWindow window = empty.load(PLAN_ID, WINDOW_START, WINDOW_END, 1, 100);
+
+        assertThat(window.tasks()).isEmpty();
+        assertThat(window.total()).isZero();
     }
 
     private static Task task(long pk, String start, String finish) {
