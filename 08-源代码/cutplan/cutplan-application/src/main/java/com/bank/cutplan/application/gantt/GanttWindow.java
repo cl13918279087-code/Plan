@@ -48,7 +48,8 @@ public record GanttWindow(
         String status,
         int version,
         boolean isCritical,
-        Integer totalFloatMinutes
+        Integer totalFloatMinutes,
+        boolean active
     ) {
         /**
          * 关键路径标红（S-05，需求 4.13.3）用的两个派生字段。

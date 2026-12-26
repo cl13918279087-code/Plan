@@ -192,11 +192,25 @@ class TaskQueryServiceTest {
     }
 
     @Test
+    @DisplayName("active 透出：停用任务 active=false，活动任务 active=true（前端置灰只认这个字段）")
+    void nodeCarriesActiveFlag() {
+        Task inactive = task("000001", null, "1", 1);
+        inactive.deactivate();
+        taskRepo.save(inactive);
+        taskRepo.save(task("000002", null, "2", 2));
+
+        List<TaskQueryService.TaskNode> nodes = service.children(PLAN_ID, null);
+
+        assertThat(nodes.get(0).active()).isFalse();
+        assertThat(nodes.get(1).active()).isTrue();
+    }
+
+    @Test
     @DisplayName("executorIds 为 null：视图归一成空列表（可空性不能漏给前端）")
     void nodeNormalisesNullExecutors() {
         TaskQueryService.TaskNode node = new TaskQueryService.TaskNode(
             1L, "000001", null, "1", 1, "任务", null, null, null, null,
-            0, "MINUTE", false, false, "NOT_STARTED", 0, null, null, 0, false, null);
+            0, "MINUTE", false, false, "NOT_STARTED", 0, null, null, 0, false, null, true);
 
         assertThat(node.executorIds()).isEmpty();
     }

@@ -115,7 +115,7 @@ public class GanttQueryService {
             task.duration() == null ? 0 : task.duration().minutes(), task.progress(),
             task.status().name(), task.version(),
             derived != null && derived.critical(),
-            derived == null ? null : derived.totalFloatMinutes());
+            derived == null ? null : derived.totalFloatMinutes(), task.active());
     }
 
     /** 派生字段按主键取回；读不到（已删/未排期）的不补默认关键。 */

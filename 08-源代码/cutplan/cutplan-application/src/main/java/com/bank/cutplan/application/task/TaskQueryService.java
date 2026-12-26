@@ -104,7 +104,7 @@ public class TaskQueryService {
             t.duration() == null ? 0 : t.duration().minutes(),
             t.durationUnit() == null ? "MINUTE" : t.durationUnit().name(),
             t.isMilestone(), t.isTimeLocked(), t.status().name(), t.progress(),
-            t.ownerId(), t.executorIds(), t.version(), hasChildren, t.deadline());
+            t.ownerId(), t.executorIds(), t.version(), hasChildren, t.deadline(), t.active());
     }
 
     /**
@@ -120,7 +120,7 @@ public class TaskQueryService {
         int durationMinutes, String durationUnit,
         boolean milestone, boolean timeLocked, String status, int progress,
         Long ownerId, List<Long> executorIds, int version, boolean hasChildren,
-        Instant deadline
+        Instant deadline, boolean active
     ) {
 
         public TaskNode {

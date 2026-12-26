@@ -201,6 +201,21 @@ class GanttQueryServiceTest {
     }
 
     @Test
+    @DisplayName("active 透出：停用任务在甘特里仍出现在视窗，但 active=false（前端置灰/依赖虚线认它）")
+    void inactiveTaskStaysInWindowWithActiveFalse() {
+        Task inactive = task(1L, "2026-12-20T01:00:00Z", "2026-12-20T02:00:00Z");
+        inactive.deactivate();
+        taskRepo.save(inactive);
+        taskRepo.save(task(2L, "2026-12-20T03:00:00Z", "2026-12-20T04:00:00Z"));
+
+        GanttWindow window = service.load(PLAN_ID, WINDOW_START, WINDOW_END, 1, 100);
+
+        assertThat(window.tasks()).hasSize(2);
+        assertThat(window.tasks().get(0).active()).isFalse();
+        assertThat(window.tasks().get(1).active()).isTrue();
+    }
+
+    @Test
     @DisplayName("S-05 负时差（不可行）：不当关键路径标红，分钟数原样带出")
     void negativeFloatIsNotCritical() {
         taskRepo.save(task(1L, "2026-12-20T01:00:00Z", "2026-12-20T02:00:00Z"));
