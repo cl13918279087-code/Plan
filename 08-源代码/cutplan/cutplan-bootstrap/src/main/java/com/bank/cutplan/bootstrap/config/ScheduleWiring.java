@@ -1,6 +1,7 @@
 package com.bank.cutplan.bootstrap.config;
 
 import com.bank.cutplan.application.schedule.BaselineService;
+import com.bank.cutplan.application.schedule.DerivedFieldRefresher;
 import com.bank.cutplan.application.schedule.ReschedulePorts;
 import com.bank.cutplan.application.schedule.RescheduleService;
 import com.bank.cutplan.application.schedule.ScheduleMetricsRecorder;
@@ -141,14 +142,23 @@ public class ScheduleWiring {
     }
 
     @Bean
+    public DerivedFieldRefresher derivedFieldRefresher(TaskRepository taskRepo,
+                                                       DependencyRepository depRepo,
+                                                       PlanRepository planRepo,
+                                                       PlanCalendarRepository calendarRepo) {
+        return new DerivedFieldRefresher(taskRepo, depRepo, planRepo, calendarRepo);
+    }
+
+    @Bean
     public UndoService undoService(ChangeSetRepository changeSetRepo,
                                    TaskRepository taskRepo,
                                    PreviewStore<UndoTicket> undoPreviewStore,
                                    AuditLogRepository auditLog,
+                                   DerivedFieldRefresher derivedFieldRefresher,
                                    @Value("${cutplan.undo.max-steps:20}") int maxSteps,
                                    @Value("${cutplan.undo.preview-ttl-seconds:180}")
                                    long previewTtlSeconds) {
-        return new UndoService(changeSetRepo, taskRepo, undoPreviewStore, auditLog, maxSteps,
-            Duration.ofSeconds(previewTtlSeconds));
+        return new UndoService(changeSetRepo, taskRepo, undoPreviewStore, auditLog,
+            derivedFieldRefresher, maxSteps, Duration.ofSeconds(previewTtlSeconds));
     }
 }

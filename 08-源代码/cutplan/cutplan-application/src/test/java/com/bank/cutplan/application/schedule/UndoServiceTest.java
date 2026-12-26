@@ -3,6 +3,9 @@ package com.bank.cutplan.application.schedule;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.bank.cutplan.plan.domain.Plan;
+import com.bank.cutplan.plan.domain.PlanStatus;
+import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
 import com.bank.cutplan.schedule.domain.model.ChangeField;
 import com.bank.cutplan.schedule.domain.model.ChangeItem;
 import com.bank.cutplan.schedule.domain.model.ChangeSet;
@@ -17,9 +20,11 @@ import com.bank.cutplan.task.domain.model.ChangeCause;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TaskId;
 import com.bank.cutplan.task.domain.model.DurationUnit;
-import com.bank.cutplan.task.domain.model.TimeRange;
 import com.bank.cutplan.task.domain.model.WbsCode;
+import com.bank.cutplan.task.domain.model.TimeRange;
+import com.bank.cutplan.task.domain.repository.InMemoryDependencyRepository;
 import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
+import com.bank.cutplan.task.domain.repository.TaskRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -40,11 +45,13 @@ class UndoServiceTest {
 
     private static final Long PLAN_ID = 1L;
     private static final Duration PREVIEW_TTL = Duration.ofMinutes(3);
+    private static final Long CALENDAR_ID = 77L;
 
     private InMemoryTaskRepository taskRepo;
     private InMemoryChangeSetRepository changeSetRepo;
     private InMemoryPreviewStore<com.bank.cutplan.schedule.domain.model.UndoTicket> ticketStore;
     private InMemoryAuditLogRepository auditLog;
+    private InMemoryDependencyRepository depRepo;
     private UndoService service;
     private Clock originalClock;
 
@@ -55,6 +62,7 @@ class UndoServiceTest {
         changeSetRepo = new InMemoryChangeSetRepository();
         ticketStore = new InMemoryPreviewStore<>();
         auditLog = new InMemoryAuditLogRepository();
+        depRepo = new InMemoryDependencyRepository();
         service = newService(20);
     }
 
@@ -401,13 +409,72 @@ class UndoServiceTest {
         assertThat(changeSetRepo.findById(result.undoChangeSetId())).isPresent();
     }
 
+    @Test
+    @DisplayName("S-03b：撤销回退后按落库后的真实时间刷新 is_critical/total_float（L-83）")
+    void undoRefreshesDerivedFields() {
+        // A→B、A→C、C→D；回退把 D 的完成时间提前 1 小时 ⇒ D 变关键，B 仍非关键 TF=60
+        seedTask(1L, 1, "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z");
+        seedTask(2L, 1, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        seedTask(3L, 1, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        seedTask(4L, 1, "2026-12-20T12:00:00Z", "2026-12-20T13:00:00Z");
+        depRepo.seed(1L, PLAN_ID, 1L, 2L, 0);
+        depRepo.seed(2L, PLAN_ID, 1L, 3L, 0);
+        depRepo.seed(3L, PLAN_ID, 3L, 4L, 0);
+        // 上一轮留下的旧标记：B 被标成关键，必须被整行覆盖抹掉
+        taskRepo.updateDerivedBatch(List.of(
+            new TaskRepository.DerivedUpdate(2L, true, 0)), 9L);
+        // 这一笔把 D 整段从 11:00–12:00 推到 12:00–13:00（工期不变 60）；
+        // 撤销回到 11:00–12:00 ⇒ D 重新成为关键任务，B 让出关键（TF=60）
+        ChangeSet set = recordChange(4L, "2026-12-20T11:00:00Z", "2026-12-20T12:00:00Z",
+            "2026-12-20T12:00:00Z", "2026-12-20T13:00:00Z", 1);
+
+        undoOnce(set.id());
+
+        assertThat(taskRepo.derivedFlags().get(1L).critical()).isTrue();
+        assertThat(taskRepo.derivedFlags().get(1L).totalFloatMinutes()).isZero();
+        assertThat(taskRepo.derivedFlags().get(2L).critical()).isFalse();
+        assertThat(taskRepo.derivedFlags().get(2L).totalFloatMinutes()).isEqualTo(60);
+        assertThat(taskRepo.derivedFlags().get(4L).critical()).isTrue();
+    }
+
     // ------------------------------------------------------------------
     // 夹具
     // ------------------------------------------------------------------
 
     private UndoService newService(int maxSteps) {
-        return new UndoService(changeSetRepo, taskRepo, ticketStore, auditLog, maxSteps,
-            PREVIEW_TTL);
+        Plan plan = Plan.create("P-1", "撤销测试计划", "B-1",
+            TimeRange.of(Instant.parse("2026-12-20T09:00:00Z"),
+                Instant.parse("2026-12-23T09:00:00Z")), CALENDAR_ID);
+        plan.restoreIdentity(PLAN_ID, PlanStatus.DRAFT, 1L);
+        PlanRepositoryStub planRepo = new PlanRepositoryStub(plan);
+        com.bank.cutplan.plan.domain.PlanCalendar cal =
+            com.bank.cutplan.plan.domain.PlanCalendar.continuous(PLAN_ID, "7×24");
+        cal.restoreIdentity(CALENDAR_ID);
+        PlanCalendarRepository calendarRepo = new PlanCalendarRepository() {
+            @Override
+            public java.util.Optional<com.bank.cutplan.plan.domain.PlanCalendar> findById(
+                Long calendarId) {
+                return CALENDAR_ID.equals(calendarId)
+                    ? java.util.Optional.of(cal) : java.util.Optional.empty();
+            }
+
+            @Override
+            public List<com.bank.cutplan.plan.domain.PlanCalendar> findByPlan(Long planId) {
+                return PLAN_ID.equals(planId) ? List.of(cal) : List.of();
+            }
+        };
+        return new UndoService(changeSetRepo, taskRepo, ticketStore, auditLog,
+            new DerivedFieldRefresher(taskRepo, depRepo, planRepo, calendarRepo),
+            maxSteps, PREVIEW_TTL);
+    }
+
+    /** 计划仓库替身：只认 PLAN_ID，避免为一条用例引入完整计划模块夹具。 */
+    private record PlanRepositoryStub(Plan plan)
+        implements com.bank.cutplan.plan.domain.repository.PlanRepository {
+        @Override
+        public java.util.Optional<Plan> findById(Long id) {
+            return PLAN_ID.equals(id) ? java.util.Optional.of(plan) : java.util.Optional.empty();
+        }
     }
 
     /** 预览 + 确认，模拟一次完整的回退。 */

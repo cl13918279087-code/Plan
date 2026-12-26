@@ -59,16 +59,19 @@ public class UndoService {
     private final TaskRepository taskRepo;
     private final PreviewStore<UndoTicket> ticketStore;
     private final AuditLogRepository auditLog;
+    private final DerivedFieldRefresher derivedRefresher;
     private final int maxSteps;
     private final Duration previewTtl;
 
     public UndoService(ChangeSetRepository changeSetRepo, TaskRepository taskRepo,
                        PreviewStore<UndoTicket> ticketStore, AuditLogRepository auditLog,
+                       DerivedFieldRefresher derivedRefresher,
                        int maxSteps, Duration previewTtl) {
         this.changeSetRepo = Objects.requireNonNull(changeSetRepo, "changeSetRepo");
         this.taskRepo = Objects.requireNonNull(taskRepo, "taskRepo");
         this.ticketStore = Objects.requireNonNull(ticketStore, "ticketStore");
         this.auditLog = Objects.requireNonNull(auditLog, "auditLog");
+        this.derivedRefresher = Objects.requireNonNull(derivedRefresher, "derivedRefresher");
         if (maxSteps < 1) {
             throw new IllegalArgumentException("undo.max_steps 必须 >= 1，实际 " + maxSteps);
         }
@@ -136,6 +139,10 @@ public class UndoService {
                 throw new BusinessException(ErrorCode.E30403, "有任务已被他人修改，无法撤销");
             }
         }
+
+        // S-03b / L-83：撤销只回写时间与工期，派生字段（is_critical/total_float）留在撤销前的值
+        // 会污染甘特标红与关键路径筛选，必须按落库后的真实时间重算（与重算路径同一口径）
+        derivedRefresher.refresh(planId, operatorId);
 
         Map<Long, Integer> afterVersions = new LinkedHashMap<>();
         for (Long pk : ticket.affectedTaskPks()) {
