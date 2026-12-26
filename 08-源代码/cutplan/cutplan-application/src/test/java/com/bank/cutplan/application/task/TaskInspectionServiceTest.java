@@ -319,6 +319,19 @@ class TaskInspectionServiceTest {
     }
 
     @Test
+    @DisplayName("视图兜底：7 参旧构造预警为空表，显式 null 归一为空表且不共享外部入参")
+    void inspectionViewNormalizesWarnings() {
+        TaskInspectionService.InspectionView legacy = new TaskInspectionService.InspectionView(
+            20L, null, null, false, null, 0, null);
+        TaskInspectionService.InspectionView nulls = new TaskInspectionService.InspectionView(
+            21L, null, null, false, null, 0, List.of(), null);
+
+        assertThat(legacy.deadlineWarnings()).isEmpty();
+        assertThat(legacy.factors()).isEmpty();
+        assertThat(nulls.deadlineWarnings()).isEmpty();
+    }
+
+    @Test
     @DisplayName("未设截止且未排期：不编造预警（无 EF 就不报超截止，也不报假时差）")
     void noWarningWhenUnscheduled() {
         Task unscheduled = task(18L, PLAN_ID, null, null);
