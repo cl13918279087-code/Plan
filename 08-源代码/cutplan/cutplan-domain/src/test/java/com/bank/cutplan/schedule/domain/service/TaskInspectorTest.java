@@ -225,4 +225,96 @@ class TaskInspectorTest {
         assertThat(factor(inspection, FactorKind.PROJECT_START)).isNotNull();
         assertThat(inspection.dominantSource()).isEqualTo(DelaySource.PROJECT_START);
     }
+
+    @Test
+    @DisplayName("次大前置对齐后反落到驱动前置之后：提前量只能是 0，不得报负数")
+        void secondPredecessorAlignedLaterGivesZeroGain() {
+        // 驱动前置 90 完成 10:00 + lag 600 → 周一 20:00；次大前置 91 完成 10:00 + lag 480 → 周一 18:00，
+        // 18:00 是非工作时刻，对齐到周二 09:00，反而晚于驱动时刻 20:00。
+        Task driver = task(90, "2027-01-04T09:00", "2027-01-04T10:00");
+        Task second = task(91, "2027-01-04T09:00", "2027-01-04T10:00");
+        Task t = task(92, "2027-01-05T09:00", "2027-01-05T10:00");
+        List<Dependency> deps = List.of(fs(90, 92, 600), fs(91, 92, 480));
+
+        TaskInspection inspection = inspect(List.of(driver, second, t), deps, 92, PROJECT_START);
+
+        DriverFactor pred = factor(inspection, FactorKind.DRIVEN_PREDECESSOR);
+        assertThat(pred).as("驱动前置仍是 90（完成 + lag 最大者）").isNotNull();
+        assertThat(pred.relatedTaskPk()).isEqualTo(90L);
+        assertThat(pred.at()).as("司机时刻是周一 20:00，不因次大前置对齐而改变")
+            .isEqualTo(cst("2027-01-04T20:00"));
+        assertThat(pred.gainMinutes()).as("无前置也早不过周二 09:00，提前量只能是 0").isZero();
+        assertThat(pred.wallDelayMinutes()).as("未算出负数自然分钟").isZero();
+        assertThat(pred.detail()).as("提前量为 0 时不写「可提前」以免前端显示 0 分钟噪声")
+            .doesNotContain("可提前");
+    }
+
+    @Test
+    @DisplayName("前置全部完成于项目起点之前：不得列成驱动前置，应落回项目起点")
+    void predecessorsFinishedBeforeProjectStartFallBackToProjectStart() {
+        Instant projectStart = cst("2027-01-04T13:00");
+        Task p = task(95, "2027-01-04T09:00", "2027-01-04T10:00");
+        Task t = task(96, "2027-01-04T13:00", "2027-01-04T14:00");
+
+        TaskInspection inspection = inspect(List.of(p, t), List.of(fs(95, 96, 0)), 96, projectStart);
+
+        assertThat(factor(inspection, FactorKind.DRIVEN_PREDECESSOR))
+            .as("前置 10:00 完成早于项目起点 13:00，不是推迟原因")
+            .isNull();
+        DriverFactor start = factor(inspection, FactorKind.PROJECT_START);
+        assertThat(start).isNotNull();
+        assertThat(start.at()).isEqualTo(projectStart);
+        assertThat(inspection.dominantSource()).isEqualTo(DelaySource.PROJECT_START);
+        assertThat(inspection.totalDelayMinutes()).as("与项目起点同时刻，未被推后").isZero();
+    }
+
+    @Test
+    @DisplayName("前置未排期须跳过；出现新最大值后次大值要更新为旧最大值（不是旧次大）")
+    void unscheduledPredecessorSkippedAndSecondUpdatedByOldMaximum() {
+        Task p1 = task(100, "2027-01-04T10:00", "2027-01-04T11:00");
+        Task p3 = task(102, "2027-01-04T13:00", "2027-01-04T14:00");
+        Task p2 = task(101, "2027-01-04T15:00", "2027-01-04T16:00");
+        Task unscheduled = task(103, null, null);
+        Task t = task(104, "2027-01-05T10:00", "2027-01-05T11:00");
+        // 故意先给不被选中的、再给驱动前置：保证「新最大值出现后再更新次大值」这一支被执行
+        List<Dependency> deps = List.of(fs(100, 104, 0), fs(102, 104, 0),
+            fs(101, 104, 0), fs(103, 104, 0));
+
+        TaskInspection inspection = inspect(
+            List.of(p1, p3, p2, unscheduled, t), deps, 104, PROJECT_START);
+
+        DriverFactor pred = factor(inspection, FactorKind.DRIVEN_PREDECESSOR);
+        assertThat(pred).isNotNull();
+        assertThat(pred.relatedTaskPk()).as("未排期的 103 与更早的 100/102 都不是驱动前置")
+            .isEqualTo(101L);
+        assertThat(pred.gainMinutes())
+            .as("次大是 14:00（旧最大值），14:00→16:00 = 120；若误取 11:00 或项目起点会得 300")
+            .isEqualTo(120);
+        assertThat(inspection.factors().stream()
+            .filter(f -> f.kind() == FactorKind.DRIVEN_PREDECESSOR).count())
+            .as("只列真正决定开始的那一条前置").isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("依赖列表缺该边时 lag 退化为 0：不得抛错，也不得凭残留依赖编 lag")
+    void missingDependencyEdgeFallsBackToZeroLag() {
+        Task p = task(110, "2027-01-04T09:00", "2027-01-04T10:00");
+        Task t = task(111, "2027-01-04T10:30", "2027-01-04T11:30");
+        Dependency edge = fs(110, 111, 120);
+        Map<Long, Task> byPk = new LinkedHashMap<>();
+        byPk.put(110L, p);
+        byPk.put(111L, t);
+        CalendarCalculator clock = workCalendar();
+        DependencyGraph graph = DependencyGraph.build(List.of(110L, 111L), List.of(edge));
+
+        TaskInspection inspection = new TaskInspector(clock, new ConstraintResolver(clock))
+            .inspect(t, graph, byPk, List.of(), PROJECT_START);
+
+        DriverFactor pred = factor(inspection, FactorKind.DRIVEN_PREDECESSOR);
+        assertThat(pred).as("图里有边、依赖列表无该边时仍按 lag 0 给出归因").isNotNull();
+        assertThat(pred.at()).as("lag 退化为 0：要求时刻是前置完成 10:00，不是 12:00")
+            .isEqualTo(cst("2027-01-04T10:00"));
+        assertThat(pred.gainMinutes()).as("09:00→10:00 共 60 工作分钟").isEqualTo(60);
+        assertThat(pred.detail()).contains("lag 0");
+    }
 }
