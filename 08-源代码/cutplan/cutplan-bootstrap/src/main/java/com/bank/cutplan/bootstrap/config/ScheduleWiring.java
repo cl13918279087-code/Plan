@@ -1,5 +1,6 @@
 package com.bank.cutplan.bootstrap.config;
 
+import com.bank.cutplan.application.schedule.BaselineDiffService;
 import com.bank.cutplan.application.schedule.BaselineService;
 import com.bank.cutplan.application.schedule.DerivedFieldRefresher;
 import com.bank.cutplan.application.schedule.ReschedulePorts;
@@ -26,7 +27,9 @@ import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.schedule.domain.model.SchedulePreview;
 import com.bank.cutplan.schedule.domain.model.UndoTicket;
 import com.bank.cutplan.schedule.domain.repository.BaselineRepository;
+import com.bank.cutplan.schedule.domain.repository.BaselineSnapshotReader;
 import com.bank.cutplan.schedule.domain.repository.BaselineSnapshotWriter;
+import com.bank.cutplan.schedule.domain.service.BaselineDiffCalculator;
 import com.bank.cutplan.schedule.domain.repository.ChangeSetRepository;
 import com.bank.cutplan.schedule.domain.repository.PreviewStore;
 import com.bank.cutplan.shared.audit.AuditContext;
@@ -112,6 +115,15 @@ public class ScheduleWiring {
                                            AuditLogRepository auditLog,
                                            BaselineSnapshotWriter snapshotWriter) {
         return new BaselineService(baselineRepo, taskRepo, auditLog, snapshotWriter);
+    }
+
+    @Bean
+    public BaselineDiffService baselineDiffService(BaselineRepository baselineRepo,
+                                                   BaselineSnapshotReader snapshotReader,
+                                                   TaskRepository taskRepo,
+                                                   DependencyRepository depRepo) {
+        return new BaselineDiffService(baselineRepo, snapshotReader, taskRepo, depRepo,
+            new BaselineDiffCalculator());
     }
 
     @Bean
