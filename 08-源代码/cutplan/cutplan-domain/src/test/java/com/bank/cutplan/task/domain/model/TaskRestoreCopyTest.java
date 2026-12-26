@@ -66,7 +66,7 @@ class TaskRestoreCopyTest {
             false, "数据迁移", 11L, 22L, range(0, 2),
             Duration.of(2, DurationUnit.HOUR), DurationUnit.HOUR, 33L,
             false, true, ConstraintType.MSO, T0, TimeSource.SCHEDULED, null, null, TaskStatus.IN_PROGRESS, 40, 44L,
-            List.of(44L, 45L), 6, null, null, null, null);
+            List.of(44L, 45L), 6, null, null, null, null, true);
         return tweak.apply(s);
     }
 
@@ -110,7 +110,7 @@ class TaskRestoreCopyTest {
                 s.id(), s.taskId(), s.planId(), s.parentId(), s.wbsCode(), s.sortNo(),
                 s.summary(), s.name(), s.stageId(), s.systemId(), s.planTime(),
                 null, null, s.calendarId(), s.milestone(), s.timeLocked(),
-                null, null, TimeSource.SCHEDULED, null, null, null, 0, null, null, 0, null, null, null, null)));
+                null, null, TimeSource.SCHEDULED, null, null, null, 0, null, null, 0, null, null, null, null, true)));
 
             assertThat(restored.duration().isZero()).as("工期 null → 零工期").isTrue();
             assertThat(restored.constraintType()).isEqualTo(ConstraintType.ASAP);
@@ -127,7 +127,7 @@ class TaskRestoreCopyTest {
                 true, s.name(), s.stageId(), s.systemId(), s.planTime(),
                 Duration.ofMinutes(90), DurationUnit.MINUTE, s.calendarId(), false,
                 s.timeLocked(), s.constraintType(), s.constraintDate(), TimeSource.SCHEDULED, null, null,
-                TaskStatus.DONE, 40, s.ownerId(), s.executorIds(), s.version(), null, null, null, null)));
+                TaskStatus.DONE, 40, s.ownerId(), s.executorIds(), s.version(), null, null, null, null, true)));
 
             assertThat(restored.peekEvents()).isEmpty();
             assertThat(restored.progress()).isEqualTo(40);
@@ -152,7 +152,7 @@ class TaskRestoreCopyTest {
                 x.duration(), x.durationUnit(), x.calendarId(), x.milestone(),
                 x.timeLocked(), x.constraintType(), x.constraintDate(), x.timeSource(),
                 x.timeSourceBy(), x.timeSourceAt(), x.status(),
-                x.progress(), x.ownerId(), mutable, x.version(), x.deletedAt(), null, null, null));
+                x.progress(), x.ownerId(), mutable, x.version(), x.deletedAt(), null, null, null, true));
 
             mutable.add(3L);
 

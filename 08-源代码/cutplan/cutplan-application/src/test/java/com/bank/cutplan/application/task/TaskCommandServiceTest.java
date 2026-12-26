@@ -699,7 +699,7 @@ class TaskCommandServiceTest {
         void deleteTaskWithoutWbs() {
             Task dirty = Task.restore(new TaskSnapshot(777L, TaskId.of("000777"), PLAN_ID,
                 null, null, 1, false, "脏数据", null, null, null, null, null, null, false,
-                false, ConstraintType.ASAP, null, TimeSource.SCHEDULED, null, null, null, 0, null, List.of(), 0, null, null, null, null));
+                false, ConstraintType.ASAP, null, TimeSource.SCHEDULED, null, null, null, 0, null, List.of(), 0, null, null, null, null, true));
             taskRepo.save(dirty);
 
             assertThatThrownBy(() -> service.delete(777L))

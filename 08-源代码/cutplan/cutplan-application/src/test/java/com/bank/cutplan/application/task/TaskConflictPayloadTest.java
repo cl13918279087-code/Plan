@@ -33,7 +33,7 @@ class TaskConflictPayloadTest {
     void snapshotToleratesMissingFields() {
         Task dirty = Task.restore(new TaskSnapshot(901L, null, 100L, null,
             null, 1, false, "脏数据", null, null, null, null, null, null, false,
-            false, ConstraintType.ASAP, null, TimeSource.SCHEDULED, null, null, null, 0, null, List.of(), 3, null, null, null, null));
+            false, ConstraintType.ASAP, null, TimeSource.SCHEDULED, null, null, null, 0, null, List.of(), 3, null, null, null, null, true));
 
         TaskConflictPayload payload = TaskConflictPayload.of(dirty, 2);
 
@@ -54,7 +54,7 @@ class TaskConflictPayloadTest {
         Task task = Task.restore(new TaskSnapshot(902L, TaskId.of("000902"), 100L, null,
             WbsCode.root(1), 1, false, "正常任务", 11L, 22L, TimeRange.of(START, FINISH),
             Duration.of(2, DurationUnit.HOUR), DurationUnit.HOUR, 33L, false, true,
-            ConstraintType.ASAP, null, TimeSource.SCHEDULED, null, null, null, 40, 44L, List.of(), 5, null, null, null, null));
+            ConstraintType.ASAP, null, TimeSource.SCHEDULED, null, null, null, 40, 44L, List.of(), 5, null, null, null, null, true));
 
         TaskConflictPayload payload = TaskConflictPayload.of(task, 5);
 

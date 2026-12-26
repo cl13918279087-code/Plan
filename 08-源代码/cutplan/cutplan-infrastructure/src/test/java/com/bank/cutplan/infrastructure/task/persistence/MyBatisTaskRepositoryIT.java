@@ -177,6 +177,28 @@ class MyBatisTaskRepositoryIT {
     }
 
     @Nested
+    @DisplayName("非活动任务（需求 4.23，S-16a）")
+    class ActiveFlag {
+
+        @Test
+        @DisplayName("真库往返：停用写 false、激活写回 true")
+        void activeRoundTrip() {
+            Task t = newTask("43", null, "43", 1);
+            t.deactivate();
+            Long pk = repo.save(t);
+            session.commit();
+            assertThat(repo.findById(pk).orElseThrow().active())
+                .as("active=false 必须落库，否则停用被静默丢弃").isFalse();
+
+            Task loaded = repo.findById(pk).orElseThrow();
+            loaded.activate();
+            repo.save(loaded);
+            session.commit();
+            assertThat(repo.findById(pk).orElseThrow().active()).isTrue();
+        }
+    }
+
+    @Nested
     @DisplayName("清空计划时间（撤销首次排程，L-81）")
     class ClearSchedule {
 

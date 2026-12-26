@@ -54,6 +54,8 @@ public class Task {
     private TimeSource timeSource;
     private Long timeSourceBy;
     private Instant timeSourceAt;
+    /** 是否活动（需求 4.23）：非活动任务仍在树里可见，但不参与正推/关键路径/进度汇总。 */
+    private boolean active;
     private TaskStatus status;
     private int progress;
     private Long ownerId;
@@ -69,6 +71,7 @@ public class Task {
         this.status = TaskStatus.NOT_STARTED;
         this.constraintType = ConstraintType.ASAP;
         this.timeSource = TimeSource.SCHEDULED;
+        this.active = true;
         this.duration = Duration.zero();
     }
 
@@ -598,6 +601,38 @@ public class Task {
         return timeSourceAt;
     }
 
+    /** 是否活动（需求 4.23）；新建任务默认活动。 */
+    public boolean active() {
+        return active;
+    }
+
+    /**
+     * 停用（需求 4.23）：任务仍留在树里可见，但不参与正推/关键路径/进度汇总。
+     *
+     * <p>幂等：已停用时不改变任何状态。汇总任务不可停用（汇总行是子任务时间的聚合投影，
+     * 停用后聚合口径无法解释）；具体理由走 {@code ensureNotSummary}。
+     *
+     * <p>本方法不改依赖、不重算——停用后后继如何推导（零工期节点语义）由排程器负责。
+     */
+    public void deactivate() {
+        if (!active) {
+            return;
+        }
+        ensureNotSummary("停用");
+        this.active = false;
+    }
+
+    /**
+     * 重新激活（需求 4.23）。幂等：已活动时不改变任何状态。
+     *
+     * <p>成环校验不在这里：激活只翻标志位、不动依赖边，图结构与停用前完全一致
+     * （停用本身也不断边），因此不可能新造出环；若将来改为「激活时恢复被断开的依赖边」
+     * 或「停用时删边」，必须回来在这里补成环校验。
+     */
+    public void activate() {
+        this.active = true;
+    }
+
     public Instant constraintDate() {
         return constraintDate;
     }
@@ -671,6 +706,7 @@ public class Task {
         t.timeSource = s.timeSource() == null ? TimeSource.SCHEDULED : s.timeSource();
         t.timeSourceBy = s.timeSourceBy();
         t.timeSourceAt = s.timeSourceAt();
+        t.active = s.active();
         t.status = s.status() == null ? TaskStatus.NOT_STARTED : s.status();
         t.progress = s.progress();
         t.ownerId = s.ownerId();
@@ -721,6 +757,7 @@ public class Task {
         c.ownerId = this.ownerId;
         c.executorIds = new ArrayList<>(this.executorIds);
         c.version = this.version;
+        c.active = this.active;
         c.deletedAt = this.deletedAt;
         c.deadline = this.deadline;
         c.actualStart = this.actualStart;

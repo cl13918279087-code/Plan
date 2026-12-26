@@ -341,7 +341,7 @@ class HierarchyValidatorTest {
             false, "脏数据" + pk, null, null, null, null, null, null,
             false, false, null, null,
             com.bank.cutplan.task.domain.model.TimeSource.SCHEDULED, null, null,
-            null, 0, null, null, 0, null, null, null, null));
+            null, 0, null, null, 0, null, null, null, null, true));
     }
 
     @Test

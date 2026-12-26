@@ -43,6 +43,7 @@
     <result column="deadline" property="deadline"/>
     <result column="actual_start" property="actualStart"/>
     <result column="actual_finish" property="actualFinish"/>
+    <result column="active" property="active"/>
   </resultMap>
 
   <sql id="cols">
@@ -50,7 +51,7 @@
     stage_id, system_id, plan_start, plan_finish, duration_minutes, duration_unit,
     calendar_id, is_milestone, time_locked, constraint_type, constraint_date,
     time_source, time_source_by, time_source_at, status,
-    progress, owner_id, executor_ids, version, deleted_at, deadline, actual_start, actual_finish
+    progress, owner_id, executor_ids, version, deleted_at, deadline, actual_start, actual_finish, active
   </sql>
 
   <select id="findById" resultMap="TaskRowMap">
@@ -227,7 +228,7 @@
       stage_id, system_id, plan_start, plan_finish, duration_minutes, duration_unit,
       calendar_id, is_milestone, time_locked, constraint_type, constraint_date,
       time_source, time_source_by, time_source_at, status,
-      progress, owner_id, executor_ids, version, created_by, updated_by, deadline, actual_start, actual_finish
+      progress, owner_id, executor_ids, version, created_by, updated_by, deadline, actual_start, actual_finish, active
     ) VALUES (
       #{taskId}, #{planId}, #{parentId}, #{wbsCode}, #{sortNo}, #{level}, #{summary}, #{name},
       #{stageId}, #{systemId}, #{planStart}, #{planFinish}, #{durationMinutes}, #{durationUnit},
@@ -235,7 +236,7 @@
       #{timeSource}, #{timeSourceBy}, #{timeSourceAt}, #{status},
       #{progress}, #{ownerId},
       #{executorIds,typeHandler=com.bank.cutplan.infrastructure.task.persistence.LongListArrayTypeHandler},
-      #{version}, 0, 0, #{deadline}, #{actualStart}, #{actualFinish}
+      #{version}, 0, 0, #{deadline}, #{actualStart}, #{actualFinish}, #{active}
     )
   </insert>
 
@@ -270,6 +271,7 @@
       deadline = #{deadline},
       actual_start = #{actualStart},
       actual_finish = #{actualFinish},
+      active = #{active},
       version = version + 1,
       updated_at = now()
     WHERE id = #{id} AND version = #{version} <include refid="notDeleted"/>

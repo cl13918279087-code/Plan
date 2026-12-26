@@ -342,6 +342,7 @@ public class MyBatisTaskRepository implements TaskRepository {
         row.deadline = task.deadline() == null ? null : Timestamp.from(task.deadline());
         row.actualStart = task.actualStart() == null ? null : Timestamp.from(task.actualStart());
         row.actualFinish = task.actualFinish() == null ? null : Timestamp.from(task.actualFinish());
+        row.active = task.active();
         return row;
     }
 

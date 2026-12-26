@@ -99,14 +99,14 @@ class TaskTimeSourceTest {
         TaskSnapshot nullSource = new TaskSnapshot(1L, TaskId.of("000101"), 1L, null,
             WbsCode.root(1), 1, false, "历史行", null, null, null, null, null, null,
             false, false, ConstraintType.ASAP, null, null, null, null,
-            TaskStatus.NOT_STARTED, 0, null, List.of(), 0, null, null, null, null);
+            TaskStatus.NOT_STARTED, 0, null, List.of(), 0, null, null, null, null, true);
         assertThat(Task.restore(nullSource).timeSource()).isEqualTo(TimeSource.SCHEDULED);
 
         Instant at = Instant.parse("2026-12-26T12:00:00Z");
         TaskSnapshot manual = new TaskSnapshot(2L, TaskId.of("000102"), 1L, null,
             WbsCode.root(2), 2, false, "人工行", null, null, null, null, null, null,
             false, false, ConstraintType.MSO, null, TimeSource.MANUAL, 77L,
-            at, TaskStatus.NOT_STARTED, 0, null, List.of(), 0, null, null, null, null);
+            at, TaskStatus.NOT_STARTED, 0, null, List.of(), 0, null, null, null, null, true);
         Task restored = Task.restore(manual);
         assertThat(restored.timeSource()).isEqualTo(TimeSource.MANUAL);
         assertThat(restored.timeSourceBy()).isEqualTo(77L);

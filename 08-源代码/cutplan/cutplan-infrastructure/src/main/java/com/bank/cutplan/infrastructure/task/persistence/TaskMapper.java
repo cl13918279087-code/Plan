@@ -154,6 +154,7 @@ public interface TaskMapper {
         public Timestamp deadline;
         public Timestamp actualStart;
         public Timestamp actualFinish;
+        public Boolean active;
 
         public List<Long> executorIdList() {
             if (executorIds == null) {
@@ -198,7 +199,8 @@ public interface TaskMapper {
                 toInstant(deletedAt),
                 toInstant(deadline),
                 toInstant(actualStart),
-                toInstant(actualFinish)
+                toInstant(actualFinish),
+                !Boolean.FALSE.equals(active)
             );
         }
 
