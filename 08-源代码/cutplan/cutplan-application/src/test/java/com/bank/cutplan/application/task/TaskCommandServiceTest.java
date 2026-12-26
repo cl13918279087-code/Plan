@@ -865,6 +865,177 @@ class TaskCommandServiceTest {
         }
     }
 
+    @Nested
+    @DisplayName("实际时间入口 · 自动打点 + 修正进审计（S-15b）")
+    class ActualTime {
+
+        private java.time.Clock originalClock;
+
+        @org.junit.jupiter.api.BeforeEach
+        void installClock() {
+            originalClock = com.bank.cutplan.shared.ClockSupport.clock();
+            com.bank.cutplan.shared.ClockSupport.install(
+                java.time.Clock.fixed(T0, java.time.ZoneOffset.UTC));
+        }
+
+        @org.junit.jupiter.api.AfterEach
+        void restoreClock() {
+            com.bank.cutplan.shared.ClockSupport.install(originalClock);
+        }
+
+        private ActualTimeCommand command(int version, ActualTimeCommand.Kind kind,
+                                          Instant start, Instant finish, String reason) {
+            return new ActualTimeCommand(version, kind, start, finish, reason);
+        }
+
+        @Test
+        @DisplayName("点开始：服务端时钟打点 + 推进行中 1% + 审计只写 actualStart")
+        void startRecordsActualAndAdvancesStatus() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            audits.clear();
+
+            service.applyActual(created.taskPk(),
+                command(created.version(), ActualTimeCommand.Kind.START, null, null, null),
+                OPERATOR);
+
+            Task after = taskRepo.findById(created.taskPk()).orElseThrow();
+            assertThat(after.actualStart()).isEqualTo(T0);
+            assertThat(after.actualFinish()).isNull();
+            assertThat(after.status().name()).isEqualTo("IN_PROGRESS");
+            assertThat(after.progress()).isEqualTo(1);
+            assertThat(audits).hasSize(1);
+            assertThat(audits.get(0).afterData())
+                .containsOnlyKeys("actualStart").containsEntry("actualStart", T0.toString());
+        }
+
+        @Test
+        @DisplayName("点完成：打实际完成 + 状态 DONE/100% + 审计只写 actualFinish")
+        void finishRecordsActualAndMarksDone() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            service.applyActual(created.taskPk(),
+                command(created.version(), ActualTimeCommand.Kind.START, null, null, null),
+                OPERATOR);
+            Task started = taskRepo.findById(created.taskPk()).orElseThrow();
+            audits.clear();
+
+            service.applyActual(created.taskPk(),
+                command(started.version(), ActualTimeCommand.Kind.FINISH, null, null, null),
+                OPERATOR);
+
+            Task after = taskRepo.findById(created.taskPk()).orElseThrow();
+            assertThat(after.actualFinish()).isEqualTo(T0);
+            assertThat(after.status().name()).isEqualTo("DONE");
+            assertThat(after.progress()).isEqualTo(100);
+            assertThat(audits).hasSize(1);
+            assertThat(audits.get(0).afterData())
+                .containsOnlyKeys("actualFinish").containsEntry("actualFinish", T0.toString());
+        }
+
+        @Test
+        @DisplayName("已完成任务改期：打了实际完成也照样要二次确认（E30208）")
+        void finishedTaskStillRequiresConfirmWhenRescheduling() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            service.applyActual(created.taskPk(),
+                command(created.version(), ActualTimeCommand.Kind.FINISH, null, null, null),
+                OPERATOR);
+            Task done = taskRepo.findById(created.taskPk()).orElseThrow();
+
+            UpdateTaskCommand move = new UpdateTaskCommand(done.version(), null, null, null,
+                null, null, null, T0.plusSeconds(60), T0.plusSeconds(3600), false, null, null);
+            assertThatThrownBy(() -> service.update(created.taskPk(), move, OPERATOR))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code()).isEqualTo(ErrorCode.E30208);
+
+            TaskCommandService.TaskUpdated ok = service.update(created.taskPk(),
+                new UpdateTaskCommand(done.version(), null, null, null, null, null, null,
+                    T0.plusSeconds(60), T0.plusSeconds(3600), true, null, null), OPERATOR);
+            assertThat(ok.taskPk()).isEqualTo(created.taskPk());
+            Task moved = taskRepo.findById(created.taskPk()).orElseThrow();
+            assertThat(moved.planTime()).as("二次确认后计划时间真改了")
+                .isEqualTo(TimeRange.of(T0.plusSeconds(60), T0.plusSeconds(3600)));
+            assertThat(moved.actualFinish())
+                .as("改期不能抹掉已打的实际完成").isEqualTo(T0);
+        }
+
+        @Test
+        @DisplayName("已完成再打点：E30229，零副作用零审计")
+        void doneTaskCannotBeMarkedAgain() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            service.applyActual(created.taskPk(),
+                command(created.version(), ActualTimeCommand.Kind.FINISH, null, null, null),
+                OPERATOR);
+            Task done = taskRepo.findById(created.taskPk()).orElseThrow();
+            audits.clear();
+
+            assertThatThrownBy(() -> service.applyActual(created.taskPk(),
+                command(done.version(), ActualTimeCommand.Kind.START, null, null, null),
+                OPERATOR))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code()).isEqualTo(ErrorCode.E30229);
+
+            Task after = taskRepo.findById(created.taskPk()).orElseThrow();
+            assertThat(after.version()).isEqualTo(done.version());
+            assertThat(after.actualStart()).isNull();
+            assertThat(audits).isEmpty();
+        }
+
+        @Test
+        @DisplayName("修正：写 actualStart/actualFinish/reason 三键，不动状态与进度，null 记空串")
+        void correctWritesThreeKeysAndKeepsStatus() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            service.applyActual(created.taskPk(),
+                command(created.version(), ActualTimeCommand.Kind.START, null, null, null),
+                OPERATOR);
+            Task started = taskRepo.findById(created.taskPk()).orElseThrow();
+            audits.clear();
+
+            service.applyActual(created.taskPk(),
+                command(started.version(), ActualTimeCommand.Kind.CORRECT,
+                    T0.plusSeconds(600), null, "补录实际开始"), OPERATOR);
+
+            Task after = taskRepo.findById(created.taskPk()).orElseThrow();
+            assertThat(after.actualStart()).isEqualTo(T0.plusSeconds(600));
+            assertThat(after.actualFinish()).isNull();
+            assertThat(after.status().name()).as("修时间不是任务又动了").isEqualTo("IN_PROGRESS");
+            assertThat(after.progress()).isEqualTo(1);
+            assertThat(audits).hasSize(1);
+            assertThat(audits.get(0).afterData()).containsOnlyKeys(
+                "actualStart", "actualFinish", "reason")
+                .containsEntry("actualStart", T0.plusSeconds(600).toString())
+                .containsEntry("actualFinish", "")
+                .containsEntry("reason", "补录实际开始");
+        }
+
+        @Test
+        @DisplayName("修正不填原因：E30227，零审计")
+        void correctWithoutReasonRejected() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            audits.clear();
+
+            assertThatThrownBy(() -> service.applyActual(created.taskPk(),
+                command(created.version(), ActualTimeCommand.Kind.CORRECT,
+                    T0, null, "  "), OPERATOR))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code()).isEqualTo(ErrorCode.E30227);
+            assertThat(audits).isEmpty();
+        }
+
+        @Test
+        @DisplayName("版本过期：E30220，先拦写入再谈打点，零审计")
+        void staleVersionRejected() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            audits.clear();
+
+            assertThatThrownBy(() -> service.applyActual(created.taskPk(),
+                command(created.version() - 1, ActualTimeCommand.Kind.START, null, null, null),
+                OPERATOR))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code()).isEqualTo(ErrorCode.E30220);
+            assertThat(taskRepo.findById(created.taskPk()).orElseThrow().actualStart()).isNull();
+            assertThat(audits).isEmpty();
+        }
+    }
+
     // ------------------------------------------------------------------
 
     private CreateTaskCommand cmd(Long parentPk, String name) {

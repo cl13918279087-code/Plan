@@ -4,6 +4,7 @@ import com.bank.cutplan.adapter.web.common.ApiResponse;
 import com.bank.cutplan.adapter.web.common.TraceIdFilter;
 import com.bank.cutplan.adapter.web.ws.PlanEvent;
 import com.bank.cutplan.adapter.web.ws.PlanEventBus;
+import com.bank.cutplan.application.task.ActualTimeCommand;
 import com.bank.cutplan.application.task.CreateTaskCommand;
 import com.bank.cutplan.application.task.MoveTaskCommand;
 import com.bank.cutplan.application.task.TaskCommandService;
@@ -137,6 +138,24 @@ public class TaskController {
         return ApiResponse.ok(updated, TraceIdFilter.current());
     }
 
+    /**
+     * PATCH 实际开始/完成（需求 V2.0 · 4.14.2，切片 S-15b）。
+     *
+     * <p>{@code action=START/FINISH} 是自动打点（时间取服务端时钟，不信任客户端时间）；
+     * {@code action=CORRECT} 是人工修正，原因必填、进审计。乐观锁 version 必填。
+     */
+    @PatchMapping("/tasks/{taskPk}/actual")
+    public ApiResponse<Object> patchActual(@PathVariable Long taskPk,
+                                           @RequestHeader(value = "X-User-Id", required = false) String userId,
+                                           @Valid @RequestBody ActualTimeRequest req) {
+        TaskCommandService.TaskUpdated updated =
+            commandService.applyActual(taskPk, req.toCommand(), parseUser(userId));
+        eventBus.publish(updated.planId(), PlanEvent.TASK_UPDATED, PlanEvent.payload(
+            "taskPk", updated.taskPk(), "version", updated.version(),
+            "operatorId", userId == null ? "" : userId));
+        return ApiResponse.ok(updated, TraceIdFilter.current());
+    }
+
     /** A-04：删除任务及其子树。 */
     @DeleteMapping("/tasks/{taskPk}")
     public ApiResponse<Object> delete(@PathVariable Long taskPk,
@@ -236,6 +255,19 @@ public class TaskController {
             return new UpdateTaskCommand(version, name, durationValue, durationUnit,
                 ownerId, stageId, systemId, planStart, planFinish, confirmFinished, timeLocked,
                 deadline);
+        }
+    }
+
+    /** 实际时间请求体（S-15b）。 */
+    public record ActualTimeRequest(
+        @NotNull(message = "缺少 version，无法做并发校验") Integer version,
+        @NotNull(message = "缺少 action（START/FINISH/CORRECT）") ActualTimeCommand.Kind action,
+        Instant actualStart,
+        Instant actualFinish,
+        @Size(max = 500, message = "修正原因不能超过 500 字") String reason
+    ) {
+        ActualTimeCommand toCommand() {
+            return new ActualTimeCommand(version, action, actualStart, actualFinish, reason);
         }
     }
 

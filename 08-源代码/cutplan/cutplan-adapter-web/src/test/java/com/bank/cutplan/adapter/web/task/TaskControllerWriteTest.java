@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.bank.cutplan.adapter.web.common.GlobalExceptionHandler;
 import com.bank.cutplan.adapter.web.ws.PlanEvent;
 import com.bank.cutplan.adapter.web.ws.PlanEventBus;
+import com.bank.cutplan.application.task.ActualTimeCommand;
 import com.bank.cutplan.application.task.CreateTaskCommand;
 import com.bank.cutplan.application.task.TaskCommandService;
 import com.bank.cutplan.application.task.TaskQueryService;
@@ -152,6 +153,42 @@ class TaskControllerWriteTest {
         verify(commandService, org.mockito.Mockito.never())
             .clearDeadline(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyInt(),
                 any());
+        assertThat(bus.currentSeq(7L)).isZero();
+    }
+
+    @Test
+    @DisplayName("实际时间（S-15b）：PATCH /actual 把 version/action/原因传到服务层并广播 TASK_UPDATED")
+    void patchActualPassesCommandAndBroadcasts() throws Exception {
+        when(commandService.applyActual(eq(88L), any(ActualTimeCommand.class), eq(5001L)))
+            .thenReturn(new TaskCommandService.TaskUpdated(88L, "1.3", 5, 7L));
+
+        mockMvc.perform(patch("/api/v1/tasks/88/actual")
+                .header("X-User-Id", "5001")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":3,\"action\":\"CORRECT\",\"reason\":\"补录\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.version").value(5));
+
+        ArgumentCaptor<ActualTimeCommand> cap = ArgumentCaptor.forClass(ActualTimeCommand.class);
+        verify(commandService).applyActual(eq(88L), cap.capture(), eq(5001L));
+        assertThat(cap.getValue().version()).isEqualTo(3);
+        assertThat(cap.getValue().kind()).isEqualTo(ActualTimeCommand.Kind.CORRECT);
+        assertThat(cap.getValue().reason()).isEqualTo("补录");
+        assertThat(eventWire(7L, PlanEvent.TASK_UPDATED))
+            .contains("\"taskPk\":88").contains("\"version\":5");
+    }
+
+    @Test
+    @DisplayName("实际时间（S-15b）：缺 action 被校验拦住，不调服务层也不广播")
+    void patchActualRequiresAction() throws Exception {
+        mockMvc.perform(patch("/api/v1/tasks/88/actual")
+                .header("X-User-Id", "5001")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":3}"))
+            .andExpect(status().isBadRequest());
+
+        verify(commandService, org.mockito.Mockito.never()).applyActual(
+            org.mockito.ArgumentMatchers.anyLong(), any(), any());
         assertThat(bus.currentSeq(7L)).isZero();
     }
 

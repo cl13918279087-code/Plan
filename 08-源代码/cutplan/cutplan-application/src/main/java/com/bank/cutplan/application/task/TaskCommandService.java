@@ -6,6 +6,7 @@ import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.application.schedule.DerivedFieldRefresher;
 import com.bank.cutplan.schedule.domain.service.WorkingTimeCalculator;
 import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ClockSupport;
 import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.shared.audit.AuditAction;
 import com.bank.cutplan.shared.audit.AuditEntry;
@@ -228,6 +229,63 @@ public class TaskCommandService {
         taskRepo.save(task);
         auditConstraintAndLock(task, operatorId, false, false, false, "cleared");
         return new TaskUpdated(task.id(), task.wbsCode().value(), task.version(), task.planId());
+    }
+
+    /**
+     * 实际时间入口（需求 4.14.2 / Q20：自动打点 + 允许修正，切片 S-15b）。
+     *
+     * <p>三种动作共用一个入口：{@code START}/{@code FINISH} 用服务端时钟自动打点
+     * （客户端时间不可信），{@code CORRECT} 走带原因的修正（原因必填在领域层判，E30227）。
+     * 乐观锁与编辑锁同 A-03 口径：版本过期先于任何写入被拦（E30220），不静默覆盖别人的打点。
+     */
+    @Transactional
+    public TaskUpdated applyActual(Long taskPk, ActualTimeCommand cmd, Long operatorId) {
+        Objects.requireNonNull(cmd, "cmd");
+        Objects.requireNonNull(cmd.kind(), "kind");
+        Task task = loadTask(taskPk);
+        loadEditablePlan(task.planId());
+        lockService.assertNotLockedByOther(taskPk, operatorId == null ? null
+            : String.valueOf(operatorId));
+        if (task.version() != cmd.version()) {
+            throw new BusinessException(ErrorCode.E30220)
+                .withData(TaskConflictPayload.of(task, cmd.version()));
+        }
+        Map<String, Object> after = new LinkedHashMap<>();
+        switch (cmd.kind()) {
+            case START -> {
+                Instant at = ClockSupport.instant();
+                task.recordActualStart(at);
+                after.put("actualStart", at.toString());
+            }
+            case FINISH -> {
+                Instant at = ClockSupport.instant();
+                task.recordActualFinish(at);
+                after.put("actualFinish", at.toString());
+            }
+            case CORRECT -> {
+                task.correctActual(cmd.actualStart(), cmd.actualFinish(), cmd.reason());
+                after.put("actualStart", instantText(cmd.actualStart()));
+                after.put("actualFinish", instantText(cmd.actualFinish()));
+                after.put("reason", cmd.reason());
+            }
+            default -> throw new IllegalStateException("unreachable: " + cmd.kind());
+        }
+        taskRepo.save(task);
+        auditActual(task, operatorId, after);
+        return new TaskUpdated(task.id(), task.wbsCode().value(), task.version(), task.planId());
+    }
+
+    private static String instantText(Instant at) {
+        return at == null ? "" : at.toString();
+    }
+
+    /** 实际时间打点/修正的审计：无操作人不写（同 {@link #auditConstraintAndLock} 口径）。 */
+    private void auditActual(Task task, Long operatorId, Map<String, Object> after) {
+        if (operatorId == null || operatorId <= 0) {
+            return;
+        }
+        auditLog.write(new AuditEntry(task.planId(), AuditAction.TASK_CHANGE, "TASK",
+            String.valueOf(task.id()), Map.of(), after, operatorId, AuditEntry.RESULT_SUCCESS));
     }
 
     /**
