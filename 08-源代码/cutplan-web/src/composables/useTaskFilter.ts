@@ -164,6 +164,10 @@ export interface TaskFilterController {
   reset: () => void
   toggleColumn: (key: string) => void
   isHidden: (key: string) => boolean
+  /** 是否在「仅看链路」严格过滤态（4.16，S-10d）。 */
+  readonly pathOnly: boolean
+  /** 设置「仅看链路」主键集；null 或空数组表示关闭。 */
+  setPathFilter: (pks: number[] | null) => void
 }
 
 const registry = new Map<number, TaskFilterController>()
@@ -185,6 +189,13 @@ export function useTaskFilter(planId: number): TaskFilterController {
   const views = ref<TaskView[]>(persisted.views)
   const activeViewId = ref<string | null>(persisted.activeViewId)
   const hiddenColumns = ref<string[]>(persisted.hiddenColumns)
+  /**
+   * 「仅看链路」主键集（S-10d）：与筛选条件**合流**成同一个谓词，不另起一套投影。
+   *
+   * <p>故意不落 sessionStorage：链路是「此刻选中哪个任务」的产物，刷新后任务选择已丢，
+   * 若还原成上一条链的行集合，用户会看到一张缺了几乎所有行、又说不清原因的图。
+   */
+  const pathPks = ref<Set<number> | null>(null)
 
   function persist(): void {
     saveState(planId, {
@@ -205,7 +216,15 @@ export function useTaskFilter(planId: number): TaskFilterController {
   function syncToStore(): void {
     try {
       const store = useTaskStore()
-      store.setFilter(isEmptyFilter(state) ? null : (t: TaskVO) => matchesFilter(t, state))
+      const chain = pathPks.value
+      const empty = isEmptyFilter(state)
+      if (empty && !chain) {
+        store.setFilter(null)
+      } else {
+        // 两个条件 and：链外任务一律不命中；链内任务仍要过筛选条件（条件空则恒真）
+        store.setFilter((t: TaskVO) => (chain ? chain.has(t.taskPk) : true)
+          && (empty ? true : matchesFilter(t, state)))
+      }
       store.setPageSize(state.pageSize)
     } catch {
       // 无 Pinia 上下文：只影响界面联动，不影响条件本身的读写
@@ -213,7 +232,7 @@ export function useTaskFilter(planId: number): TaskFilterController {
   }
 
   // 条件一改就落 sessionStorage：刷新后保持，是这一片的验收要点之一；同时推给行数据
-  watch([state, views, activeViewId, hiddenColumns], () => {
+  watch([state, views, activeViewId, hiddenColumns, pathPks], () => {
     persist()
     syncToStore()
   }, { deep: true, immediate: true })
@@ -280,6 +299,16 @@ export function useTaskFilter(planId: number): TaskFilterController {
     },
     isHidden(key: string): boolean {
       return hiddenColumns.value.includes(key)
+    },
+    get pathOnly() {
+      return pathPks.value !== null
+    },
+    setPathFilter(pks: number[] | null): void {
+      if (!pks || pks.length === 0) {
+        pathPks.value = null
+        return
+      }
+      pathPks.value = new Set(pks)
     },
   }
   registry.set(planId, controller)

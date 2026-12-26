@@ -273,6 +273,7 @@ function onTaskClick(taskPk: number): void {
 function closeDrawer(): void {
   editingPk.value = null
   highlightPks.value = []
+  filterCtl.setPathFilter(null)
 }
 
 /** 链路面板开关高亮：只存主键，画不画由甘特条层决定。 */
@@ -280,11 +281,23 @@ function onPathHighlight(pks: number[]): void {
   highlightPks.value = [...pks]
 }
 
+/**
+ * 「仅看链路」：与筛选条件合流到同一个 store 谓词（S-10d）。
+ *
+ * <p>不自己做一套行过滤：树与甘特都读 {@code flatRows}，另起一份投影必然出现
+ * 「树里少了 3 行、甘特行号还对不上」。关掉时清回空数组，谓词回到只看筛选条件。
+ */
+function onPathOnlyChain(pks: number[]): void {
+  filterCtl.setPathFilter(pks.length > 0 ? pks : null)
+}
+
 /** 检查器里点「查看驱动任务」：抽屉切到那个任务（回到编辑页避免困在链上）。 */
 function onDrawerLocate(taskPk: number): void {
   editingPk.value = taskPk
   // 切到别的任务后，上一个任务的链路框留在图上会指错链
   highlightPks.value = []
+  // 「仅看链路」也要退：否则跳过去的目标任务可能正好不在旧链里，用户会以为没跳
+  filterCtl.setPathFilter(null)
 }
 
 /** 保存成功后重载：服务端可能做了归一化（按日历取整等），本地值不算数。 */
@@ -391,6 +404,7 @@ function onConflictCancel(): void {
       @saved="onDrawerSaved"
       @locate="onDrawerLocate"
       @highlight="onPathHighlight"
+      @only-chain="onPathOnlyChain"
       @conflict="onDrawerConflict"
     />
 

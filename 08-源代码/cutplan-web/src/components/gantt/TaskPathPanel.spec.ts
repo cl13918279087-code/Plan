@@ -137,6 +137,51 @@ describe('TaskPathPanel', () => {
     expect(wrapper.find('[data-test="path-rows"]').exists()).toBe(false)
   })
 
+  it('仅看链路的勾选把整条链推给外层，取消推空数组；高亮开关互不影响', async () => {
+    mockFetch.mockResolvedValue(view())
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const only = wrapper.find('[data-test="path-only-chain"]')
+    expect(wrapper.emitted('onlyChain')).toBeUndefined()
+    await only.trigger('change')
+    expect(wrapper.emitted('onlyChain')?.[0]).toEqual([[900, 1000, 1100]])
+    // 勾仅看链路不应同时打开高亮（两个动作各管各的）
+    expect(wrapper.emitted('highlight')).toBeUndefined()
+
+    await wrapper.find('[data-test="path-highlight"]').trigger('change')
+    expect(wrapper.emitted('highlight')?.[0]).toEqual([[900, 1000, 1100]])
+
+    await only.trigger('change')
+    expect(wrapper.emitted('onlyChain')?.[1]).toEqual([[]])
+  })
+
+  it('空链时点仅看链路开关不翻转、不发事件（没有链可看）', async () => {
+    mockFetch.mockResolvedValue(view({ ancestors: [], descendants: [], chain: [], drivingPath: [] }))
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="path-only-chain"]').exists()).toBe(false)
+  })
+
+  it('切任务时关掉仅看链路，否则换任务后图里少一批行且说不清原因', async () => {
+    mockFetch.mockResolvedValue(view())
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.find('[data-test="path-only-chain"]').trigger('change')
+    expect(wrapper.emitted('onlyChain')?.[0]).toEqual([[900, 1000, 1100]])
+
+    mockFetch.mockResolvedValue(view({ taskPk: 2000, chain: [2000] }))
+    await wrapper.setProps({ taskPk: 2000 })
+    await flushPromises()
+    expect(wrapper.emitted('onlyChain')?.[1]).toEqual([[]])
+
+    await wrapper.find('[data-test="path-only-chain"]').trigger('change')
+    expect(wrapper.emitted('onlyChain')?.[2]).toEqual([[2000]])
+    // 卸载时也调 clearOnlyChain（emit 在 VTU 卸载后不再记录，这里只断言不抛）
+    wrapper.unmount()
+  })
+
   it('行名取任务库的「编号 名称」', async () => {
     mockFetch.mockResolvedValue(view())
     const store = useTaskStore()

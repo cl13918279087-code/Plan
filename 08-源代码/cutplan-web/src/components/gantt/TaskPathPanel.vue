@@ -21,6 +21,8 @@ const emit = defineEmits<{
   (e: 'locate', taskPk: number): void
   /** 甘特高亮：传链路主键；关闭高亮传空数组。 */
   (e: 'highlight', pks: number[]): void
+  /** 仅看链路（S-10d）：开启传整条链主键，关闭传空数组。 */
+  (e: 'onlyChain', pks: number[]): void
 }>()
 
 const taskStore = useTaskStore()
@@ -30,6 +32,8 @@ const loading = ref(false)
 const error = ref('')
 /** 甘特高亮开关（默认关：打开抽屉顺手把整张图染色是干扰）。 */
 const highlightOn = ref(false)
+/** 仅看链路开关（S-10d，默认关：把非链任务藏起来是强动作）。 */
+const onlyChainOn = ref(false)
 /** 请求序号：旧请求的晚到响应不得覆盖新任务的结果。 */
 let seq = 0
 
@@ -47,6 +51,14 @@ function clearHighlight(): void {
   if (highlightOn.value) {
     highlightOn.value = false
     emit('highlight', [])
+  }
+}
+
+/** 关掉「仅看链路」（幂等：本来没开就不发事件）。 */
+function clearOnlyChain(): void {
+  if (onlyChainOn.value) {
+    onlyChainOn.value = false
+    emit('onlyChain', [])
   }
 }
 
@@ -75,11 +87,15 @@ async function load(): Promise<void> {
 
 watch(() => [props.planId, props.taskPk] as const, () => {
   clearHighlight()
+  clearOnlyChain()
   view.value = null
   void load()
 }, { immediate: true })
 
-onBeforeUnmount(clearHighlight)
+onBeforeUnmount(() => {
+  clearHighlight()
+  clearOnlyChain()
+})
 
 /** 勾选/取消：勾选时把整条链推给甘特。 */
 function toggleHighlight(): void {
@@ -90,6 +106,16 @@ function toggleHighlight(): void {
   }
   highlightOn.value = !highlightOn.value
   emit('highlight', highlightOn.value ? [...chain] : [])
+}
+
+/** 勾选/取消「仅看链路」：空链时开关不翻转（没有链可看）。 */
+function toggleOnlyChain(): void {
+  const chain = view.value?.chain ?? []
+  if (onlyChainOn.value && chain.length === 0) {
+    return
+  }
+  onlyChainOn.value = !onlyChainOn.value
+  emit('onlyChain', onlyChainOn.value ? [...chain] : [])
 }
 </script>
 
@@ -116,6 +142,12 @@ function toggleHighlight(): void {
           <input type="checkbox" :checked="highlightOn" data-test="path-highlight"
             @change="toggleHighlight">
           <span>在甘特上高亮整条链路</span>
+        </label>
+
+        <label class="path__toggle">
+          <input type="checkbox" :checked="onlyChainOn" data-test="path-only-chain"
+            @change="toggleOnlyChain">
+          <span>仅看链路（隐藏链外任务）</span>
         </label>
 
         <ul class="path__list" data-test="path-rows">

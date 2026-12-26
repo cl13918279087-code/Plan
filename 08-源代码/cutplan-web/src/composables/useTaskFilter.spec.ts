@@ -173,6 +173,97 @@ describe('我的视图', () => {
   })
 })
 
+describe('仅看链路与筛选合流（S-10d）', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    __resetTaskFilterRegistry()
+    setActivePinia(createPinia())
+  })
+
+  function seed() {
+    const store = useTaskStore()
+    const tasks = [
+      task({ taskPk: 1, taskId: 'T-1', parentPk: null, wbsCode: '1', isSummary: true, name: '总' }),
+      task({ taskPk: 2, taskId: 'T-2', parentPk: 1, wbsCode: '1.1', name: 'A' }),
+      task({ taskPk: 4, taskId: 'T-4', parentPk: 2, wbsCode: '1.1.1', name: 'A1', status: 'DONE' }),
+      task({ taskPk: 3, taskId: 'T-3', parentPk: 1, wbsCode: '1.2', name: 'B' }),
+    ]
+    store.orderedPks = tasks.map(t => t.taskPk)
+    store.merge(tasks)
+    return store
+  }
+
+  it('关闭态不过滤；开启后只剩链内任务，祖先按 store 闭包保留且行序不乱', async () => {
+    const store = seed()
+    const ctl = useTaskFilter(9)
+    await nextTick()
+    expect(ctl.pathOnly).toBe(false)
+    expect(store.flatRows).toEqual([1, 2, 4, 3])
+
+    // 链 = 4（A1）与 3（B）：2 作为 4 的祖先保留，1 作为共同祖先保留
+    ctl.setPathFilter([4, 3])
+    await nextTick()
+    expect(ctl.pathOnly).toBe(true)
+    expect(store.flatRows).toEqual([1, 2, 4, 3])
+    expect(store.filteredCount).toBe(4)
+  })
+
+  it('链内任务同样要过筛选条件（and，不是二选一）', async () => {
+    const store = seed()
+    const ctl = useTaskFilter(9)
+    ctl.setPathFilter([4, 3])
+    ctl.state.keyword = 'b'
+    await nextTick()
+    // 链内只有 3 命中关键词；4 被关键词剔除
+    expect(store.filteredRows).toEqual([1, 3])
+    expect(store.flatRows).toEqual([1, 3])
+  })
+
+  it('空数组或 null 关闭严格过滤，回到只看筛选条件', async () => {
+    const store = seed()
+    const ctl = useTaskFilter(9)
+    ctl.setPathFilter([4])
+    await nextTick()
+    expect(store.filteredRows).toEqual([1, 2, 4])
+
+    ctl.setPathFilter([])
+    await nextTick()
+    expect(ctl.pathOnly).toBe(false)
+    expect(store.flatRows).toEqual([1, 2, 4, 3])
+
+    ctl.setPathFilter([3])
+    await nextTick()
+    ctl.setPathFilter(null)
+    await nextTick()
+    expect(store.flatRows).toEqual([1, 2, 4, 3])
+  })
+
+  it('reset 只清筛选条件，不偷偷退出仅看链路', async () => {
+    const store = seed()
+    const ctl = useTaskFilter(9)
+    ctl.setPathFilter([3])
+    ctl.state.status = 'DONE'
+    await nextTick()
+    ctl.reset()
+    await nextTick()
+    expect(ctl.pathOnly).toBe(true)
+    expect(store.flatRows).toEqual([1, 3])
+  })
+
+  it('仅看链路不落 sessionStorage（刷新后不应还原成上一条链）', async () => {
+    seed()
+    const ctl = useTaskFilter(9)
+    ctl.setPathFilter([4])
+    await nextTick()
+    const raw = sessionStorage.getItem(STORAGE_PREFIX + 9) ?? ''
+    expect(raw).not.toContain('path')
+    __resetTaskFilterRegistry()
+    const again = useTaskFilter(9)
+    await nextTick()
+    expect(again.pathOnly).toBe(false)
+  })
+})
+
 describe('store 过滤与分页（树语义）', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
