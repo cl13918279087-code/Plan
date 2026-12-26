@@ -12,6 +12,7 @@ import UndoDialog from '@/components/common/UndoDialog.vue'
 import BaselinePanel from '@/components/common/BaselinePanel.vue'
 import BaselineDiffPanel from '@/components/gantt/BaselineDiffPanel.vue'
 import FormulaPanel from '@/components/common/FormulaPanel.vue'
+import CustomFieldPanel from '@/components/common/CustomFieldPanel.vue'
 import ReportPanel from '@/components/common/ReportPanel.vue'
 import FilterToolbar from '@/components/common/FilterToolbar.vue'
 import { useGanttStore } from '@/stores/ganttStore'
@@ -257,6 +258,8 @@ const showUndo = ref(false)
 // 基线决定计划能不能结构性变更（E30212），所以面板打开/变更后都要重拉一次。
 const showBaseline = ref(false)
 const showFormula = ref(false)
+/** 自定义字段配置面板（S-18d）：字段定义是计划级配置，不随任务切换。 */
+const showCustomFields = ref(false)
 /** 基线偏差面板（S-12）：与基线管理面板互斥，两个同时开着时快照刚发就变成旧数。 */
 const showDiff = ref(false)
 /** 内置报告面板（S-17c）：纯只读，可与其它面板并存，不互斥。 */
@@ -411,6 +414,8 @@ function onConflictCancel(): void {
         @click="showDiff = true; showBaseline = false">基线偏差</button>
       <button class="secondary" data-test="open-formula" @click="showFormula = true">公式列</button>
       <button class="secondary" data-test="open-report" @click="showReport = true">报告</button>
+      <button class="secondary" data-test="open-custom-fields"
+        @click="showCustomFields = true">自定义字段</button>
     </div>
 
     <FilterToolbar :plan-id="planId" :formula-columns="formulaColumns" />
@@ -491,6 +496,9 @@ function onConflictCancel(): void {
     />
 
     <ReportPanel v-if="showReport" :plan-id="planId" @close="showReport = false" />
+
+    <CustomFieldPanel v-if="showCustomFields" :plan-id="planId"
+      @close="showCustomFields = false" />
 
     <ConflictDialog
       v-if="conflictCtx"

@@ -18,6 +18,7 @@ import { actualActions, validateCorrection } from '@/utils/actualView'
 import EditLockHint from '@/components/gantt/EditLockHint.vue'
 import TaskInspectorPanel from '@/components/gantt/TaskInspectorPanel.vue'
 import TaskPathPanel from '@/components/gantt/TaskPathPanel.vue'
+import TaskCustomFieldsPanel from '@/components/gantt/TaskCustomFieldsPanel.vue'
 import { useEditLock, type LockView } from '@/composables/useEditLock'
 import { useTaskStore } from '@/stores/taskStore'
 import type { TaskConflictPayload, TaskVO } from '@/types'
@@ -67,7 +68,7 @@ const task = computed<TaskVO | null>(() =>
   props.taskPk === null ? null : taskStore.get(props.taskPk) ?? null)
 
 /** 标签页：编辑 / 为什么排在这里（4.15） / 链路（4.16）；切换任务时回到编辑。 */
-const tab = ref<'edit' | 'inspect' | 'path'>('edit')
+const tab = ref<'edit' | 'inspect' | 'path' | 'fields'>('edit')
 
 const saving = ref(false)
 const error = ref('')
@@ -464,6 +465,8 @@ function messageOf(e: unknown): string {
         role="tab" data-test="tab-inspect" @click="tab = 'inspect'">为什么排在这里</button>
       <button class="drawer__tab" :class="{ 'drawer__tab--on': tab === 'path' }" type="button"
         role="tab" data-test="tab-path" @click="tab = 'path'">链路</button>
+      <button class="drawer__tab" :class="{ 'drawer__tab--on': tab === 'fields' }" type="button"
+        role="tab" data-test="tab-fields" @click="tab = 'fields'">自定义字段</button>
     </nav>
 
     <template v-if="tab === 'edit'">
@@ -610,8 +613,10 @@ function messageOf(e: unknown): string {
     <TaskInspectorPanel v-else-if="tab === 'inspect'" :plan-id="planId" :task-pk="task.taskPk"
       @locate="emit('locate', $event)" />
 
-    <TaskPathPanel v-else :plan-id="planId" :task-pk="task.taskPk"
+    <TaskPathPanel v-else-if="tab === 'path'" :plan-id="planId" :task-pk="task.taskPk"
       @locate="emit('locate', $event)" @highlight="emit('highlight', $event)" />
+
+    <TaskCustomFieldsPanel v-else :plan-id="planId" :task-pk="task.taskPk" />
   </aside>
 </template>
 
