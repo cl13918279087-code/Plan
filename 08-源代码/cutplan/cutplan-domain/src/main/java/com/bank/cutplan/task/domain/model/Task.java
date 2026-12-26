@@ -47,6 +47,8 @@ public class Task {
     private boolean timeLocked;
     private ConstraintType constraintType;
     private Instant constraintDate;
+    /** 截止日期（需求 4.24）：只做校验与预警，**不参与排程**，与约束（FNLT 等）解耦。 */
+    private Instant deadline;
     private TimeSource timeSource;
     private Long timeSourceBy;
     private Instant timeSourceAt;
@@ -269,6 +271,17 @@ public class Task {
         }
         this.constraintType = type;
         this.constraintDate = date;
+    }
+
+    /**
+     * 设置或清除截止日期（需求 V2.0 §4.24）。
+     *
+     * <p>截止日期与排程约束是两件事：约束管「排程时最晚不得超过」，截止只管「超了要预警」。
+     * 因此本方法只写字段，**不动** {@code constraintType/constraintDate}，也不产生事件；
+     * 传 null 表示撤销截止日期。
+     */
+    public void changeDeadline(Instant newDeadline) {
+        this.deadline = newDeadline;
     }
 
     /**
@@ -507,6 +520,11 @@ public class Task {
         return constraintDate;
     }
 
+    /** 截止日期；null 表示未设。 */
+    public Instant deadline() {
+        return deadline;
+    }
+
     public TaskStatus status() {
         return status;
     }
@@ -565,6 +583,7 @@ public class Task {
         t.timeLocked = s.timeLocked();
         t.constraintType = s.constraintType() == null ? ConstraintType.ASAP : s.constraintType();
         t.constraintDate = s.constraintDate();
+        t.deadline = s.deadline();
         t.timeSource = s.timeSource() == null ? TimeSource.SCHEDULED : s.timeSource();
         t.timeSourceBy = s.timeSourceBy();
         t.timeSourceAt = s.timeSourceAt();

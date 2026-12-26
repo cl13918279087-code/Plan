@@ -337,7 +337,7 @@ class DependencyCommandServiceTest {
         Long a = newTask(PLAN_ID);
         taskRepo.save(Task.restore(new TaskSnapshot(8888L, null, PLAN_ID, null,
             WbsCode.root(88), 88, false, "无编号脏数据", null, null, null, null, null,
-            null, false, false, ConstraintType.ASAP, null, TimeSource.SCHEDULED, null, null, null, 0, null, List.of(), 0, null)));
+            null, false, false, ConstraintType.ASAP, null, TimeSource.SCHEDULED, null, null, null, 0, null, List.of(), 0, null, null)));
         service.add(8888L, new AddDependencyCommand(a, 0), OPERATOR);
 
         assertThatThrownBy(() -> service.add(a, new AddDependencyCommand(8888L, 0), OPERATOR))

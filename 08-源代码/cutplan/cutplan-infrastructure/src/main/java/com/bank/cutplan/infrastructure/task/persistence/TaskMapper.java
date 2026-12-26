@@ -151,6 +151,7 @@ public interface TaskMapper {
         public List<Long> executorIds;
         public Integer version;
         public Timestamp deletedAt;
+        public Timestamp deadline;
 
         public List<Long> executorIdList() {
             if (executorIds == null) {
@@ -192,7 +193,8 @@ public interface TaskMapper {
                 ownerId,
                 executorIdList(),
                 version == null ? 0 : version,
-                toInstant(deletedAt)
+                toInstant(deletedAt),
+                toInstant(deadline)
             );
         }
 

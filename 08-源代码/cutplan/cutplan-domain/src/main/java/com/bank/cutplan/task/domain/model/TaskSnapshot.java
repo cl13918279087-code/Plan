@@ -37,7 +37,9 @@ public record TaskSnapshot(
     Long ownerId,
     List<Long> executorIds,
     int version,
-    Instant deletedAt
+    Instant deletedAt,
+    /** 截止日期（需求 4.24）；追加在末尾以免打乱既有位置参数。 */
+    Instant deadline
 ) {
 
     public TaskSnapshot {

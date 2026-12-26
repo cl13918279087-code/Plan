@@ -113,6 +113,37 @@ class MyBatisTaskRepositoryIT {
     }
 
     @Nested
+    @DisplayName("截止日期（需求 4.24，S-14）")
+    class Deadline {
+
+        @Test
+        @DisplayName("真库往返：新增写入、改期覆盖、清空写 NULL")
+        void deadlineRoundTrip() {
+            Task t = newTask("41", null, "41", 1);
+            Instant d1 = Instant.parse("2026-12-13T20:00:00Z");
+            t.changeDeadline(d1);
+            Long pk = repo.save(t);
+            session.commit();
+            assertThat(repo.findById(pk).orElseThrow().deadline()).isEqualTo(d1);
+
+            Task loaded = repo.findById(pk).orElseThrow();
+            Instant d2 = Instant.parse("2026-12-13T22:00:00Z");
+            loaded.changeDeadline(d2);
+            repo.save(loaded);
+            session.commit();
+            Task again = repo.findById(pk).orElseThrow();
+            assertThat(again.deadline()).isEqualTo(d2);
+            assertThat(again.constraintType()).as("截止日期不得改写排程约束")
+                .isEqualTo(com.bank.cutplan.task.domain.model.ConstraintType.ASAP);
+
+            again.changeDeadline(null);
+            repo.save(again);
+            session.commit();
+            assertThat(repo.findById(pk).orElseThrow().deadline()).isNull();
+        }
+    }
+
+    @Nested
     @DisplayName("清空计划时间（撤销首次排程，L-81）")
     class ClearSchedule {
 

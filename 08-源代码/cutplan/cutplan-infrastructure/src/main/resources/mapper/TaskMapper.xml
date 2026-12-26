@@ -40,6 +40,7 @@
             typeHandler="com.bank.cutplan.infrastructure.task.persistence.LongListArrayTypeHandler"/>
     <result column="version" property="version"/>
     <result column="deleted_at" property="deletedAt"/>
+    <result column="deadline" property="deadline"/>
   </resultMap>
 
   <sql id="cols">
@@ -47,7 +48,7 @@
     stage_id, system_id, plan_start, plan_finish, duration_minutes, duration_unit,
     calendar_id, is_milestone, time_locked, constraint_type, constraint_date,
     time_source, time_source_by, time_source_at, status,
-    progress, owner_id, executor_ids, version, deleted_at
+    progress, owner_id, executor_ids, version, deleted_at, deadline
   </sql>
 
   <select id="findById" resultMap="TaskRowMap">
@@ -224,7 +225,7 @@
       stage_id, system_id, plan_start, plan_finish, duration_minutes, duration_unit,
       calendar_id, is_milestone, time_locked, constraint_type, constraint_date,
       time_source, time_source_by, time_source_at, status,
-      progress, owner_id, executor_ids, version, created_by, updated_by
+      progress, owner_id, executor_ids, version, created_by, updated_by, deadline
     ) VALUES (
       #{taskId}, #{planId}, #{parentId}, #{wbsCode}, #{sortNo}, #{level}, #{summary}, #{name},
       #{stageId}, #{systemId}, #{planStart}, #{planFinish}, #{durationMinutes}, #{durationUnit},
@@ -232,7 +233,7 @@
       #{timeSource}, #{timeSourceBy}, #{timeSourceAt}, #{status},
       #{progress}, #{ownerId},
       #{executorIds,typeHandler=com.bank.cutplan.infrastructure.task.persistence.LongListArrayTypeHandler},
-      #{version}, 0, 0
+      #{version}, 0, 0, #{deadline}
     )
   </insert>
 
@@ -264,6 +265,7 @@
       owner_id = #{ownerId},
       executor_ids = #{executorIds,typeHandler=com.bank.cutplan.infrastructure.task.persistence.LongListArrayTypeHandler},
       deleted_at = #{deletedAt},
+      deadline = #{deadline},
       version = version + 1,
       updated_at = now()
     WHERE id = #{id} AND version = #{version} <include refid="notDeleted"/>

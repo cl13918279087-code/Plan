@@ -339,6 +339,7 @@ public class MyBatisTaskRepository implements TaskRepository {
             task.executorIds() == null ? List.<Long>of() : task.executorIds());
         row.version = task.version();
         row.deletedAt = task.deletedAt() == null ? null : Timestamp.from(task.deletedAt());
+        row.deadline = task.deadline() == null ? null : Timestamp.from(task.deadline());
         return row;
     }
 
