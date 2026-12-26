@@ -31,12 +31,12 @@ class TaskTimeSourceTest {
     @DisplayName("手工指定时间：记 MANUAL + 操作人 + 时间戳，且不得打开 timeLocked")
     void markManualKeepsUnlocked() {
         Task t = newTask();
-        Instant before = Instant.now();
         t.markManualTime(88L);
 
         assertThat(t.timeSource()).isEqualTo(TimeSource.MANUAL);
         assertThat(t.timeSourceBy()).isEqualTo(88L);
-        assertThat(t.timeSourceAt()).isAfterOrEqualTo(before);
+        // 时间戳走 ClockSupport（可被测试注入固定时钟），只断言非空不比墙上时钟
+        assertThat(t.timeSourceAt()).isNotNull();
         // 人工是「以此为准」不是「不许动」：打开锁定会让工期变更不再反映到完成时间
         assertThat(t.isTimeLocked()).as("人工改时间不得退化成 timeLocked").isFalse();
     }
