@@ -34,13 +34,15 @@ public interface AuditLogMapper {
     /**
      * 最近一次「改了某字段」的成功审计的操作人（S-08e）。
      *
-     * <p>用 jsonb 的 {@code ?} 键存在判断而不是 LIKE：后者会把值里出现同名字串的记录也算进来。
+     * <p>用 jsonb 的键存在判断 {@code jsonb_exists} 而不是 LIKE：后者会把值里出现同名字串的记录也算进来。
+     * 不能写 {@code after_data ? #{field}}——字面 {@code ?} 会被 MyBatis 当成第 5 个 JDBC 占位符，
+     * 运行时抛「No value specified for parameter 5」，检查器接口在真库下必崩（S-08f 发现）。
      * 排序先按 {@code created_at} 再按 {@code id}：同一事务里两条同刻记录，取后写的那条。
      */
     @Select("SELECT operator_id FROM audit_log"
         + " WHERE plan_id = #{planId} AND target_type = #{targetType}"
         + " AND target_id = #{targetId} AND result = 'SUCCESS'"
-        + " AND after_data ? #{field}"
+        + " AND jsonb_exists(after_data, #{field})"
         + " ORDER BY created_at DESC, id DESC LIMIT 1")
     Long selectLatestOperator(@Param("planId") Long planId, @Param("targetType") String targetType,
                               @Param("targetId") String targetId, @Param("field") String field);

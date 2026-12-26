@@ -71,4 +71,27 @@ class TaskInspectionControllerTest {
             .andExpect(jsonPath("$.data.factors[0].nonWorkingDates.length()").value(2))
             .andExpect(jsonPath("$.data.factors[1].nonWorkingDates.length()").value(0));
     }
+
+    @Test
+    @DisplayName("操作人 JSON 契约：有人的因素透出 operatorId，其余为 null（不得变成 0）")
+    void operatorIdIsExposedAndNullWhenUnknown() throws Exception {
+        TaskInspectionService service = mock(TaskInspectionService.class);
+        when(service.inspectView(9L, 44L)).thenReturn(new TaskInspectionService.InspectionView(
+            44L, Instant.parse("2027-01-05T02:00:00Z"), Instant.parse("2027-01-05T03:00:00Z"),
+            true, "MANUAL_CONSTRAINT", 540,
+            List.of(new TaskInspectionService.FactorView("MANUAL_CONSTRAINT", null,
+                Instant.parse("2027-01-05T02:00:00Z"), 540, 0, List.of(), "人工约束", 2001L),
+                new TaskInspectionService.FactorView("PROJECT_START", null,
+                    Instant.parse("2027-01-04T01:00:00Z"), 0, 0, "项目起点"))));
+        MockMvc mockMvc = MockMvcBuilders
+            .standaloneSetup(new TaskInspectionController(service))
+            .setControllerAdvice(new GlobalExceptionHandler())
+            .build();
+
+        mockMvc.perform(get("/api/v1/plans/9/tasks/44/inspection"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.factors[0].kind").value("MANUAL_CONSTRAINT"))
+            .andExpect(jsonPath("$.data.factors[0].operatorId").value(2001))
+            .andExpect(jsonPath("$.data.factors[1].operatorId").doesNotExist());
+    }
 }

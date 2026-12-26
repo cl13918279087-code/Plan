@@ -182,6 +182,62 @@ class AuditLogRepositoryIT {
         assertThat(second).isFalse();
     }
 
+    @Test
+    @DisplayName("操作人回填：只认 SUCCESS、键必须真在 after_data 里，失败尝试与值里撞名的行都不算")
+    void latestOperatorOnlyCountsSuccessfulKeyOwner() throws Exception {
+        auditRow(900L, "TASK", "77", "{\"constraint\":\"changed\"}", 5001L, "SUCCESS",
+            "2026-12-26 10:00:00+08");
+        // 后写的失败尝试不算数：把「试过」当成「定过」会显示错人
+        auditRow(900L, "TASK", "77", "{\"constraint\":\"changed\"}", 5002L, "FAIL",
+            "2026-12-26 11:00:00+08");
+        // 值里出现 constraint 字串、键是 note：LIKE '%constraint%' 会误认，jsonb ? 必须不认
+        auditRow(900L, "TASK", "77", "{\"note\":\"constraint\"}", 5003L, "SUCCESS",
+            "2026-12-26 12:00:00+08");
+        auditRow(900L, "TASK", "77", "{\"timeLocked\":\"changed\"}", 5004L, "SUCCESS",
+            "2026-12-26 13:00:00+08");
+        auditRow(900L, "TASK", "78", "{\"constraint\":\"changed\"}", 5005L, "SUCCESS",
+            "2026-12-26 14:00:00+08");
+        auditRow(901L, "TASK", "77", "{\"constraint\":\"changed\"}", 5006L, "SUCCESS",
+            "2026-12-26 15:00:00+08");
+
+        assertThat(repo.latestOperator(900L, "TASK", "77", "constraint")).contains(5001L);
+        assertThat(repo.latestOperator(900L, "TASK", "77", "timeLocked")).contains(5004L);
+        assertThat(repo.latestOperator(900L, "TASK", "77", "nosuchkey")).isEmpty();
+        assertThat(repo.latestOperator(900L, "TASK", "99", "constraint")).isEmpty();
+        assertThat(repo.latestOperator(900L, "OTHER", "77", "constraint")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("同一时刻两条成功记录：取后写的那条（id 大者），不是随意一条")
+    void latestOperatorBreaksTieById() throws Exception {
+        auditRow(910L, "TASK", "88", "{\"constraint\":\"changed\"}", 6001L, "SUCCESS",
+            "2026-12-26 10:00:00+08");
+        auditRow(910L, "TASK", "88", "{\"constraint\":\"changed\"}", 6002L, "SUCCESS",
+            "2026-12-26 10:00:00+08");
+
+        assertThat(repo.latestOperator(910L, "TASK", "88", "constraint")).contains(6002L);
+    }
+
+    /** 直接落一行审计：created_at 显式给定，才能钉住「按时间倒序取最新」与同刻取大 id。 */
+    private void auditRow(long planId, String targetType, String targetId, String afterJson,
+                          long operatorId, String result, String createdAt) throws Exception {
+        try (Connection c = DriverManager.getConnection(URL, USER, PASSWORD);
+             java.sql.PreparedStatement ps = c.prepareStatement(
+                 "INSERT INTO audit_log (plan_id, module, action, target_type, target_id,"
+                     + " before_data, after_data, operator_id, result, created_at)"
+                     + " VALUES (?, 'SCHEDULE', 'TASK_CHANGE', ?, ?, '{}'::jsonb, ?::jsonb,"
+                     + " ?, ?, ?::timestamptz)")) {
+            ps.setLong(1, planId);
+            ps.setString(2, targetType);
+            ps.setString(3, targetId);
+            ps.setString(4, afterJson);
+            ps.setLong(5, operatorId);
+            ps.setString(6, result);
+            ps.setString(7, createdAt);
+            ps.executeUpdate();
+        }
+    }
+
     /** 固定的审计上下文。 */
     private static final class FixedContext implements AuditContext {
 

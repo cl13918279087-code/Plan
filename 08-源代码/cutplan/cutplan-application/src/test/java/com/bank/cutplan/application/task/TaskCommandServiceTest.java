@@ -599,6 +599,70 @@ class TaskCommandServiceTest {
         }
     }
 
+    @Nested
+    @DisplayName("A-05 审计 · 约束/锁定的「谁定的」（S-08e）")
+    class AuditWhoSetIt {
+
+        @Test
+        @DisplayName("新建带人工约束：只写 constraint 键，目标就是新任务，操作人原样落下")
+        void createWithConstraintAuditsConstraintKeyOnly() {
+            CreateTaskCommand full = new CreateTaskCommand(PLAN_ID, null, "带约束", null, null,
+                45, DurationUnit.MINUTE, null, null, false, null,
+                T0, T0.plusSeconds(2700), ConstraintType.SNET, T0);
+
+            TaskCommandService.TaskCreated created = service.create(full, OPERATOR);
+
+            assertThat(audits).hasSize(1);
+            com.bank.cutplan.shared.audit.AuditEntry e = audits.get(0);
+            assertThat(e.planId()).isEqualTo(PLAN_ID);
+            assertThat(e.action()).isEqualTo(com.bank.cutplan.shared.audit.AuditAction.TASK_CHANGE);
+            assertThat(e.targetType()).isEqualTo("TASK");
+            assertThat(e.targetId()).isEqualTo(String.valueOf(created.taskPk()));
+            assertThat(e.operatorId()).isEqualTo(OPERATOR);
+            assertThat(e.result()).isEqualTo(com.bank.cutplan.shared.audit.AuditEntry.RESULT_SUCCESS);
+            // 键分离：新建带约束时不得顺手把 timeLocked 也记上（那会让锁定人指向错的人）
+            assertThat(e.afterData()).containsOnlyKeys("constraint");
+        }
+
+        @Test
+        @DisplayName("无操作人或 0 号操作人：不写审计，不能编个 0 号出来")
+        void noOperatorMeansNoAudit() {
+            CreateTaskCommand full = new CreateTaskCommand(PLAN_ID, null, "带约束", null, null,
+                45, DurationUnit.MINUTE, null, null, false, null,
+                T0, T0.plusSeconds(2700), ConstraintType.SNET, T0);
+            CreateTaskCommand full2 = new CreateTaskCommand(PLAN_ID, null, "带约束2", null, null,
+                45, DurationUnit.MINUTE, null, null, false, null,
+                T0, T0.plusSeconds(2700), ConstraintType.SNET, T0);
+
+            TaskCommandService.TaskCreated ok = service.create(full, null);
+            service.create(full2, 0L);
+
+            assertThat(taskRepo.findById(ok.taskPk()).orElseThrow().constraintType())
+                .isEqualTo(ConstraintType.SNET);
+            assertThat(audits).isEmpty();
+        }
+
+        @Test
+        @DisplayName("改时间锁：只写 timeLocked 键；不带时间锁的更新一条也不写")
+        void updateLockAuditsLockKeyOnly() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+
+            service.update(created.taskPk(), new UpdateTaskCommand(0, "只改名", null, null,
+                null, null, null, null, null, false, null), OPERATOR);
+            assertThat(audits).as("没碰锁定不该产生「锁定人」").isEmpty();
+
+            service.update(created.taskPk(), new UpdateTaskCommand(0, null, null, null,
+                null, null, null, null, null, false, true), OPERATOR);
+
+            assertThat(audits).hasSize(1);
+            com.bank.cutplan.shared.audit.AuditEntry e = audits.get(0);
+            assertThat(e.targetType()).isEqualTo("TASK");
+            assertThat(e.targetId()).isEqualTo(String.valueOf(created.taskPk()));
+            assertThat(e.operatorId()).isEqualTo(OPERATOR);
+            assertThat(e.afterData()).containsOnlyKeys("timeLocked");
+        }
+    }
+
     // ------------------------------------------------------------------
 
     private CreateTaskCommand cmd(Long parentPk, String name) {

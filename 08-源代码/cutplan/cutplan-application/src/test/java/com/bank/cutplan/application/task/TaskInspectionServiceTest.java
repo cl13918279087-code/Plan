@@ -113,6 +113,29 @@ class TaskInspectionServiceTest {
             }
         };
 
+    /** 只回答指定键的操作人，并记下每次查询参数，钉住「键/目标类型/计划号」没写错。 */
+    private static final class KeyedAudit implements com.bank.cutplan.shared.audit.AuditLogRepository {
+
+        private final java.util.Map<String, Long> byField;
+        private final java.util.List<String> queries = new java.util.ArrayList<>();
+
+        KeyedAudit(java.util.Map<String, Long> byField) {
+            this.byField = byField;
+        }
+
+        @Override
+        public void write(com.bank.cutplan.shared.audit.AuditEntry entry) {
+            throw new UnsupportedOperationException("检查器只读审计");
+        }
+
+        @Override
+        public java.util.Optional<Long> latestOperator(Long planId, String targetType,
+                                                       String targetId, String field) {
+            queries.add(planId + "/" + targetType + "/" + targetId + "/" + field);
+            return java.util.Optional.ofNullable(byField.get(field));
+        }
+    }
+
     private static TaskInspectionService service(List<Task> tasks, List<Dependency> deps,
                                                  Optional<Plan> plan) {
         return new TaskInspectionService(taskRepo(tasks), planRepo(plan), depRepo(deps),
@@ -201,6 +224,63 @@ class TaskInspectionServiceTest {
         assertThat(view.plannedStart()).isEqualTo(T0.plusSeconds(7200));
         assertThat(view.factors()).extracting(TaskInspectionService.FactorView::kind)
             .containsExactly("PROJECT_START");
+    }
+
+    @Test
+    @DisplayName("操作人回填：约束与锁定各取各的人，查询键与目标类型不许写错，其余因素恒空")
+    void operatorBackfilledPerFactorKind() {
+        Task t = task(14L, PLAN_ID, T0.plusSeconds(7200), T0.plusSeconds(10800));
+        t.changeConstraint(com.bank.cutplan.task.domain.model.ConstraintType.MSO,
+            T0.plusSeconds(7200));
+        t.lockTime(true);
+        KeyedAudit audit = new KeyedAudit(java.util.Map.of("constraint", 2001L, "timeLocked", 2002L));
+        TaskInspectionService svc = new TaskInspectionService(taskRepo(List.of(t)),
+            planRepo(Optional.of(plan())), depRepo(List.of()), calendarRepo(), audit);
+
+        TaskInspectionService.InspectionView view = svc.inspectView(PLAN_ID, 14L);
+
+        java.util.Map<String, Long> opByKind = new java.util.HashMap<>();
+        view.factors().forEach(f -> opByKind.put(f.kind(), f.operatorId()));
+        assertThat(opByKind).containsEntry("MANUAL_CONSTRAINT", 2001L)
+            .containsEntry("TIME_LOCK", 2002L);
+        assertThat(view.factors()).filteredOn(f -> !"MANUAL_CONSTRAINT".equals(f.kind())
+                && !"TIME_LOCK".equals(f.kind()))
+            .allSatisfy(f -> assertThat(f.operatorId()).as(f.kind()).isNull());
+        // 键与目标必须对得上审计写入侧的口径，否则查到的永远是 null（静默显示「无人」）
+        assertThat(audit.queries).containsExactly(
+            PLAN_ID + "/TASK/14/constraint", PLAN_ID + "/TASK/14/timeLocked");
+    }
+
+    @Test
+    @DisplayName("键不串味：审计里只有约束记录时，时间锁因素不得借用约束操作人")
+    void lockDoesNotBorrowConstraintOperator() {
+        Task t = task(15L, PLAN_ID, T0.plusSeconds(7200), T0.plusSeconds(10800));
+        t.changeConstraint(com.bank.cutplan.task.domain.model.ConstraintType.MSO,
+            T0.plusSeconds(7200));
+        t.lockTime(true);
+        KeyedAudit audit = new KeyedAudit(java.util.Map.of("constraint", 2001L));
+        TaskInspectionService svc = new TaskInspectionService(taskRepo(List.of(t)),
+            planRepo(Optional.of(plan())), depRepo(List.of()), calendarRepo(), audit);
+
+        TaskInspectionService.InspectionView view = svc.inspectView(PLAN_ID, 15L);
+
+        java.util.Map<String, Long> opByKind = new java.util.HashMap<>();
+        view.factors().forEach(f -> opByKind.put(f.kind(), f.operatorId()));
+        assertThat(opByKind).containsEntry("MANUAL_CONSTRAINT", 2001L)
+            .containsEntry("TIME_LOCK", null);
+    }
+
+    @Test
+    @DisplayName("查不到就 null：不得回落成 0 号或项目负责人")
+    void operatorNullWhenAuditEmpty() {
+        Task t = task(16L, PLAN_ID, T0.plusSeconds(7200), T0.plusSeconds(10800));
+        t.lockTime(true);
+        TaskInspectionService svc = service(List.of(t), List.of(), Optional.of(plan()));
+
+        TaskInspectionService.InspectionView view = svc.inspectView(PLAN_ID, 16L);
+
+        assertThat(view.factors()).isNotEmpty()
+            .allSatisfy(f -> assertThat(f.operatorId()).isNull());
     }
 
     @Test
