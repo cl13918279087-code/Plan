@@ -46,4 +46,29 @@ class TaskInspectionControllerTest {
             .andExpect(jsonPath("$.data.factors[0].kind").value("DRIVEN_PREDECESSOR"))
             .andExpect(jsonPath("$.data.factors[0].gainMinutes").value(120));
     }
+
+    @Test
+    @DisplayName("日历顺延因素透出非工作日清单：JSON 为 yyyy-MM-dd 字符串数组，非日历因素为空数组")
+    void calendarFactorExposesNonWorkingDatesAsIsoStrings() throws Exception {
+        TaskInspectionService service = mock(TaskInspectionService.class);
+        when(service.inspectView(8L, 43L)).thenReturn(new TaskInspectionService.InspectionView(
+            43L, Instant.parse("2027-01-11T01:00:00Z"), Instant.parse("2027-01-11T02:00:00Z"),
+            true, "CALENDAR", 3780,
+            List.of(new TaskInspectionService.FactorView("CALENDAR_SHIFT", null,
+                Instant.parse("2027-01-11T01:00:00Z"), 3780, 3780,
+                List.of("2027-01-09", "2027-01-10"), "顺延"),
+                new TaskInspectionService.FactorView("PROJECT_START", null,
+                    Instant.parse("2027-01-08T10:00:00Z"), 0, 0, "项目起点"))));
+        MockMvc mockMvc = MockMvcBuilders
+            .standaloneSetup(new TaskInspectionController(service))
+            .setControllerAdvice(new GlobalExceptionHandler())
+            .build();
+
+        mockMvc.perform(get("/api/v1/plans/8/tasks/43/inspection"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.factors[0].nonWorkingDates[0]").value("2027-01-09"))
+            .andExpect(jsonPath("$.data.factors[0].nonWorkingDates[1]").value("2027-01-10"))
+            .andExpect(jsonPath("$.data.factors[0].nonWorkingDates.length()").value(2))
+            .andExpect(jsonPath("$.data.factors[1].nonWorkingDates.length()").value(0));
+    }
 }

@@ -1,6 +1,7 @@
 package com.bank.cutplan.schedule.domain.model;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -58,6 +59,8 @@ public record TaskInspection(long taskPk,
      * @param at              该因素给出的时刻：约束日期 / 前置要求的最早开工 / 顺延后的开工 / 锁定值 / 项目起点
      * @param gainMinutes     若无此因素可提前的分钟数（前置/约束/锁定按工作分钟；日历按自然分钟）
      * @param wallDelayMinutes 日历顺延的自然分钟；仅 CALENDAR_SHIFT 非 0
+     * @param nonWorkingDates 跨过的非工作日（仅 CALENDAR_SHIFT 可能有值，升序；工作日内的
+     *                        午休/夜间属于非工作「时段」不在此列）
      * @param detail          可读说明
      */
     public record DriverFactor(FactorKind kind,
@@ -65,7 +68,19 @@ public record TaskInspection(long taskPk,
                                Instant at,
                                long gainMinutes,
                                long wallDelayMinutes,
+                               List<LocalDate> nonWorkingDates,
                                String detail) {
+
+        public DriverFactor {
+            // 不得把 null 当「没跨非工作日」传给前端：调用方忘传时给空表，而不是 NPE
+            nonWorkingDates = nonWorkingDates == null ? List.of() : List.copyOf(nonWorkingDates);
+        }
+
+        /** 不带非工作日清单的便捷构造（非日历因素使用）。 */
+        public DriverFactor(FactorKind kind, Long relatedTaskPk, Instant at, long gainMinutes,
+                            long wallDelayMinutes, String detail) {
+            this(kind, relatedTaskPk, at, gainMinutes, wallDelayMinutes, List.of(), detail);
+        }
     }
 
     /** 未排期任务的空结果：没有驱动因素可言，不得编造 0 时刻。 */

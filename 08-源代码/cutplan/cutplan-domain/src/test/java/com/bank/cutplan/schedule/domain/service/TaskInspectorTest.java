@@ -124,6 +124,33 @@ class TaskInspectorTest {
     }
 
     @Test
+    @DisplayName("日历顺延因素带非工作日清单：周五 18:00 → 周一 09:00 列 01-09、01-10；当日提前到 09:00 为空表")
+    void calendarShiftCarriesNonWorkingDates() {
+        Task t = task(21, "2027-01-11T09:00", "2027-01-11T10:00");
+        DriverFactor cal = factor(inspect(List.of(t), List.of(), 21, cst("2027-01-08T18:00")),
+            FactorKind.CALENDAR_SHIFT);
+
+        assertThat(cal).isNotNull();
+        assertThat(cal.nonWorkingDates())
+            .containsExactly(LocalDate.of(2027, 1, 9), LocalDate.of(2027, 1, 10));
+
+        // 同是日历顺延但没跨整天：周一 07:30 顺延到 09:00，不得把周一自身列成非工作日
+        Task withinDay = task(22, "2027-01-11T09:00", "2027-01-11T10:00");
+        DriverFactor dayCal = factor(inspect(List.of(withinDay), List.of(), 22,
+            cst("2027-01-11T07:30")), FactorKind.CALENDAR_SHIFT);
+        assertThat(dayCal).isNotNull();
+        assertThat(dayCal.nonWorkingDates()).isEmpty();
+        assertThat(dayCal.gainMinutes()).isEqualTo(90);
+        // 非日历因素不带清单：前置因素的非工作日必须为空（否则前端会把前置当日历拖的）
+        Task p = task(23, "2027-01-06T09:00", "2027-01-06T10:00");
+        Task s = task(24, "2027-01-07T09:00", "2027-01-07T10:00");
+        DriverFactor pred = factor(inspect(List.of(p, s), List.of(fs(23, 24, 0)), 24,
+            PROJECT_START), FactorKind.DRIVEN_PREDECESSOR);
+        assertThat(pred).isNotNull();
+        assertThat(pred.nonWorkingDates()).isEmpty();
+    }
+
+    @Test
     @DisplayName("前置周五 18:00 收工、日历再挡到周一：归因必须是前置，不是日历")
     void predecessorBeatsCalendarWhenFinishingFridayEvening() {
         Task p = task(30, "2027-01-08T09:00", "2027-01-08T18:00");

@@ -83,13 +83,25 @@ public class TaskInspectionService {
             r.totalDelayMinutes(), factors);
     }
 
-    /** 单条驱动因素视图。 */
+    /** 单条驱动因素视图。{@code nonWorkingDates} 是 ISO 日期（yyyy-MM-dd）升序，非日历因素为空表。 */
     public record FactorView(String kind, Long relatedTaskPk, Instant at, long gainMinutes,
-                             long wallDelayMinutes, String detail) {
+                             long wallDelayMinutes, List<String> nonWorkingDates, String detail) {
+
+        public FactorView {
+            nonWorkingDates = nonWorkingDates == null ? List.of() : List.copyOf(nonWorkingDates);
+        }
+
+        /** 无清单的便捷构造（非日历因素）。 */
+        public FactorView(String kind, Long relatedTaskPk, Instant at, long gainMinutes,
+                          long wallDelayMinutes, String detail) {
+            this(kind, relatedTaskPk, at, gainMinutes, wallDelayMinutes, List.of(), detail);
+        }
 
         static FactorView of(DriverFactor f) {
             return new FactorView(f.kind().name(), f.relatedTaskPk(), f.at(), f.gainMinutes(),
-                f.wallDelayMinutes(), f.detail());
+                f.wallDelayMinutes(),
+                f.nonWorkingDates().stream().map(java.time.LocalDate::toString).toList(),
+                f.detail());
         }
     }
 

@@ -36,9 +36,9 @@ import java.util.Objects;
  * </ul>
  *
  * <p>已知缺口（登记在切片 S-08 文档）：约束的「操作人」在 {@code sch_task} 无列、在审计里
- * 也不是按任务可直接取的，需应用层查 {@code audit_entry} 后回填，本类不返回；
- * 「跨了哪些非工作日」需要 {@link WorkingTimeCalculator} 提供非工作时段枚举，
- * 当前端口只有换算能力，随 S-08b 扩展。
+ * 也不是按任务可直接取的，需应用层查 {@code audit_entry} 后回填，本类不返回（随 S-08e）。
+ * 「跨了哪些非工作日」已由 {@link WorkingTimeCalculator#nonWorkingDatesBetween} 提供，
+ * 挂在 CALENDAR_SHIFT 因素的 {@code nonWorkingDates} 上。
  */
 public final class TaskInspector {
 
@@ -101,6 +101,7 @@ public final class TaskInspector {
             calendarGain = Duration.between(raw, aligned).toMinutes();
             factors.add(new DriverFactor(FactorKind.CALENDAR_SHIFT, null, aligned,
                 calendarGain, calendarGain,
+                clock.nonWorkingDatesBetween(raw, aligned, calendarId),
                 "候选开工 " + raw + " 落在非工作时段，顺延到 " + aligned
                     + "，跨 " + calendarGain + " 自然分钟（其中工作分钟 "
                     + clock.workingMinutesBetween(raw, aligned, calendarId) + "）"));

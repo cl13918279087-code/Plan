@@ -188,4 +188,19 @@ class TaskInspectionServiceTest {
         assertThat(view.factors()).extracting(TaskInspectionService.FactorView::kind)
             .containsExactly("PROJECT_START");
     }
+
+    @Test
+    @DisplayName("视图转换：领域侧非工作日 LocalDate 转为 yyyy-MM-dd 字符串，且不可变")
+    void factorViewConvertsNonWorkingDatesToIsoStrings() {
+        TaskInspection.DriverFactor cal = new TaskInspection.DriverFactor(
+            TaskInspection.FactorKind.CALENDAR_SHIFT, null, T0, 3780, 3780,
+            List.of(java.time.LocalDate.of(2027, 1, 9), java.time.LocalDate.of(2027, 1, 10)),
+            "顺延");
+
+        TaskInspectionService.FactorView view = TaskInspectionService.FactorView.of(cal);
+
+        assertThat(view.nonWorkingDates()).containsExactly("2027-01-09", "2027-01-10");
+        assertThat(view.kind()).isEqualTo("CALENDAR_SHIFT");
+        assertThat(view.wallDelayMinutes()).isEqualTo(3780);
+    }
 }

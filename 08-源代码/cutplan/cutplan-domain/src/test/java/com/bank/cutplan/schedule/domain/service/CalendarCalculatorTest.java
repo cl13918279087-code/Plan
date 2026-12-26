@@ -182,4 +182,44 @@ class CalendarCalculatorTest {
 
         assertThat(finish).isEqualTo(at(23, 10, 0));
     }
+
+    @Test
+    @DisplayName("非工作日清单：周五 18:00 → 周一 09:00 必须列出周六、周日（而不是空表）")
+    void nonWorkingDatesListsWeekendAndHoliday() {
+        CalendarCalculator calc = calc(workCalendar(List.of(LocalDate.of(2026, 12, 21))));
+
+        // 12-18 周五 18:00 → 12-22 周二 09:00：周六、周日、周一节假日整天被挡
+        assertThat(calc.nonWorkingDatesBetween(at(18, 18, 0), at(22, 9, 0), CAL_ID))
+            .containsExactly(LocalDate.of(2026, 12, 19), LocalDate.of(2026, 12, 20),
+                LocalDate.of(2026, 12, 21));
+        // 12-19 周六当日区间：两端日期本身就是非工作日，也要如实列出
+        assertThat(calc.nonWorkingDatesBetween(at(19, 10, 0), at(19, 11, 0), CAL_ID))
+            .containsExactly(LocalDate.of(2026, 12, 19));
+    }
+
+    @Test
+    @DisplayName("非工作日清单按计划时区判日：UTC 仍是周日、上海已是周一，不得把周一报成非工作日")
+    void nonWorkingDatesUsePlanZoneNotUtc() {
+        CalendarCalculator calc = calc(workCalendar(List.of()));
+        // 2027-01-10T16:30Z = 上海 2027-01-11（周一）00:30；只扫日期且按 UTC 会错报 01-10 周日
+        Instant from = Instant.parse("2027-01-10T16:30:00Z");
+        Instant to = Instant.parse("2027-01-11T01:00:00Z");
+
+        assertThat(calc.nonWorkingDatesBetween(from, to, CAL_ID)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("非工作日清单：7×24 或区间倒挂/为零时为空表（不得把「没跨」与「没实现」混为一谈）")
+    void nonWorkingDatesEmptyWhenAlwaysOnOrEmptyRange() {
+        PlanCalendar always = PlanCalendar.continuous(1L, "全天候");
+        always.restoreIdentity(CAL_ID);
+
+        assertThat(calc(always).nonWorkingDatesBetween(at(19, 0, 0), at(21, 0, 0), CAL_ID))
+            .isEmpty();
+        assertThat(WorkingTimeCalculator.continuous()
+            .nonWorkingDatesBetween(at(19, 0, 0), at(21, 0, 0), CAL_ID)).isEmpty();
+        CalendarCalculator work = calc(workCalendar(List.of()));
+        assertThat(work.nonWorkingDatesBetween(at(21, 9, 0), at(21, 9, 0), CAL_ID)).isEmpty();
+        assertThat(work.nonWorkingDatesBetween(at(21, 10, 0), at(21, 9, 0), CAL_ID)).isEmpty();
+    }
 }

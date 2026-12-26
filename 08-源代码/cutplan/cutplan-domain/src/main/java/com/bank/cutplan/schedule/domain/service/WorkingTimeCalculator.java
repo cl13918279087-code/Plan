@@ -2,6 +2,8 @@ package com.bank.cutplan.schedule.domain.service;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
 
 /**
  * 工作时间换算端口（正推计算的日历依赖）。
@@ -57,6 +59,18 @@ public interface WorkingTimeCalculator {
      */
     long workingMinutesBetween(Instant from, Instant to, Long calendarId);
 
+    /**
+     * 列出半开区间 {@code [from, to)} 内被日历挡掉的自然日（周末不在工作日集合、或落在节假日）。
+     *
+     * <p>给检查器的「跨了哪些非工作日」用（需求 4.15.1 第 3 项）。只列<b>整天</b>：
+     * 工作日里的午休、夜间属于「非工作时段」但不是非工作日，不在此列（分钟数见
+     * {@link #workingMinutesBetween} 与顺延说明）。
+     *
+     * <p>实现必须如实反映日历：24×7 全天候返回空表，不得对非全天候日历返回空表冒充「没跨」。
+     * {@code to} 不晚于 {@code from} 时返回空表。
+     */
+    List<LocalDate> nonWorkingDatesBetween(Instant from, Instant to, Long calendarId);
+
     /** 24×7 连续日历：不做顺延，工期按自然时间累加。用于无日历场景与算法基准。 */
     static WorkingTimeCalculator continuous() {
         return new WorkingTimeCalculator() {
@@ -83,6 +97,15 @@ public interface WorkingTimeCalculator {
                     return 0;
                 }
                 return Duration.between(from, to).toMinutes();
+            }
+
+            @Override
+            public List<LocalDate> nonWorkingDatesBetween(Instant from, Instant to,
+                                                          Long calendarId) {
+                java.util.Objects.requireNonNull(from, "from");
+                java.util.Objects.requireNonNull(to, "to");
+                // 7×24 无休：确实没有任何非工作日
+                return List.of();
             }
         };
     }

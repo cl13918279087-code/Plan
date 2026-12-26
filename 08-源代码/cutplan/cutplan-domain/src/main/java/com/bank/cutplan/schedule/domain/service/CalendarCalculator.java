@@ -10,6 +10,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -172,6 +173,38 @@ public final class CalendarCalculator implements WorkingTimeCalculator {
             date = date.plusDays(1);
         }
         return total;
+    }
+
+    /**
+     * 区间内被日历挡掉的整天：{@code isWorkingDay=false} 的自然日。
+     *
+     * <p>按计划时区逐日判定，不用 UTC 日期：跨零点时差 8 小时，用 UTC 会把「周日」看错成「周六」，
+     * 非工作日清单就会指错一天。7×24 全天候日历直接返空表（无需逐日扫）。
+     */
+    @Override
+    public List<LocalDate> nonWorkingDatesBetween(Instant from, Instant to, Long calendarId) {
+        Objects.requireNonNull(from, "from");
+        Objects.requireNonNull(to, "to");
+        if (!to.isAfter(from)) {
+            return List.of();
+        }
+        PlanCalendar cal = resolve(calendarId);
+        if (isAlwaysOn(cal)) {
+            return List.of();
+        }
+        LocalDate last = to.atZone(zone).toLocalDate();
+        List<LocalDate> hits = new ArrayList<>();
+        LocalDate date = from.atZone(zone).toLocalDate();
+        for (int guard = 0; !date.isAfter(last); guard++) {
+            if (guard > MAX_DAYS) {
+                throw new BusinessException(ErrorCode.E10001, "日历区间过长，无法统计非工作日");
+            }
+            if (!cal.isWorkingDay(date)) {
+                hits.add(date);
+            }
+            date = date.plusDays(1);
+        }
+        return List.copyOf(hits);
     }
 
     /** 不晚于 moment 的最近可工作时刻：已在上工时原样返回，否则退到上一段收工时刻。 */
