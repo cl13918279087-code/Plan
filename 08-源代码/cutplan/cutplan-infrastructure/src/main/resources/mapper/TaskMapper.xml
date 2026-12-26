@@ -30,6 +30,9 @@
     <result column="time_locked" property="timeLocked"/>
     <result column="constraint_type" property="constraintType"/>
     <result column="constraint_date" property="constraintDate"/>
+    <result column="time_source" property="timeSource"/>
+    <result column="time_source_by" property="timeSourceBy"/>
+    <result column="time_source_at" property="timeSourceAt"/>
     <result column="status" property="status"/>
     <result column="progress" property="progress"/>
     <result column="owner_id" property="ownerId"/>
@@ -42,7 +45,8 @@
   <sql id="cols">
     id, task_id, plan_id, parent_id, wbs_code, sort_no, level, is_summary, name,
     stage_id, system_id, plan_start, plan_finish, duration_minutes, duration_unit,
-    calendar_id, is_milestone, time_locked, constraint_type, constraint_date, status,
+    calendar_id, is_milestone, time_locked, constraint_type, constraint_date,
+    time_source, time_source_by, time_source_at, status,
     progress, owner_id, executor_ids, version, deleted_at
   </sql>
 
@@ -218,12 +222,14 @@
     INSERT INTO task (
       task_id, plan_id, parent_id, wbs_code, sort_no, level, is_summary, name,
       stage_id, system_id, plan_start, plan_finish, duration_minutes, duration_unit,
-      calendar_id, is_milestone, time_locked, constraint_type, constraint_date, status,
+      calendar_id, is_milestone, time_locked, constraint_type, constraint_date,
+      time_source, time_source_by, time_source_at, status,
       progress, owner_id, executor_ids, version, created_by, updated_by
     ) VALUES (
       #{taskId}, #{planId}, #{parentId}, #{wbsCode}, #{sortNo}, #{level}, #{summary}, #{name},
       #{stageId}, #{systemId}, #{planStart}, #{planFinish}, #{durationMinutes}, #{durationUnit},
-      #{calendarId}, #{milestone}, #{timeLocked}, #{constraintType}, #{constraintDate}, #{status},
+      #{calendarId}, #{milestone}, #{timeLocked}, #{constraintType}, #{constraintDate},
+      #{timeSource}, #{timeSourceBy}, #{timeSourceAt}, #{status},
       #{progress}, #{ownerId},
       #{executorIds,typeHandler=com.bank.cutplan.infrastructure.task.persistence.LongListArrayTypeHandler},
       #{version}, 0, 0
@@ -250,6 +256,9 @@
       time_locked = #{timeLocked},
       constraint_type = #{constraintType},
       constraint_date = #{constraintDate},
+      time_source = #{timeSource},
+      time_source_by = #{timeSourceBy},
+      time_source_at = #{timeSourceAt},
       status = #{status},
       progress = #{progress},
       owner_id = #{ownerId},

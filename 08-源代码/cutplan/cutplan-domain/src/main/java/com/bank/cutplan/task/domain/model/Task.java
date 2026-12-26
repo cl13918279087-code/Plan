@@ -47,6 +47,9 @@ public class Task {
     private boolean timeLocked;
     private ConstraintType constraintType;
     private Instant constraintDate;
+    private TimeSource timeSource;
+    private Long timeSourceBy;
+    private Instant timeSourceAt;
     private TaskStatus status;
     private int progress;
     private Long ownerId;
@@ -61,6 +64,7 @@ public class Task {
         this.executorIds = new ArrayList<>();
         this.status = TaskStatus.NOT_STARTED;
         this.constraintType = ConstraintType.ASAP;
+        this.timeSource = TimeSource.SCHEDULED;
         this.duration = Duration.zero();
     }
 
@@ -267,6 +271,34 @@ public class Task {
         this.constraintDate = date;
     }
 
+    /**
+     * 记下「计划时间是人手工定的」（需求 V2.0 §4.26）。
+     *
+     * <p>只改来源标记与留痕，**不动** {@code timeLocked}：人工是「以此为准」不是「不许动」，
+     * 打开锁定会让工期变更不再反映到完成时间，与 §4.26 的语义正好相反。
+     *
+     * <p>操作人允许为空（内部调用 / 定时任务）：留痕只能记真名，编个 0 号操作人比空着更糟。
+     */
+    public void markManualTime(Long operatorId) {
+        if (operatorId != null && operatorId <= 0) {
+            throw new BusinessException(ErrorCode.E10001, "操作人不合法：" + operatorId);
+        }
+        this.timeSource = TimeSource.MANUAL;
+        this.timeSourceBy = operatorId;
+        this.timeSourceAt = ClockSupport.instant();
+    }
+
+    /** 重算把时间推回推算值后调用：来源退回 SCHEDULED，留痕清空（避免留下过期的人工记录）。 */
+    public void markScheduledTime() {
+        if (this.timeSource == TimeSource.SCHEDULED && this.timeSourceBy == null
+            && this.timeSourceAt == null) {
+            return;
+        }
+        this.timeSource = TimeSource.SCHEDULED;
+        this.timeSourceBy = null;
+        this.timeSourceAt = null;
+    }
+
     // ------------------------------------------------------------------
     // 汇总标记（由子任务存在性推导，不允许人手工设）
     // ------------------------------------------------------------------
@@ -459,6 +491,18 @@ public class Task {
         return constraintType;
     }
 
+    public TimeSource timeSource() {
+        return timeSource == null ? TimeSource.SCHEDULED : timeSource;
+    }
+
+    public Long timeSourceBy() {
+        return timeSourceBy;
+    }
+
+    public Instant timeSourceAt() {
+        return timeSourceAt;
+    }
+
     public Instant constraintDate() {
         return constraintDate;
     }
@@ -521,6 +565,9 @@ public class Task {
         t.timeLocked = s.timeLocked();
         t.constraintType = s.constraintType() == null ? ConstraintType.ASAP : s.constraintType();
         t.constraintDate = s.constraintDate();
+        t.timeSource = s.timeSource() == null ? TimeSource.SCHEDULED : s.timeSource();
+        t.timeSourceBy = s.timeSourceBy();
+        t.timeSourceAt = s.timeSourceAt();
         t.status = s.status() == null ? TaskStatus.NOT_STARTED : s.status();
         t.progress = s.progress();
         t.ownerId = s.ownerId();
@@ -563,6 +610,9 @@ public class Task {
         c.timeLocked = this.timeLocked;
         c.constraintType = this.constraintType;
         c.constraintDate = this.constraintDate;
+        c.timeSource = this.timeSource;
+        c.timeSourceBy = this.timeSourceBy;
+        c.timeSourceAt = this.timeSourceAt;
         c.status = this.status;
         c.progress = this.progress;
         c.ownerId = this.ownerId;

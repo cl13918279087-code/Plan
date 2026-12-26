@@ -9,6 +9,7 @@ import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.repository.ScheduleUpdate;
 import com.bank.cutplan.task.domain.model.TaskId;
 import com.bank.cutplan.task.domain.model.TaskStatus;
+import com.bank.cutplan.task.domain.model.TimeSource;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import com.bank.cutplan.task.domain.model.WbsCode;
 import com.bank.cutplan.task.domain.repository.WbsUpdate;
@@ -215,6 +216,36 @@ class MyBatisTaskRepositoryIT {
             assertThat(loaded.progress()).isEqualTo(30);
             assertThat(loaded.constraintType()).isEqualTo(ConstraintType.MSO);
             assertThat(loaded.version()).isZero();
+        }
+
+        @Test
+        void 时间来源标记往返_人工带操作人与时间戳_默认为推算() {
+            Task scheduled = newTask("3", null, "2", 2);
+            Long scheduledPk = repo.save(scheduled);
+
+            Task manual = newTask("4", null, "3", 3);
+            manual.markManualTime(99L);
+            Long manualPk = repo.save(manual);
+            session.commit();
+
+            Task loadedScheduled = repo.findById(scheduledPk).orElseThrow();
+            assertThat(loadedScheduled.timeSource())
+                .as("默认 SCHEDULED，留痕为空").isEqualTo(TimeSource.SCHEDULED);
+            assertThat(loadedScheduled.timeSourceBy()).isNull();
+            assertThat(loadedScheduled.timeSourceAt()).isNull();
+
+            Task loadedManual = repo.findById(manualPk).orElseThrow();
+            assertThat(loadedManual.timeSource()).isEqualTo(TimeSource.MANUAL);
+            assertThat(loadedManual.timeSourceBy()).isEqualTo(99L);
+            assertThat(loadedManual.timeSourceAt())
+                .as("时间戳必须落库，否则「什么时候定的」答不上来").isNotNull();
+
+            loadedManual.markScheduledTime();
+            repo.save(loadedManual);
+            session.commit();
+            Task back = repo.findById(manualPk).orElseThrow();
+            assertThat(back.timeSource()).isEqualTo(TimeSource.SCHEDULED);
+            assertThat(back.timeSourceBy()).as("退回推算后不留过期留痕").isNull();
         }
 
         @Test

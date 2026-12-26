@@ -142,6 +142,9 @@ public interface TaskMapper {
         public Boolean timeLocked;
         public String constraintType;
         public Timestamp constraintDate;
+        public String timeSource;
+        public Long timeSourceBy;
+        public Timestamp timeSourceAt;
         public String status;
         public Integer progress;
         public Long ownerId;
@@ -179,6 +182,11 @@ public interface TaskMapper {
                 Boolean.TRUE.equals(timeLocked),
                 ConstraintType.valueOf(constraintType),
                 toInstant(constraintDate),
+                timeSource == null
+                    ? com.bank.cutplan.task.domain.model.TimeSource.SCHEDULED
+                    : com.bank.cutplan.task.domain.model.TimeSource.valueOf(timeSource),
+                timeSourceBy,
+                toInstant(timeSourceAt),
                 TaskStatus.valueOf(status),
                 progress == null ? 0 : progress,
                 ownerId,

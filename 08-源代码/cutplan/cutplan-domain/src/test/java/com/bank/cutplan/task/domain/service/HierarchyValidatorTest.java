@@ -339,7 +339,9 @@ class HierarchyValidatorTest {
         return Task.restore(new com.bank.cutplan.task.domain.model.TaskSnapshot(
             pk, TaskId.ofSequence(900 + pk.intValue()), planId, null, null, 1,
             false, "脏数据" + pk, null, null, null, null, null, null,
-            false, false, null, null, null, 0, null, null, 0, null));
+            false, false, null, null,
+            com.bank.cutplan.task.domain.model.TimeSource.SCHEDULED, null, null,
+            null, 0, null, null, 0, null));
     }
 
     @Test

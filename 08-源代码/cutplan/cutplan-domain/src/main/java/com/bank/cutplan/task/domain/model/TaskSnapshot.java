@@ -29,6 +29,9 @@ public record TaskSnapshot(
     boolean timeLocked,
     ConstraintType constraintType,
     Instant constraintDate,
+    TimeSource timeSource,
+    Long timeSourceBy,
+    Instant timeSourceAt,
     TaskStatus status,
     int progress,
     Long ownerId,
@@ -42,4 +45,5 @@ public record TaskSnapshot(
         // 若被调用方改掉会污染快照。拷贝一次成本可忽略（每任务几条执行人）。
         executorIds = executorIds == null ? List.of() : List.copyOf(executorIds);
     }
+
 }

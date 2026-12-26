@@ -387,7 +387,8 @@ class WbsOrchestratorTest {
                             t.id(), t.taskId(), t.planId(), t.parentId(), u.wbsCode(), u.sortNo(),
                             t.isSummary(), t.name(), t.stageId(), t.systemId(), t.planTime(),
                             t.duration(), t.durationUnit(), t.calendarId(), t.isMilestone(),
-                            t.isTimeLocked(), t.constraintType(), t.constraintDate(), t.status(),
+                            t.isTimeLocked(), t.constraintType(), t.constraintDate(),
+                            t.timeSource(), t.timeSourceBy(), t.timeSourceAt(), t.status(),
                             t.progress(), t.ownerId(), t.executorIds(), t.version(), t.deletedAt()));
                         byPk.put(u.taskPk(), moved);
                         List<Task> siblings = children.get(moved.parentId());

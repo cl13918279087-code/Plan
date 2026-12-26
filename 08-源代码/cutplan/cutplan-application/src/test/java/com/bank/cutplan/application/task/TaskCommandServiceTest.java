@@ -9,6 +9,7 @@ import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.model.ConstraintType;
+import com.bank.cutplan.task.domain.model.TimeSource;
 import com.bank.cutplan.task.domain.model.DurationUnit;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TaskId;
@@ -589,7 +590,7 @@ class TaskCommandServiceTest {
         void deleteTaskWithoutWbs() {
             Task dirty = Task.restore(new TaskSnapshot(777L, TaskId.of("000777"), PLAN_ID,
                 null, null, 1, false, "脏数据", null, null, null, null, null, null, false,
-                false, ConstraintType.ASAP, null, null, 0, null, List.of(), 0, null));
+                false, ConstraintType.ASAP, null, TimeSource.SCHEDULED, null, null, null, 0, null, List.of(), 0, null));
             taskRepo.save(dirty);
 
             assertThatThrownBy(() -> service.delete(777L))

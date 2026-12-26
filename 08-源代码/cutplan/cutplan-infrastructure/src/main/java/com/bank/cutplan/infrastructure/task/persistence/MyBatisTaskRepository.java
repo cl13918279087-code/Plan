@@ -329,6 +329,9 @@ public class MyBatisTaskRepository implements TaskRepository {
         row.constraintType = task.constraintType().name();
         row.constraintDate = task.constraintDate() == null ? null
             : Timestamp.from(task.constraintDate());
+        row.timeSource = task.timeSource().name();
+        row.timeSourceBy = task.timeSourceBy();
+        row.timeSourceAt = task.timeSourceAt() == null ? null : Timestamp.from(task.timeSourceAt());
         row.status = task.status().name();
         row.progress = task.progress();
         row.ownerId = task.ownerId();

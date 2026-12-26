@@ -12,6 +12,7 @@ import com.bank.cutplan.shared.audit.AuditEntry;
 import com.bank.cutplan.shared.audit.AuditLogRepository;
 import com.bank.cutplan.task.domain.model.ChangeCause;
 import com.bank.cutplan.task.domain.model.ConstraintType;
+import com.bank.cutplan.task.domain.model.TimeSource;
 import com.bank.cutplan.task.domain.model.Dependency;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TaskId;
@@ -336,7 +337,7 @@ class DependencyCommandServiceTest {
         Long a = newTask(PLAN_ID);
         taskRepo.save(Task.restore(new TaskSnapshot(8888L, null, PLAN_ID, null,
             WbsCode.root(88), 88, false, "无编号脏数据", null, null, null, null, null,
-            null, false, false, ConstraintType.ASAP, null, null, 0, null, List.of(), 0, null)));
+            null, false, false, ConstraintType.ASAP, null, TimeSource.SCHEDULED, null, null, null, 0, null, List.of(), 0, null)));
         service.add(8888L, new AddDependencyCommand(a, 0), OPERATOR);
 
         assertThatThrownBy(() -> service.add(a, new AddDependencyCommand(8888L, 0), OPERATOR))
