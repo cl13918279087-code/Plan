@@ -206,6 +206,56 @@ class SchedulerTest {
         assertThat(result.changes()).extracting(TaskShift::taskPk).doesNotContain(2L);
     }
 
+    /** 人工改过时间的任务（需求 4.26）：来源 MANUAL，可带 MSO 钉住开始。 */
+    private static Task manual(long pk, String start, String finish, boolean pinned) {
+        Task t = task(pk, start, finish);
+        if (pinned) {
+            t.changeConstraint(ConstraintType.MSO, Instant.parse(start));
+        }
+        t.markManualTime(7L);
+        return t;
+    }
+
+    @Test
+    @DisplayName("人工时间被前置挤掉：记 CONSTRAINT_BROKEN，时间不被静默覆盖")
+    void manualTimeConflictIsReported() {
+        Task a = task(1, "2026-12-20T09:00:00Z", "2026-12-20T11:00:00Z");
+        Task manual = manual(2, "2026-12-20T09:30:00Z", "2026-12-20T10:30:00Z", true);
+        ScheduleResult result = run(List.of(a, manual), List.of(fs(1, 2, 0)), List.of(1L));
+
+        assertThat(result.conflicts()).hasSize(1);
+        assertThat(result.conflicts().get(0).taskPk()).isEqualTo(2L);
+        assertThat(result.conflicts().get(0).type())
+            .isEqualTo(ScheduleResult.ConflictType.CONSTRAINT_BROKEN);
+        assertThat(result.changes()).extracting(TaskShift::taskPk).doesNotContain(2L);
+    }
+
+    @Test
+    @DisplayName("人工时间无约束兜底：MSO 缺位时也不被推走（否则人工值被抹且无人知）")
+    void manualTimeWithoutConstraintIsStillKept() {
+        Task a = task(1, "2026-12-20T09:00:00Z", "2026-12-20T11:00:00Z");
+        Task manual = manual(2, "2026-12-20T09:30:00Z", "2026-12-20T10:30:00Z", false);
+        ScheduleResult result = run(List.of(a, manual), List.of(fs(1, 2, 0)), List.of(1L));
+
+        assertThat(result.conflicts()).extracting(ScheduleResult.ScheduleConflict::taskPk)
+            .containsExactly(2L);
+        assertThat(result.changes()).extracting(TaskShift::taskPk).doesNotContain(2L);
+    }
+
+    @Test
+    @DisplayName("人工时间与前置不冲突：不报冲突也不产生变更，下游仍按人工完成时间推")
+    void manualTimeKeptAndDownstreamFollowsIt() {
+        Task a = task(1, "2026-12-20T09:00:00Z", "2026-12-20T09:30:00Z");
+        Task manual = manual(2, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z", true);
+        Task next = task(3, "2026-12-20T10:00:00Z", "2026-12-20T10:30:00Z");
+        ScheduleResult result = run(List.of(a, manual, next),
+            List.of(fs(1, 2, 0), fs(2, 3, 0)), List.of(1L));
+
+        assertThat(result.conflicts()).isEmpty();
+        assertThat(result.changes()).extracting(TaskShift::taskPk).containsExactly(3L);
+        assertThat(after(result, 3).start()).isEqualTo(Instant.parse("2026-12-20T11:00:00Z"));
+    }
+
     @Test
     @DisplayName("闭包外任务一律不动：与本次编辑无关的任务不产生变更")
     void outsideClosureUntouched() {

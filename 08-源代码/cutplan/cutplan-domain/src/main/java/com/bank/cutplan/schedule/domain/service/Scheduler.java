@@ -8,6 +8,7 @@ import com.bank.cutplan.schedule.domain.model.ScheduleResult.TaskShift;
 import com.bank.cutplan.task.domain.model.Dependency;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TimeRange;
+import com.bank.cutplan.task.domain.model.TimeSource;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -116,6 +117,12 @@ public final class Scheduler {
             }
             return;
         }
+        // 人工指定的时间「以此为准」（需求 4.26）：重算不得覆盖，只把与前置的冲突报出来。
+        // 覆盖了就没人知道人工值去哪了；不报冲突则结果与依赖矛盾却一片安静。
+        if (before != null && task.timeSource() == TimeSource.MANUAL) {
+            checkManualConflict(pass, i, task, conflicts);
+            return;
+        }
 
         Pass.Earliest earliest = pass.earliestStart(i);
         Instant start = clock.alignStart(earliest.start(), task.calendarId());
@@ -150,6 +157,16 @@ public final class Scheduler {
         if (required.isAfter(task.planTime().start())) {
             conflicts.add(new ScheduleConflict(task.id(), ConflictType.CONSTRAINT_BROKEN,
                 "任务时间锁定在 " + task.planTime().start() + "，但前置要求不早于 " + required));
+        }
+    }
+
+    /** 人工指定时间早于前置要求：记冲突但不改动（E30413 走预览的 conflicts 通道）。 */
+    private static void checkManualConflict(Pass pass, int i, Task task,
+                                           List<ScheduleConflict> conflicts) {
+        Instant required = pass.earliestStart(i).start();
+        if (required.isAfter(task.planTime().start())) {
+            conflicts.add(new ScheduleConflict(task.id(), ConflictType.CONSTRAINT_BROKEN,
+                "任务时间为人工指定 " + task.planTime().start() + "，但前置要求不早于 " + required));
         }
     }
 

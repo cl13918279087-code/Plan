@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bank.cutplan.plan.domain.Plan;
+import com.bank.cutplan.plan.domain.PlanCalendar;
 import com.bank.cutplan.plan.domain.PlanStatus;
+import com.bank.cutplan.plan.domain.WorkPeriod;
+import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
@@ -22,6 +25,7 @@ import com.bank.cutplan.task.domain.repository.TaskIdVoidRepository;
 import com.bank.cutplan.task.domain.service.TaskIdGenerator;
 import com.bank.cutplan.task.domain.service.WbsOrchestrator;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -112,7 +116,28 @@ class TaskCommandServiceTest {
         lockStore = new InMemoryEditLockStore();
         service = new TaskCommandService(taskRepo, planRepo, generator,
             new WbsOrchestrator(taskRepo),
-            new EditLockService(lockStore, taskRepo), testAuditLog);
+            new EditLockService(lockStore, taskRepo), testAuditLog, lunchCalendarRepo());
+    }
+
+    /** 工作日历：周一至周五 09:00–12:00 + 13:00–17:00（带午休，用于验证完成时间按时历跟随）。 */
+    private static PlanCalendarRepository lunchCalendarRepo() {
+        PlanCalendar cal = PlanCalendar.create(PLAN_ID, "午休日历", 480,
+            List.of(1, 2, 3, 4, 5),
+            List.of(new WorkPeriod(LocalTime.of(9, 0), LocalTime.of(12, 0)),
+                new WorkPeriod(LocalTime.of(13, 0), LocalTime.of(17, 0))),
+            List.of());
+        cal.restoreIdentity(1L);
+        return new PlanCalendarRepository() {
+            @Override
+            public Optional<PlanCalendar> findById(Long calendarId) {
+                return Long.valueOf(1L).equals(calendarId) ? Optional.of(cal) : Optional.empty();
+            }
+
+            @Override
+            public List<PlanCalendar> findByPlan(Long planId) {
+                return List.of(cal);
+            }
+        };
     }
 
     @Nested
@@ -293,6 +318,44 @@ class TaskCommandServiceTest {
 
             assertThat(taskRepo.findById(created.taskPk()).orElseThrow()
                 .duration().minutes()).isEqualTo(120);
+        }
+
+        @Test
+        @DisplayName("人工时间任务改工期：开始不动，完成时间按工作日历跟随（跨午休）")
+        void manualDurationChangeMovesFinish() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            Instant start = Instant.parse("2026-12-21T03:30:00Z");   // 周一 11:30（当地）
+            service.update(created.taskPk(), new UpdateTaskCommand(0, null, null, null, null,
+                null, null, start, start.plusSeconds(3600), false, null), OPERATOR);
+
+            service.update(created.taskPk(), new UpdateTaskCommand(0, null, 60,
+                DurationUnit.MINUTE, null, null, null, null, null, false, null), OPERATOR);
+
+            Task task = taskRepo.findById(created.taskPk()).orElseThrow();
+            assertThat(task.planTime().start()).as("开始是人工钉住的").isEqualTo(start);
+            assertThat(task.planTime().finish()).as("跨午休顺延到 13:30")
+                .isEqualTo(Instant.parse("2026-12-21T05:30:00Z"));
+            assertThat(task.timeSource()).isEqualTo(TimeSource.MANUAL);
+            assertThat(task.duration().minutes()).isEqualTo(60);
+        }
+
+        @Test
+        @DisplayName("推算值任务改工期：不自行改完成时间（重排是重算的职责）")
+        void scheduledDurationChangeLeavesFinishAlone() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+            Instant start = Instant.parse("2026-12-21T03:30:00Z");
+            TimeRange original = TimeRange.of(start, start.plusSeconds(1800));
+            service.update(created.taskPk(), new UpdateTaskCommand(0, null, null, null, null,
+                null, null, start, original.finish(), false, null), OPERATOR);
+            Task manual = taskRepo.findById(created.taskPk()).orElseThrow();
+            manual.markScheduledTime();
+            taskRepo.save(manual);
+
+            service.update(created.taskPk(), new UpdateTaskCommand(0, null, 60,
+                DurationUnit.MINUTE, null, null, null, null, null, false, null), OPERATOR);
+
+            Task task = taskRepo.findById(created.taskPk()).orElseThrow();
+            assertThat(task.planTime()).isEqualTo(original);
         }
 
         @Test

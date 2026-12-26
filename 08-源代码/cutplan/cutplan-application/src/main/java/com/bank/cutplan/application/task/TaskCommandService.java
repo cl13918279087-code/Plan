@@ -1,7 +1,10 @@
 package com.bank.cutplan.application.task;
 
 import com.bank.cutplan.plan.domain.Plan;
+import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
+import com.bank.cutplan.application.schedule.DerivedFieldRefresher;
+import com.bank.cutplan.schedule.domain.service.WorkingTimeCalculator;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.shared.audit.AuditAction;
@@ -14,10 +17,12 @@ import com.bank.cutplan.task.domain.model.DurationUnit;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TaskId;
 import com.bank.cutplan.task.domain.model.TimeRange;
+import com.bank.cutplan.task.domain.model.TimeSource;
 import com.bank.cutplan.task.domain.model.WbsCode;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
 import com.bank.cutplan.task.domain.service.TaskIdGenerator;
 import com.bank.cutplan.task.domain.service.WbsOrchestrator;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -44,10 +49,13 @@ public class TaskCommandService {
     private final WbsOrchestrator orchestrator;
     private final EditLockService lockService;
     private final AuditLogRepository auditLog;
+    private final PlanCalendarRepository calendarRepo;
 
     public TaskCommandService(TaskRepository taskRepo, PlanRepository planRepo,
                               TaskIdGenerator idGenerator, WbsOrchestrator orchestrator,
-                              EditLockService lockService, AuditLogRepository auditLog) {
+                              EditLockService lockService, AuditLogRepository auditLog,
+                              PlanCalendarRepository calendarRepo) {
+        this.calendarRepo = Objects.requireNonNull(calendarRepo, "calendarRepo");
         this.taskRepo = Objects.requireNonNull(taskRepo, "taskRepo");
         this.planRepo = Objects.requireNonNull(planRepo, "planRepo");
         this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
@@ -117,7 +125,7 @@ public class TaskCommandService {
     public TaskUpdated update(Long taskPk, UpdateTaskCommand cmd, Long operatorId) {
         Objects.requireNonNull(cmd, "cmd");
         Task task = loadTask(taskPk);
-        loadEditablePlan(task.planId());
+        Plan plan = loadEditablePlan(task.planId());
         // 别人正持有编辑锁时不许改：这是「体验优化」层的拦截，
         // 目的是别让人白干；真正的底线仍是下面的乐观锁
         lockService.assertNotLockedByOther(taskPk, operatorId == null ? null
@@ -147,6 +155,9 @@ public class TaskCommandService {
         if (cmd.durationValue() != null) {
             DurationUnit unit = cmd.durationUnit() == null ? DurationUnit.MINUTE : cmd.durationUnit();
             task.changeDuration(Duration.of(cmd.durationValue(), unit), unit);
+            // 人工指定的时间是「以此为准」（需求 4.26）：工期变了开始不动，完成时间跟着走。
+            // 不跟随的话，任务的工期与起止区间互相矛盾，而重算又会绕过它
+            followManualFinish(task, plan);
         }
         if (cmd.ownerId() != null) {
             task.assignOwner(cmd.ownerId());
@@ -165,6 +176,25 @@ public class TaskCommandService {
         auditConstraintAndLock(task, operatorId, manualTime, cmd.timeLocked() != null,
             manualTime);
         return new TaskUpdated(task.id(), task.wbsCode().value(), task.version(), task.planId());
+    }
+
+    /**
+     * 人工时间任务改工期后重算完成时刻（§4.26）。
+     *
+     * <p>只对 {@code MANUAL} 且已排期的非里程碑任务生效：推算值的任务由重算重排，
+     * 里程碑是零长节点（零工期语义随 S-16 统一处理）。日历时钟与重算/撤销共用同一口径，
+     * 否则跨午休的工期会按自然时长算出「12:10 完工」这种不存在的时刻。
+     */
+    private void followManualFinish(Task task, Plan plan) {
+        if (task.timeSource() != TimeSource.MANUAL || task.planTime() == null
+            || task.isMilestone() || task.duration() == null) {
+            return;
+        }
+        TimeRange range = task.planTime();
+        WorkingTimeCalculator clock = DerivedFieldRefresher.buildClock(plan, calendarRepo);
+        Instant finish = clock.addWorking(range.start(),
+            java.time.Duration.ofMinutes(task.duration().minutes()), task.calendarId());
+        task.applySchedule(TimeRange.of(range.start(), finish), ChangeCause.MANUAL);
     }
 
     /**

@@ -99,9 +99,10 @@ public class TaskWiring {
                                                  TaskIdGenerator idGenerator,
                                                  WbsOrchestrator orchestrator,
                                                  EditLockService lockService,
-                                                 AuditLogRepository auditLog) {
+                                                 AuditLogRepository auditLog,
+                                                 PlanCalendarRepository calendarRepo) {
         return new TaskCommandService(taskRepo, planRepo, idGenerator, orchestrator, lockService,
-            auditLog);
+            auditLog, calendarRepo);
     }
 
     @Bean
