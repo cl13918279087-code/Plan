@@ -5,6 +5,8 @@ import com.bank.cutplan.shared.audit.AuditContext;
 import com.bank.cutplan.shared.audit.AuditEntry;
 import com.bank.cutplan.shared.audit.AuditLogRepository;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Optional;
 import java.util.Objects;
 
 /**
@@ -61,6 +63,14 @@ public class MyBatisAuditLogRepository implements AuditLogRepository {
         row.result = entry.result();
         mapper.insert(row);
     }
+
+    @Override
+    public Optional<Long> latestOperator(Long planId, String targetType, String targetId,
+                                         String field) {
+        return Optional.ofNullable(mapper.selectLatestOperator(planId, targetType, targetId, field));
+    }
+
+
 
     private static String writeJson(Map<String, Object> data) {
         try {

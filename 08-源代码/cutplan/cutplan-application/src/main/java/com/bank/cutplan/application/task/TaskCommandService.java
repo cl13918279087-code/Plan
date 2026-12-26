@@ -4,6 +4,9 @@ import com.bank.cutplan.plan.domain.Plan;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.shared.audit.AuditAction;
+import com.bank.cutplan.shared.audit.AuditEntry;
+import com.bank.cutplan.shared.audit.AuditLogRepository;
 import com.bank.cutplan.task.domain.model.ChangeCause;
 import com.bank.cutplan.task.domain.model.ConstraintType;
 import com.bank.cutplan.task.domain.model.Duration;
@@ -17,6 +20,8 @@ import com.bank.cutplan.task.domain.service.TaskIdGenerator;
 import com.bank.cutplan.task.domain.service.WbsOrchestrator;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,15 +43,17 @@ public class TaskCommandService {
     private final TaskIdGenerator idGenerator;
     private final WbsOrchestrator orchestrator;
     private final EditLockService lockService;
+    private final AuditLogRepository auditLog;
 
     public TaskCommandService(TaskRepository taskRepo, PlanRepository planRepo,
                               TaskIdGenerator idGenerator, WbsOrchestrator orchestrator,
-                              EditLockService lockService) {
+                              EditLockService lockService, AuditLogRepository auditLog) {
         this.taskRepo = Objects.requireNonNull(taskRepo, "taskRepo");
         this.planRepo = Objects.requireNonNull(planRepo, "planRepo");
         this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
         this.orchestrator = Objects.requireNonNull(orchestrator, "orchestrator");
         this.lockService = Objects.requireNonNull(lockService, "lockService");
+        this.auditLog = Objects.requireNonNull(auditLog, "auditLog");
     }
 
     /**
@@ -81,6 +88,8 @@ public class TaskCommandService {
         // 重排父层：新任务追加在末尾，但同层原有节点可能因历史空洞需要紧凑化
         taskRepo.markSummary(cmd.parentPk(), true);
         reindex(plan.id(), cmd.parentPk());
+        // 约束只在新建时可设（更新命令无约束字段），操作人记在这里，检查器才有「谁定的」
+        auditConstraintAndLock(task, operatorId, cmd.constraintType() != null, false);
         return new TaskCreated(task.id(), task.taskId().value(), task.wbsCode().value(),
             task.version());
     }
@@ -147,6 +156,7 @@ public class TaskCommandService {
         }
 
         taskRepo.save(task);
+        auditConstraintAndLock(task, operatorId, false, cmd.timeLocked() != null);
         return new TaskUpdated(task.id(), task.wbsCode().value(), task.version(), task.planId());
     }
 
@@ -165,6 +175,30 @@ public class TaskCommandService {
         int affected = taskRepo.markDeletedSubtree(plan.id(), task.wbsCode().value());
         reindex(plan.id(), task.parentId());
         return affected;
+    }
+
+    /**
+     * 约束/锁定谁定的，只能靠审计回溯（{@code sch_task} 无操作人列），检查器据此回填
+     * 「约束操作人 / 锁定人」（需求 4.15.1，切片 S-08e）。
+     *
+     * <p>无操作人（内部调用 / 定时任务）时不写：{@code AuditEntry} 不允许 operatorId ≤ 0，
+     * 编一个 0 号操作人比不写更糟——检查器会显示「0 号定的」。
+     * 只写 {@code after_data} 的键，值不落人名，避免把可变字段当历史快照。
+     */
+    private void auditConstraintAndLock(Task task, Long operatorId, boolean constraintChanged,
+                                       boolean lockChanged) {
+        if (operatorId == null || operatorId <= 0 || (!constraintChanged && !lockChanged)) {
+            return;
+        }
+        Map<String, Object> after = new LinkedHashMap<>();
+        if (constraintChanged) {
+            after.put("constraint", "changed");
+        }
+        if (lockChanged) {
+            after.put("timeLocked", "changed");
+        }
+        auditLog.write(new AuditEntry(task.planId(), AuditAction.TASK_CHANGE, "TASK",
+            String.valueOf(task.id()), Map.of(), after, operatorId, AuditEntry.RESULT_SUCCESS));
     }
 
     // ------------------------------------------------------------------

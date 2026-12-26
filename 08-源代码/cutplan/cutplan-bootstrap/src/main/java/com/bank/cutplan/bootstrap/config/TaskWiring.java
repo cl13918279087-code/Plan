@@ -97,8 +97,10 @@ public class TaskWiring {
                                                  PlanRepository planRepo,
                                                  TaskIdGenerator idGenerator,
                                                  WbsOrchestrator orchestrator,
-                                                 EditLockService lockService) {
-        return new TaskCommandService(taskRepo, planRepo, idGenerator, orchestrator, lockService);
+                                                 EditLockService lockService,
+                                                 AuditLogRepository auditLog) {
+        return new TaskCommandService(taskRepo, planRepo, idGenerator, orchestrator, lockService,
+            auditLog);
     }
 
     @Bean
@@ -145,7 +147,8 @@ public class TaskWiring {
     public TaskInspectionService taskInspectionService(TaskRepository taskRepo,
                                                        PlanRepository planRepo,
                                                        DependencyRepository depRepo,
-                                                       PlanCalendarRepository calendarRepo) {
-        return new TaskInspectionService(taskRepo, planRepo, depRepo, calendarRepo);
+                                                       PlanCalendarRepository calendarRepo,
+                                                       AuditLogRepository auditLog) {
+        return new TaskInspectionService(taskRepo, planRepo, depRepo, calendarRepo, auditLog);
     }
 }

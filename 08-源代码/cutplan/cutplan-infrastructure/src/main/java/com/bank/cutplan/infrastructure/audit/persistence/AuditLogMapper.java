@@ -3,6 +3,8 @@ package com.bank.cutplan.infrastructure.audit.persistence;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Select;
 
 /**
  * 审计日志写入（T-S2-10 / T-S4-07）。
@@ -28,6 +30,22 @@ public interface AuditLogMapper {
         + " CAST(#{row.afterData} AS jsonb), #{row.operatorId},"
         + " CAST(#{row.operatorIp} AS inet), #{row.traceId}, #{row.result})")
     int insert(@Param("row") AuditRow row);
+
+    /**
+     * 最近一次「改了某字段」的成功审计的操作人（S-08e）。
+     *
+     * <p>用 jsonb 的 {@code ?} 键存在判断而不是 LIKE：后者会把值里出现同名字串的记录也算进来。
+     * 排序先按 {@code created_at} 再按 {@code id}：同一事务里两条同刻记录，取后写的那条。
+     */
+    @Select("SELECT operator_id FROM audit_log"
+        + " WHERE plan_id = #{planId} AND target_type = #{targetType}"
+        + " AND target_id = #{targetId} AND result = 'SUCCESS'"
+        + " AND after_data ? #{field}"
+        + " ORDER BY created_at DESC, id DESC LIMIT 1")
+    Long selectLatestOperator(@Param("planId") Long planId, @Param("targetType") String targetType,
+                              @Param("targetId") String targetId, @Param("field") String field);
+
+
 
     /** 审计行载体。 */
     class AuditRow {

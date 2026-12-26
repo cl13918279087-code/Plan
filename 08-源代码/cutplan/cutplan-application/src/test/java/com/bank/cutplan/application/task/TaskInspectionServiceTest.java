@@ -99,10 +99,24 @@ class TaskInspectionServiceTest {
             });
     }
 
+    private static final com.bank.cutplan.shared.audit.AuditLogRepository NO_AUDIT =
+        new com.bank.cutplan.shared.audit.AuditLogRepository() {
+            @Override
+            public void write(com.bank.cutplan.shared.audit.AuditEntry entry) {
+                throw new UnsupportedOperationException("检查器只读审计");
+            }
+
+            @Override
+            public java.util.Optional<Long> latestOperator(Long planId, String targetType,
+                                                           String targetId, String field) {
+                return java.util.Optional.empty();
+            }
+        };
+
     private static TaskInspectionService service(List<Task> tasks, List<Dependency> deps,
                                                  Optional<Plan> plan) {
         return new TaskInspectionService(taskRepo(tasks), planRepo(plan), depRepo(deps),
-            calendarRepo());
+            calendarRepo(), NO_AUDIT);
     }
 
     @Test
@@ -197,7 +211,7 @@ class TaskInspectionServiceTest {
             List.of(java.time.LocalDate.of(2027, 1, 9), java.time.LocalDate.of(2027, 1, 10)),
             "顺延");
 
-        TaskInspectionService.FactorView view = TaskInspectionService.FactorView.of(cal);
+        TaskInspectionService.FactorView view = TaskInspectionService.FactorView.withOperator(cal, null);
 
         assertThat(view.nonWorkingDates()).containsExactly("2027-01-09", "2027-01-10");
         assertThat(view.kind()).isEqualTo("CALENDAR_SHIFT");

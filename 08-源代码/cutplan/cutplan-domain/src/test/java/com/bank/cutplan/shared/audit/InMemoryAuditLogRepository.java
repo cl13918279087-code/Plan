@@ -2,6 +2,10 @@ package com.bank.cutplan.shared.audit;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Objects;
+import java.util.Optional;
 
 /**
  * 审计仓储的内存实现（测试替身）。
@@ -16,6 +20,21 @@ public class InMemoryAuditLogRepository implements AuditLogRepository {
     @Override
     public void write(AuditEntry entry) {
         entries.add(entry);
+    }
+
+    @Override
+    public Optional<Long> latestOperator(Long planId, String targetType, String targetId,
+                                         String field) {
+        Long found = null;
+        for (AuditEntry e : entries) {
+            if (Objects.equals(e.planId(), planId) && Objects.equals(e.targetType(), targetType)
+                && Objects.equals(e.targetId(), targetId)
+                && e.afterData().containsKey(field)
+                && AuditEntry.RESULT_SUCCESS.equals(e.result())) {
+                found = e.operatorId();
+            }
+        }
+        return Optional.ofNullable(found);
     }
 
     /** 已写入的记录（测试断言用）。 */

@@ -463,5 +463,11 @@ class DependencyCommandServiceTest {
         public void write(AuditEntry entry) {
             entries.add(entry);
         }
+
+        @Override
+        public java.util.Optional<Long> latestOperator(Long planId, String targetType,
+                                                       String targetId, String field) {
+            return java.util.Optional.empty();
+        }
     }
 }

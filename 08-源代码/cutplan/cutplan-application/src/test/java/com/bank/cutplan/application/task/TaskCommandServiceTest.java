@@ -39,6 +39,23 @@ import org.junit.jupiter.api.Test;
  */
 class TaskCommandServiceTest {
 
+    /** 审计替身（S-08e）：记录任务约束/锁定变更的操作人。 */
+    private final java.util.List<com.bank.cutplan.shared.audit.AuditEntry> audits =
+        new java.util.ArrayList<>();
+    private final com.bank.cutplan.shared.audit.AuditLogRepository testAuditLog =
+        new com.bank.cutplan.shared.audit.AuditLogRepository() {
+            @Override
+            public void write(com.bank.cutplan.shared.audit.AuditEntry entry) {
+                audits.add(entry);
+            }
+
+            @Override
+            public java.util.Optional<Long> latestOperator(Long planId, String targetType,
+                                                           String targetId, String field) {
+                return java.util.Optional.empty();
+            }
+        };
+
     private static final Long PLAN_ID = 100L;
     private static final Long OPERATOR = 9001L;
     private static final Instant T0 = Instant.parse("2026-12-20T00:00:00Z");
@@ -94,7 +111,7 @@ class TaskCommandServiceTest {
         lockStore = new InMemoryEditLockStore();
         service = new TaskCommandService(taskRepo, planRepo, generator,
             new WbsOrchestrator(taskRepo),
-            new EditLockService(lockStore, taskRepo));
+            new EditLockService(lockStore, taskRepo), testAuditLog);
     }
 
     @Nested
