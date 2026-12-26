@@ -28,6 +28,7 @@ import com.bank.cutplan.task.domain.model.Dependency;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TaskId;
 import com.bank.cutplan.task.domain.model.TimeRange;
+import com.bank.cutplan.task.domain.model.TimeSource;
 import com.bank.cutplan.task.domain.model.WbsCode;
 import com.bank.cutplan.task.domain.repository.InMemoryDependencyRepository;
 import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
@@ -556,6 +557,45 @@ class RescheduleServiceTest {
             .extracting(e -> ((BusinessException) e).code())
             .isEqualTo(ErrorCode.E30222);
         assertThat(changeSetRepo.findRecent(PLAN_ID, 10)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("人工任务被当作种子拖走：种子值直接生效，与前置矛盾也不报冲突（现状钉死，见 L-88）")
+    void manualSeedTimeWinsWithoutConflict() {
+        seedChain();
+        taskRepo.findById(2L).orElseThrow().markManualTime(7L);
+        // 人工把 B 拖到 09:30 —— 前置 A 10:00 才结束，FS0 下这是矛盾的
+        PreviewResult result = service.preview(PLAN_ID,
+            List.of(SeedChange.withTime(2L, Instant.parse("2026-12-20T09:30:00Z"),
+                Instant.parse("2026-12-20T10:30:00Z"))),
+            ChangeCause.MANUAL, 9L);
+
+        assertThat(result.items()).anySatisfy(item -> {
+            assertThat(item.taskPk()).isEqualTo(2L);
+            assertThat(item.field()).isEqualTo(ChangeField.PLAN_START);
+            assertThat(item.after()).contains("09:30");
+        });
+        assertThat(result.conflicts()).isEmpty();
+        assertThat(result.summary().conflicts()).isZero();
+    }
+
+    @Test
+    @DisplayName("人工任务被拖走后应用：来源仍 MANUAL、留痕人不变（退回 SCHEDULED 的口径待定）")
+    void applyKeepsManualSourceForSeedTime() {
+        seedChain();
+        taskRepo.findById(2L).orElseThrow().markManualTime(7L);
+        PreviewResult preview = service.preview(PLAN_ID,
+            List.of(SeedChange.withTime(2L, Instant.parse("2026-12-20T11:30:00Z"),
+                Instant.parse("2026-12-20T12:30:00Z"))),
+            ChangeCause.MANUAL, 9L);
+        assertThat(preview.conflicts()).isEmpty();
+
+        service.apply(PLAN_ID, preview.previewToken(), true, 9L);
+
+        Task b = taskRepo.findById(2L).orElseThrow();
+        assertThat(b.planTime().start()).isEqualTo(Instant.parse("2026-12-20T11:30:00Z"));
+        assertThat(b.timeSource()).isEqualTo(TimeSource.MANUAL);
+        assertThat(b.timeSourceBy()).isEqualTo(7L);
     }
 
     /** 预览一次「A 改到 10:30」并返回令牌。 */
