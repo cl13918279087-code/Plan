@@ -3,6 +3,7 @@ package com.bank.cutplan.bootstrap.config;
 import com.bank.cutplan.application.task.DependencyCommandService;
 import com.bank.cutplan.application.task.EditLockService;
 import com.bank.cutplan.application.task.TaskCommandService;
+import com.bank.cutplan.application.task.TaskInspectionService;
 import com.bank.cutplan.application.task.TaskQueryService;
 import com.bank.cutplan.application.task.TaskStructureService;
 import com.bank.cutplan.infrastructure.plan.persistence.MyBatisPlanListRepository;
@@ -11,6 +12,7 @@ import com.bank.cutplan.infrastructure.plan.persistence.PlanListMapper;
 import com.bank.cutplan.infrastructure.plan.persistence.PlanMapper;
 import com.bank.cutplan.infrastructure.task.lock.RedisEditLockStore;
 import com.bank.cutplan.infrastructure.task.persistence.TaskIdMapper;
+import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
 import com.bank.cutplan.plan.domain.repository.PlanListRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.shared.audit.AuditLogRepository;
@@ -136,5 +138,14 @@ public class TaskWiring {
                                                              PlanRepository planRepo,
                                                              AuditLogRepository auditLog) {
         return new DependencyCommandService(taskRepo, depRepo, planRepo, auditLog);
+    }
+
+    /** 任务检查器入口（S-08b）：与重算同源取数（整计划任务 + 依赖 + 同一时钟）。 */
+    @Bean
+    public TaskInspectionService taskInspectionService(TaskRepository taskRepo,
+                                                       PlanRepository planRepo,
+                                                       DependencyRepository depRepo,
+                                                       PlanCalendarRepository calendarRepo) {
+        return new TaskInspectionService(taskRepo, planRepo, depRepo, calendarRepo);
     }
 }

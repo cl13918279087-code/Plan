@@ -1,0 +1,191 @@
+package com.bank.cutplan.application.task;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.bank.cutplan.plan.domain.Plan;
+import com.bank.cutplan.plan.domain.PlanCalendar;
+import com.bank.cutplan.plan.domain.PlanStatus;
+import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
+import com.bank.cutplan.plan.domain.repository.PlanRepository;
+import com.bank.cutplan.schedule.domain.model.TaskInspection;
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.task.domain.model.ChangeCause;
+import com.bank.cutplan.task.domain.model.DepType;
+import com.bank.cutplan.task.domain.model.Dependency;
+import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.TaskId;
+import com.bank.cutplan.task.domain.model.TimeRange;
+import com.bank.cutplan.task.domain.model.WbsCode;
+import com.bank.cutplan.task.domain.repository.DependencyRepository;
+import com.bank.cutplan.task.domain.repository.TaskRepository;
+import java.lang.reflect.Proxy;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * 切片 S-08b：任务检查器应用层取数与归属校验。
+ *
+ * <p>只钉会静默给错答案的分支：拿别的计划的 taskPk 来问会算出「项目起点决定」、
+ * 未排期任务被填成项目起点、视图里的枚举名/提前量与领域结果不一致。
+ */
+class TaskInspectionServiceTest {
+
+    private static final long PLAN_ID = 1L;
+    private static final long CAL_ID = 9L;
+    private static final Instant START = Instant.parse("2027-01-04T01:00:00Z");
+    private static final Instant T0 = Instant.parse("2027-01-04T02:00:00Z");
+
+    private static Task task(long pk, long planId, Instant start, Instant finish) {
+        Task t = Task.create(planId, TaskId.ofSequence(pk + 1), "T" + pk, null,
+            WbsCode.root(1), 1);
+        t.restoreIdentity(pk, 0);
+        if (start != null) {
+            t.changeTime(TimeRange.of(start, finish), ChangeCause.MANUAL, true);
+        }
+        return t;
+    }
+
+    private static Plan plan() {
+        Plan p = Plan.create("P-1", "检查器测试计划", "B-1",
+            TimeRange.of(START, START.plusSeconds(86400 * 5)), CAL_ID);
+        p.restoreIdentity(PLAN_ID, PlanStatus.DRAFT, 1L);
+        return p;
+    }
+
+    private static TaskRepository taskRepo(List<Task> tasks, Long... lookups) {
+        return (TaskRepository) Proxy.newProxyInstance(
+            TaskRepository.class.getClassLoader(), new Class<?>[] {TaskRepository.class},
+            (proxy, m, args) -> switch (m.getName()) {
+                case "findById" -> tasks.stream()
+                    .filter(t -> ((Number) args[0]).longValue() == t.id()).findFirst();
+                case "findByPlan" -> tasks;
+                default -> throw new UnsupportedOperationException(m.getName());
+            });
+    }
+
+    private static DependencyRepository depRepo(List<Dependency> deps) {
+        return (DependencyRepository) Proxy.newProxyInstance(
+            DependencyRepository.class.getClassLoader(),
+            new Class<?>[] {DependencyRepository.class},
+            (proxy, m, args) -> {
+                if ("findByPlan".equals(m.getName())) {
+                    return deps;
+                }
+                throw new UnsupportedOperationException(m.getName());
+            });
+    }
+
+    private static PlanRepository planRepo(Optional<Plan> plan) {
+        return id -> Long.valueOf(PLAN_ID).equals(id) ? plan : Optional.empty();
+    }
+
+    private static PlanCalendarRepository calendarRepo() {
+        return (PlanCalendarRepository) Proxy.newProxyInstance(
+            PlanCalendarRepository.class.getClassLoader(),
+            new Class<?>[] {PlanCalendarRepository.class},
+            (proxy, m, args) -> {
+                if ("findByPlan".equals(m.getName())) {
+                    return List.of();
+                }
+                if ("findById".equals(m.getName())) {
+                    return Optional.<PlanCalendar>empty();
+                }
+                throw new UnsupportedOperationException(m.getName());
+            });
+    }
+
+    private static TaskInspectionService service(List<Task> tasks, List<Dependency> deps,
+                                                 Optional<Plan> plan) {
+        return new TaskInspectionService(taskRepo(tasks), planRepo(plan), depRepo(deps),
+            calendarRepo());
+    }
+
+    @Test
+    @DisplayName("任务不属于路径里的计划：报 E30222，不能拿 A 计划的数据解释 B 计划的任务")
+    void taskFromAnotherPlanIsRejected() {
+        Task foreign = task(5L, 2L, T0, T0.plusSeconds(3600));
+        // 必须真的把任务放进仓储：否则抛的是「查不到任务」（第 59 行）而不是归属校验（第 61 行），
+        // 用例会以错误的理由通过。
+        TaskInspectionService svc = service(List.of(foreign), List.of(), Optional.of(plan()));
+
+        assertThatThrownBy(() -> svc.inspect(PLAN_ID, 5L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30222);
+        assertThat(foreign.planId()).isEqualTo(2L);
+    }
+
+    @Test
+    @DisplayName("计划不存在报 E20002；任务不存在报 E30222；空路径参数不查出半截结果")
+    void missingInputsAreRejected() {
+        TaskInspectionService svc = service(List.of(), List.of(), Optional.empty());
+
+        assertThatThrownBy(() -> svc.inspect(PLAN_ID, 5L))
+            .extracting(e -> ((BusinessException) e).code()).isEqualTo(ErrorCode.E20002);
+
+        TaskInspectionService withPlan = service(List.of(), List.of(), Optional.of(plan()));
+        assertThatThrownBy(() -> withPlan.inspect(PLAN_ID, 5L))
+            .extracting(e -> ((BusinessException) e).code()).isEqualTo(ErrorCode.E30222);
+        assertThatThrownBy(() -> withPlan.inspect(null, 5L))
+            .extracting(e -> ((BusinessException) e).code()).isEqualTo(ErrorCode.E30222);
+        assertThatThrownBy(() -> withPlan.inspect(PLAN_ID, null))
+            .extracting(e -> ((BusinessException) e).code()).isEqualTo(ErrorCode.E30222);
+    }
+
+    @Test
+    @DisplayName("前置驱动：视图因子名与提前量来自领域结果，归因是 PREDECESSOR")
+    void predecessorDrivesAndViewMirrorsDomain() {
+        Task pred = task(10L, PLAN_ID, T0, T0.plusSeconds(3600));
+        Task succ = task(11L, PLAN_ID, T0.plusSeconds(7200), T0.plusSeconds(10800));
+        Dependency dep = Dependency.create(PLAN_ID, 10L, 11L, DepType.FS, 0);
+        TaskInspectionService svc = service(List.of(pred, succ), List.of(dep), Optional.of(plan()));
+
+        TaskInspectionService.InspectionView view = svc.inspectView(PLAN_ID, 11L);
+
+        assertThat(view.scheduled()).isTrue();
+        assertThat(view.taskPk()).isEqualTo(11L);
+        assertThat(view.dominantSource()).isEqualTo("PREDECESSOR");
+        assertThat(view.totalDelayMinutes()).isEqualTo(180);
+        assertThat(view.factors()).extracting(TaskInspectionService.FactorView::kind)
+            .contains("DRIVEN_PREDECESSOR");
+        TaskInspectionService.FactorView driven = view.factors().stream()
+            .filter(f -> "DRIVEN_PREDECESSOR".equals(f.kind())).findFirst().orElseThrow();
+        assertThat(driven.relatedTaskPk()).isEqualTo(10L);
+        assertThat(driven.gainMinutes()).isEqualTo(120);
+    }
+
+    @Test
+    @DisplayName("未排期任务：scheduled=false、时刻为 null、不编造项目起点因素")
+    void unscheduledTaskHasNoFactors() {
+        Task unscheduled = task(12L, PLAN_ID, null, null);
+        TaskInspectionService svc = service(List.of(unscheduled), List.of(), Optional.of(plan()));
+
+        TaskInspectionService.InspectionView view = svc.inspectView(PLAN_ID, 12L);
+
+        assertThat(view.scheduled()).isFalse();
+        assertThat(view.plannedStart()).isNull();
+        assertThat(view.plannedFinish()).isNull();
+        assertThat(view.dominantSource()).isNull();
+        assertThat(view.factors()).isEmpty();
+        assertThat(view.totalDelayMinutes()).isZero();
+    }
+
+    @Test
+    @DisplayName("任务已从计划列表消失（并发删除）：检查仍用刚读到的任务，不降级成项目起点")
+    void taskMissingFromPlanListStillInspected() {
+        Task succ = task(13L, PLAN_ID, T0.plusSeconds(7200), T0.plusSeconds(10800));
+        TaskInspectionService svc = service(List.of(succ), List.of(), Optional.of(plan()));
+
+        TaskInspectionService.InspectionView view = svc.inspectView(PLAN_ID, 13L);
+
+        assertThat(view.scheduled()).isTrue();
+        assertThat(view.plannedStart()).isEqualTo(T0.plusSeconds(7200));
+        assertThat(view.factors()).extracting(TaskInspectionService.FactorView::kind)
+            .containsExactly("PROJECT_START");
+    }
+}
