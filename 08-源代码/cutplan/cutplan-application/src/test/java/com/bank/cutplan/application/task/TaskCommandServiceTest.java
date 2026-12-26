@@ -296,6 +296,52 @@ class TaskCommandServiceTest {
         }
 
         @Test
+        @DisplayName("人工改时间：转 MSO 约束 + 标 MANUAL + 不打开 timeLocked（§4.26，S-13b）")
+        void manualTimeBecomesMsoConstraint() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+
+            service.update(created.taskPk(), new UpdateTaskCommand(0, null, null, null, null,
+                null, null, T0, T0.plusSeconds(3600), false, null), OPERATOR);
+
+            Task task = taskRepo.findById(created.taskPk()).orElseThrow();
+            assertThat(task.constraintType()).isEqualTo(ConstraintType.MSO);
+            assertThat(task.constraintDate()).isEqualTo(T0);
+            assertThat(task.timeSource()).isEqualTo(TimeSource.MANUAL);
+            assertThat(task.timeSourceBy()).isEqualTo(OPERATOR);
+            assertThat(task.timeSourceAt()).as("留痕时间戳必须落下").isNotNull();
+            assertThat(task.isTimeLocked()).as("人工不是锁定").isFalse();
+        }
+
+        @Test
+        @DisplayName("人工改时间写审计：constraint 与 timeSource 两键，操作人原样落下")
+        void manualTimeAudited() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+
+            service.update(created.taskPk(), new UpdateTaskCommand(0, null, null, null, null,
+                null, null, T0, T0.plusSeconds(3600), false, null), OPERATOR);
+
+            assertThat(audits).hasSize(1);
+            com.bank.cutplan.shared.audit.AuditEntry e = audits.get(0);
+            assertThat(e.operatorId()).isEqualTo(OPERATOR);
+            assertThat(e.afterData()).containsOnlyKeys("constraint", "timeSource");
+            assertThat(e.afterData()).containsEntry("timeSource", "manual");
+        }
+
+        @Test
+        @DisplayName("只改工期不碰时间：不得平白转 MSO 或标 MANUAL")
+        void durationOnlyKeepsSourceScheduled() {
+            TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);
+
+            service.update(created.taskPk(), new UpdateTaskCommand(0, null, 30,
+                DurationUnit.MINUTE, null, null, null, null, null, false, null), OPERATOR);
+
+            Task task = taskRepo.findById(created.taskPk()).orElseThrow();
+            assertThat(task.constraintType()).isEqualTo(ConstraintType.ASAP);
+            assertThat(task.timeSource()).isEqualTo(TimeSource.SCHEDULED);
+            assertThat(audits).isEmpty();
+        }
+
+        @Test
         @DisplayName("只改结束时间 → E30225")
         void halfTimeRangeRejected() {
             TaskCommandService.TaskCreated created = service.create(cmd(null, "任务"), OPERATOR);

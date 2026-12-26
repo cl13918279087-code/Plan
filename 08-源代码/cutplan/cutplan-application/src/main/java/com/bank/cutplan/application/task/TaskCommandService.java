@@ -89,7 +89,7 @@ public class TaskCommandService {
         taskRepo.markSummary(cmd.parentPk(), true);
         reindex(plan.id(), cmd.parentPk());
         // 约束只在新建时可设（更新命令无约束字段），操作人记在这里，检查器才有「谁定的」
-        auditConstraintAndLock(task, operatorId, cmd.constraintType() != null, false);
+        auditConstraintAndLock(task, operatorId, cmd.constraintType() != null, false, false);
         return new TaskCreated(task.id(), task.taskId().value(), task.wbsCode().value(),
             task.version());
     }
@@ -131,9 +131,15 @@ public class TaskCommandService {
         if (cmd.name() != null) {
             task.rename(cmd.name());
         }
+        // 人工改时间 = 按约束语义建模（需求 V2.0 §4.26）：转 MSO 约束 + 标 MANUAL + 留痕，
+        // **不**打开 timeLocked——锁定是「不许动」，人工是「以此为准，重算冲突要提示」
+        boolean manualTime = false;
         if (cmd.planStart() != null && cmd.planFinish() != null) {
             task.changeTime(TimeRange.of(cmd.planStart(), cmd.planFinish()),
                 ChangeCause.MANUAL, cmd.confirmFinished());
+            task.changeConstraint(ConstraintType.MSO, cmd.planStart());
+            task.markManualTime(operatorId);
+            manualTime = true;
         } else if (cmd.planStart() != null || cmd.planFinish() != null) {
             // 只给一端不是"部分更新"，而是漏传，必须拒绝而不是猜
             throw new BusinessException(ErrorCode.E30225);
@@ -156,7 +162,8 @@ public class TaskCommandService {
         }
 
         taskRepo.save(task);
-        auditConstraintAndLock(task, operatorId, false, cmd.timeLocked() != null);
+        auditConstraintAndLock(task, operatorId, manualTime, cmd.timeLocked() != null,
+            manualTime);
         return new TaskUpdated(task.id(), task.wbsCode().value(), task.version(), task.planId());
     }
 
@@ -186,13 +193,18 @@ public class TaskCommandService {
      * 只写 {@code after_data} 的键，值不落人名，避免把可变字段当历史快照。
      */
     private void auditConstraintAndLock(Task task, Long operatorId, boolean constraintChanged,
-                                       boolean lockChanged) {
-        if (operatorId == null || operatorId <= 0 || (!constraintChanged && !lockChanged)) {
+                                       boolean lockChanged, boolean manualTime) {
+        if (operatorId == null || operatorId <= 0
+            || (!constraintChanged && !lockChanged && !manualTime)) {
             return;
         }
         Map<String, Object> after = new LinkedHashMap<>();
         if (constraintChanged) {
             after.put("constraint", "changed");
+        }
+        if (manualTime) {
+            // 人工改时间同样算「约束变更」（转 MSO），来源标记一并留痕（§4.26 谁定的）
+            after.put("timeSource", "manual");
         }
         if (lockChanged) {
             after.put("timeLocked", "changed");
