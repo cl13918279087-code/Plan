@@ -42,6 +42,12 @@ vi.mock('@/api/inspection', () => ({
   fetchInspection: (...args: unknown[]) => mockInspect(...args),
 }))
 
+const mockPath = vi.fn()
+
+vi.mock('@/api/path', () => ({
+  fetchTaskPath: (...args: unknown[]) => mockPath(...args),
+}))
+
 const T0 = '2026-12-20T00:00:00.000Z'
 
 function task(over: Partial<TaskVO> = {}): TaskVO {
@@ -286,5 +292,27 @@ describe('TaskDrawer', () => {
     await flushPromises()
     expect(wrapper.find('[data-test="save"]').exists()).toBe(true)
     expect(mockInspect).toHaveBeenCalledTimes(1)
+  })
+  it('第三标签页「链路」：打开链路面板并把高亮事件透传给外层', async () => {
+    seed([task()])
+    mockPath.mockResolvedValue({
+      taskPk: 1000, ancestors: [900], descendants: [], chain: [900, 1000],
+      drivingPath: [1000], critical: true, totalFloatMinutes: 0,
+    })
+    const wrapper = mountDrawer()
+
+    await wrapper.find('[data-test="tab-path"]').trigger('click')
+    await flushPromises()
+
+    expect(mockPath).toHaveBeenCalledWith(1, 1000)
+    expect(wrapper.find('[data-test="path-panel"]').exists()).toBe(true)
+    await wrapper.find('[data-test="path-highlight"]').trigger('change')
+    expect(wrapper.emitted('highlight')?.[0]).toEqual([[900, 1000]])
+
+    // 切回编辑页：保存表单回来，链路面板卸载并关掉高亮
+    await wrapper.find('[data-test="tab-edit"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="save"]').exists()).toBe(true)
+    expect(wrapper.emitted('highlight')?.at(-1)).toEqual([[]])
   })
 })

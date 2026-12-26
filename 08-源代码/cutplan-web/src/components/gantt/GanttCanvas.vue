@@ -35,10 +35,13 @@ const props = withDefaults(defineProps<{
   rowHeaderWidth?: number
   /** 视口外预渲染行数。 */
   overscan?: number
+  /** 链路高亮主键（4.16，切片 S-10c）：空数组＝不高亮。 */
+  highlightPks?: number[]
 }>(), {
   rowHeight: 28,
   rowHeaderWidth: 0,
   overscan: 5,
+  highlightPks: () => [],
 })
 
 const emit = defineEmits<{
@@ -348,6 +351,7 @@ function drawBarLayer(): void {
     startRow: startRow.value,
     endRow: endRow.value,
     offsetX: offsetX.value,
+    highlight: new Set(props.highlightPks ?? []),
   })
 }
 
@@ -622,6 +626,10 @@ watch(() => taskStore.dependencies, recomputeLayout)
 watch(() => ganttStore.scale, () => {
   recomputeLayout()
   drawBackgroundLayer()
+})
+// 链路高亮只换条层的框：布局不用重算（主键集合与坐标无关）
+watch(() => props.highlightPks, () => {
+  drawBarLayer()
 })
 watch(() => ganttStore.viewStart, () => {
   // 横向滚动：布局不变（条相对固定原点），只需重画

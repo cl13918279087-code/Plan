@@ -27,6 +27,12 @@ export interface BarsParams {
   endRow: number
   /** 横向偏移（把布局原点挪到视窗，并让出左侧行号列）。 */
   offsetX: number
+  /**
+   * 需要加框高亮的主键（4.16 链路高亮）。
+   *
+   * <p>缺省/空集即不画框：不传时输出与原来完全一致，旧截图与旧断言不受影响。
+   */
+  highlight?: ReadonlySet<number>
 }
 
 /** 条的最大高度（像素）：再高就压过行距，看起来像一块色斑。 */
@@ -51,10 +57,17 @@ export function drawBars(ctx: Canvas2D, bars: BarLayout[], params: BarsParams): 
     }
     const y = bar.y - scrollTop
     const state = stateOf(bar)
+    const lit = params.highlight?.has(bar.pk) === true
     if (state === 'milestone') {
       drawMilestone(ctx, bar.x + offsetX, y + rowHeight / 2)
       if (bar.hasConflict) {
         drawConflictBadge(ctx, bar.x + offsetX, y)
+      }
+      if (lit) {
+        // 里程碑是菱形：按菱形外接方框加 2px 余量，不重算菱形几何
+        drawChainRing(ctx, bar.x + offsetX - MILESTONE_SIZE - 2,
+          y + rowHeight / 2 - MILESTONE_SIZE - 2,
+          (MILESTONE_SIZE + 2) * 2, (MILESTONE_SIZE + 2) * 2)
       }
       continue
     }
@@ -77,7 +90,22 @@ export function drawBars(ctx: Canvas2D, bars: BarLayout[], params: BarsParams): 
     if (bar.hasConflict) {
       drawConflictBadge(ctx, left, top)
     }
+    if (lit) {
+      drawChainRing(ctx, left - 2, top - 2, bar.width + 4, barHeight + 4)
+    }
   }
+}
+
+/**
+ * 链路高亮框（4.16）：条外面套一个橙框。
+ *
+ * <p>不换条的填充色：填充色已经被「汇总/锁定/里程碑」占满，再挤一个语义进去
+ * 用户就分不清「这条是锁定的」还是「这条在链上」。
+ */
+function drawChainRing(ctx: Canvas2D, x: number, y: number, w: number, h: number): void {
+  ctx.strokeStyle = PALETTE.selection
+  ctx.lineWidth = 2
+  ctx.strokeRect(x, y, w, h)
 }
 
 /** 条的状态判定：里程碑 > 锁定 > 汇总 > 普通。 */

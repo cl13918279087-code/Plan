@@ -242,6 +242,8 @@ function cancelImpact(): void {
 
 /** 正在编辑的任务主键；null 表示抽屉关闭。 */
 const editingPk = ref<number | null>(null)
+/** 链路高亮主键（4.16，S-10c）：由链路面板推上来，关抽屉/切任务即清空。 */
+const highlightPks = ref<number[]>([])
 
 // 导入 / 导出弹窗。导入落库后必须重拉树：不重拉，用户看到的还是导入前那张甘特，
 // 会以为导入没生效并重复导一遍。
@@ -270,11 +272,19 @@ function onTaskClick(taskPk: number): void {
 
 function closeDrawer(): void {
   editingPk.value = null
+  highlightPks.value = []
+}
+
+/** 链路面板开关高亮：只存主键，画不画由甘特条层决定。 */
+function onPathHighlight(pks: number[]): void {
+  highlightPks.value = [...pks]
 }
 
 /** 检查器里点「查看驱动任务」：抽屉切到那个任务（回到编辑页避免困在链上）。 */
 function onDrawerLocate(taskPk: number): void {
   editingPk.value = taskPk
+  // 切到别的任务后，上一个任务的链路框留在图上会指错链
+  highlightPks.value = []
 }
 
 /** 保存成功后重载：服务端可能做了归一化（按日历取整等），本地值不算数。 */
@@ -367,7 +377,8 @@ function onConflictCancel(): void {
         />
       </aside>
       <div class="gantt-layout__body">
-        <GanttCanvas :plan-id="planId" @scroll-sync="onScrollSync"
+        <GanttCanvas :plan-id="planId" :highlight-pks="highlightPks"
+          @scroll-sync="onScrollSync"
           @drag-command="onDragCommand" @task-click="onTaskClick" />
       </div>
     </div>
@@ -379,6 +390,7 @@ function onConflictCancel(): void {
       @close="closeDrawer"
       @saved="onDrawerSaved"
       @locate="onDrawerLocate"
+      @highlight="onPathHighlight"
       @conflict="onDrawerConflict"
     />
 

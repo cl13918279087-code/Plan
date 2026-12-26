@@ -50,7 +50,9 @@ function recordingContext(): { ctx: Canvas2D; ops: Op[] } {
     },
     clearRect() { ops.push({ op: 'clearRect', args: [], fillStyle: '', strokeStyle: '' }) },
     fillText() { ops.push({ op: 'fillText', args: [], fillStyle: '', strokeStyle: '' }) },
-    strokeRect() { ops.push({ op: 'strokeRect', args: [], fillStyle: '', strokeStyle: '' }) },
+    strokeRect(x: number, y: number, w: number, h: number) {
+      ops.push({ op: 'strokeRect', args: [x, y, w, h], fillStyle: '', strokeStyle: stroke })
+    },
     measureText(text: string) { return { width: text.length * 6 } },
     setLineDash() { /* 忽略 */ },
     translate() { /* 忽略 */ },
@@ -183,5 +185,51 @@ describe('任务条六种视觉状态', () => {
       startRow: 0, endRow: 5, offsetX: 0,
     })
     expect(ops.filter((o) => o.op === 'fillRect').length).toBe(6)
+  })
+})
+
+describe('链路高亮框（S-10c）', () => {
+  function renderWith(tasks: LayoutTask[], highlight?: Set<number>): Op[] {
+    const layout = computeLayout({
+      tasks, rowHeight: 28, originTime: BASE - 3600_000, pixelsPerHour: 12,
+    })
+    const { ctx, ops } = recordingContext()
+    drawBars(ctx, layout.bars, {
+      width: 800, height: 400, scrollTop: 0, rowHeight: 28,
+      startRow: 0, endRow: 5, offsetX: 0,
+      ...(highlight ? { highlight } : {}),
+    })
+    return ops
+  }
+
+  it('只给高亮主键的条画框，其余不画', () => {
+    const ops = renderWith([
+      bar({ pk: 1 }),
+      bar({ pk: 2, start: BASE + 2 * 3600_000, finish: BASE + 3 * 3600_000 }),
+    ], new Set([2]))
+    const rings = ops.filter((o) => o.op === 'strokeRect')
+    expect(rings).toHaveLength(1)
+    // 框比条宽 4 像素（左右各 2）
+    const fills = ops.filter((o) => o.op === 'fillRect')
+    expect(rings[0].args[2]).toBe(fills[1].args[2] + 4)
+  })
+
+  it('不传 highlight 时不画框：旧输出零变化', () => {
+    const ops = renderWith([bar({ pk: 1 })])
+    expect(ops.filter((o) => o.op === 'strokeRect')).toHaveLength(0)
+  })
+
+  it('空集合也不画框', () => {
+    const ops = renderWith([bar({ pk: 1 })], new Set())
+    expect(ops.filter((o) => o.op === 'strokeRect')).toHaveLength(0)
+  })
+
+  it('里程碑也能被框住（菱形外接方框，不重算几何）', () => {
+    const ops = renderWith([bar({ pk: 1, isMilestone: true })], new Set([1]))
+    const rings = ops.filter((o) => o.op === 'strokeRect')
+    expect(rings).toHaveLength(1)
+    expect(rings[0].args[2]).toBe(rings[0].args[3])
+    // 里程碑本身仍是菱形（fill 一次）
+    expect(ops.filter((o) => o.op === 'fill')).toHaveLength(1)
   })
 })

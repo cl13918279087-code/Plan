@@ -15,6 +15,7 @@ import { createDependency, removeDependency } from '@/api/schedule'
 import { updateTask } from '@/api/task'
 import EditLockHint from '@/components/gantt/EditLockHint.vue'
 import TaskInspectorPanel from '@/components/gantt/TaskInspectorPanel.vue'
+import TaskPathPanel from '@/components/gantt/TaskPathPanel.vue'
 import { useEditLock, type LockView } from '@/composables/useEditLock'
 import { useTaskStore } from '@/stores/taskStore'
 import type { TaskConflictPayload, TaskVO } from '@/types'
@@ -41,6 +42,8 @@ const emit = defineEmits<{
   (e: 'saved', taskPk: number): void
   /** 「为什么排在这里」里点了驱动任务：外层把抽屉切到那个任务。 */
   (e: 'locate', taskPk: number): void
+  /** 链路面板的甘特高亮（空数组＝关掉高亮）。 */
+  (e: 'highlight', pks: number[]): void
   /**
    * 版本冲突：交给三列弹窗处理（T-S3-10）。
    *
@@ -56,8 +59,8 @@ const taskStore = useTaskStore()
 const task = computed<TaskVO | null>(() =>
   props.taskPk === null ? null : taskStore.get(props.taskPk) ?? null)
 
-/** 标签页：编辑 / 为什么排在这里（4.15，切换任务时回到编辑）。 */
-const tab = ref<'edit' | 'inspect'>('edit')
+/** 标签页：编辑 / 为什么排在这里（4.15） / 链路（4.16）；切换任务时回到编辑。 */
+const tab = ref<'edit' | 'inspect' | 'path'>('edit')
 
 const saving = ref(false)
 const error = ref('')
@@ -347,6 +350,8 @@ function messageOf(e: unknown): string {
         role="tab" data-test="tab-edit" @click="tab = 'edit'">编辑</button>
       <button class="drawer__tab" :class="{ 'drawer__tab--on': tab === 'inspect' }" type="button"
         role="tab" data-test="tab-inspect" @click="tab = 'inspect'">为什么排在这里</button>
+      <button class="drawer__tab" :class="{ 'drawer__tab--on': tab === 'path' }" type="button"
+        role="tab" data-test="tab-path" @click="tab = 'path'">链路</button>
     </nav>
 
     <template v-if="tab === 'edit'">
@@ -440,8 +445,11 @@ function messageOf(e: unknown): string {
     </footer>
     </template>
 
-    <TaskInspectorPanel v-else :plan-id="planId" :task-pk="task.taskPk"
+    <TaskInspectorPanel v-else-if="tab === 'inspect'" :plan-id="planId" :task-pk="task.taskPk"
       @locate="emit('locate', $event)" />
+
+    <TaskPathPanel v-else :plan-id="planId" :task-pk="task.taskPk"
+      @locate="emit('locate', $event)" @highlight="emit('highlight', $event)" />
   </aside>
 </template>
 
