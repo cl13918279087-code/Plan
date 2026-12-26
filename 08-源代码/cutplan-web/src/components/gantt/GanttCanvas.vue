@@ -416,7 +416,9 @@ function buildPaths(): DependencyPath[] {
         { x: from.x, width: from.width, y: from.y + props.rowHeight / 2 },
         { x: to.x, width: to.width, y: to.y + props.rowHeight / 2 },
         props.rowHeight)
-      paths.push({ ...path, fromPk: predecessorPk, toPk: successorPk })
+      // 前置已停用（4.23）：线改虚线并标「前置已停用」——只看箭头看不出它不再约束后继
+      const inactive = taskStore.get(predecessorPk)?.active === false
+      paths.push({ ...path, fromPk: predecessorPk, toPk: successorPk, inactive })
     }
   }
   return paths

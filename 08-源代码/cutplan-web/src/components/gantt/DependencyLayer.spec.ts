@@ -142,4 +142,63 @@ describe('依赖层绘制', () => {
     expect(move?.args[0]).toBe(420)
     expect(move?.args[1]).toBe(4)
   })
+
+  it('前置已停用：线单独画成虚线并标「前置已停用」，活动线仍批量一次 stroke', () => {
+    const active = buildDependencyPath(
+      { x: 0, width: 100, y: 14 }, { x: 200, width: 100, y: 42 }, ROW_HEIGHT)
+    const inactive: DependencyPath = {
+      ...buildDependencyPath(
+        { x: 0, width: 100, y: 42 }, { x: 200, width: 100, y: 70 }, ROW_HEIGHT),
+      inactive: true,
+    }
+    const dashLog: number[][] = []
+    const texts: string[] = []
+    const ops: string[] = []
+    const ctx = {
+      fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textBaseline: 'middle',
+      save() { /* 忽略 */ }, restore() { /* 忽略 */ },
+      beginPath() { ops.push('beginPath') }, closePath() { /* 忽略 */ },
+      moveTo() { ops.push('moveTo') }, lineTo() { ops.push('lineTo') },
+      stroke() { ops.push('stroke') }, fill() { ops.push('fill') },
+      fillRect() { /* 忽略 */ }, clearRect() { /* 忽略 */ },
+      fillText(text: string) { texts.push(text) },
+      strokeRect() { /* 忽略 */ },
+      measureText(text: string) { return { width: text.length * 6 } },
+      setLineDash(segments: number[]) { dashLog.push(segments) },
+      translate() { /* 忽略 */ }, setTransform() { /* 忽略 */ }, arc() { /* 忽略 */ },
+    } as unknown as Canvas2D
+
+    drawDependencies(ctx, [active, inactive], { width: 800, height: 400, scrollTop: 0, offsetX: 0 })
+
+    // 活动线 1 次批量 stroke + 停用线各自 1 次 stroke
+    expect(ops.filter((op) => op === 'stroke')).toHaveLength(2)
+    // 虚线只在画停用线时开、画完关掉（否则后面的箭头/其他线都变虚线）
+    expect(dashLog).toEqual([[4, 3], []])
+    expect(texts).toEqual(['前置已停用'])
+  })
+
+  it('全部活动：不调用 setLineDash、不标停用文字（旧输出不变）', () => {
+    const path = buildDependencyPath(
+      { x: 0, width: 100, y: 14 }, { x: 200, width: 100, y: 42 }, ROW_HEIGHT)
+    let dashCalls = 0
+    const texts: string[] = []
+    const ctx = {
+      fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textBaseline: 'middle',
+      save() { /* 忽略 */ }, restore() { /* 忽略 */ },
+      beginPath() { /* 忽略 */ }, closePath() { /* 忽略 */ },
+      moveTo() { /* 忽略 */ }, lineTo() { /* 忽略 */ },
+      stroke() { /* 忽略 */ }, fill() { /* 忽略 */ },
+      fillRect() { /* 忽略 */ }, clearRect() { /* 忽略 */ },
+      fillText(text: string) { texts.push(text) },
+      strokeRect() { /* 忽略 */ },
+      measureText(text: string) { return { width: text.length * 6 } },
+      setLineDash() { dashCalls += 1 },
+      translate() { /* 忽略 */ }, setTransform() { /* 忽略 */ }, arc() { /* 忽略 */ },
+    } as unknown as Canvas2D
+
+    drawDependencies(ctx, [path], { width: 800, height: 400, scrollTop: 0, offsetX: 0 })
+
+    expect(dashCalls).toBe(0)
+    expect(texts).toHaveLength(0)
+  })
 })

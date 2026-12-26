@@ -149,4 +149,24 @@ describe('任务树虚拟滚动', () => {
     expect(pks.length).toBeLessThanOrEqual(20)
     expect(pks[0]).toBe(1000)
   })
+
+  it('停用任务：整行置灰并标「停用」，任务仍在树里（4.23）', async () => {
+    setActivePinia(createPinia())
+    const store = useTaskStore()
+    const tasks = makeTasks(2)
+    tasks[1].active = false
+    store.merge(tasks)
+    store.orderedPks = tasks.map((t) => t.taskPk)
+    store.rebuildIndex()
+
+    const wrapper = mount(TaskTree, { props: { planId: 1 } })
+    await wrapper.vm.$nextTick()
+
+    const rows = wrapper.findAll('.tree-node')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].classes()).not.toContain('tree-node--inactive')
+    expect(rows[1].classes()).toContain('tree-node--inactive')
+    expect(rows[1].find('[data-test="inactive-badge"]').text()).toBe('停用')
+    expect(rows[0].find('[data-test="inactive-badge"]').exists()).toBe(false)
+  })
 })

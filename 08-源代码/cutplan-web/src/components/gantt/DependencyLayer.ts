@@ -42,6 +42,12 @@ export interface DependencyPath {
   arrow: ArrowDirection
   /** 几何形态。 */
   shape: DependencyShape
+  /**
+   * 前置已停用（4.23）：线画成虚线并在旁边标「前置已停用」。
+   *
+   * <p>缺省/undefined 视为活动——所有旧调用与旧断言输出不变。
+   */
+  inactive?: boolean
 }
 
 /** 路径端点：一个任务条在某一行里的位置。 */
@@ -160,8 +166,11 @@ export function drawDependencies(ctx: Canvas2D, paths: DependencyPath[],
   ctx.strokeStyle = PALETTE.dependency
   ctx.lineWidth = 1
 
+  // 活动前置的线照旧一条路径批量描边（一次 stroke，性能与旧输出都不变）
+  const activePaths = paths.filter((p) => p.inactive !== true)
+  const inactivePaths = paths.filter((p) => p.inactive === true)
   ctx.beginPath()
-  for (const path of paths) {
+  for (const path of activePaths) {
     const points = path.points
     if (points.length === 0) {
       continue
@@ -173,6 +182,11 @@ export function drawDependencies(ctx: Canvas2D, paths: DependencyPath[],
   }
   ctx.stroke()
 
+  // 前置已停用（4.23）：虚线单独画——每条的虚线样式一样，但必须各自 stroke 才能换 dash
+  if (inactivePaths.length > 0) {
+    drawInactivePaths(ctx, inactivePaths, params)
+  }
+
   // 箭头单独画：填充三角与描边折线不是同一个操作
   ctx.fillStyle = PALETTE.dependency
   for (const path of paths) {
@@ -183,6 +197,40 @@ export function drawDependencies(ctx: Canvas2D, paths: DependencyPath[],
     const tip = points[points.length - 1]
     drawArrowHead(ctx, tip[0] + offsetX, tip[1] - scrollTop, path.arrow)
   }
+}
+
+/** 停用前置的线：虚线 + 首段中点上方标注「前置已停用」。 */
+function drawInactivePaths(ctx: Canvas2D, paths: DependencyPath[],
+                           params: DependenciesParams): void {
+  const { scrollTop, offsetX } = params
+  ctx.save()
+  ctx.setLineDash?.([4, 3])
+  for (const path of paths) {
+    const points = path.points
+    if (points.length === 0) {
+      continue
+    }
+    ctx.beginPath()
+    ctx.moveTo(points[0][0] + offsetX, points[0][1] - scrollTop)
+    for (let i = 1; i < points.length; i++) {
+      ctx.lineTo(points[i][0] + offsetX, points[i][1] - scrollTop)
+    }
+    ctx.stroke()
+  }
+  ctx.setLineDash?.([])
+  // 提示只标在首段中点上方：标在每条折线拐点会压住线
+  ctx.font = '11px sans-serif'
+  ctx.textBaseline = 'bottom'
+  for (const path of paths) {
+    const points = path.points
+    if (points.length < 2) {
+      continue
+    }
+    const midX = (points[0][0] + points[1][0]) / 2 + offsetX
+    const midY = (points[0][1] + points[1][1]) / 2 - scrollTop
+    ctx.fillText('前置已停用', midX, midY - 2)
+  }
+  ctx.restore()
 }
 
 /** 在终点画一个箭头（方向由折线形态决定，不依赖最后一段的方向向量）。 */

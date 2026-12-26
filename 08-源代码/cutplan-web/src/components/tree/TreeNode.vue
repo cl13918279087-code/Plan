@@ -33,6 +33,9 @@ const emit = defineEmits<{
   (e: 'select', taskPk: number): void
 }>()
 
+/** 是否停用（4.23）：停用任务整行置灰 + 标「停用」，但仍可点开看（不是删除）。 */
+const inactive = computed(() => props.task?.active === false)
+
 /** 缩进：顶级不缩，每深一层多 16px。 */
 const indent = computed(() => `${Math.max(0, (props.task?.level ?? 1) - 1) * 16}px`)
 
@@ -50,7 +53,8 @@ const cells = computed(() => {
 <template>
   <div
     class="tree-node"
-    :class="{ 'tree-node--summary': task?.isSummary, 'tree-node--locked': task?.timeLocked }"
+    :class="{ 'tree-node--summary': task?.isSummary, 'tree-node--locked': task?.timeLocked,
+              'tree-node--inactive': inactive }"
     @click="task && emit('select', task.taskPk)"
   >
     <span class="tree-node__indent" :style="{ width: indent }"></span>
@@ -66,6 +70,8 @@ const cells = computed(() => {
 
     <span class="tree-node__code">{{ task?.wbsCode }}</span>
     <span class="tree-node__name" :title="task?.name">{{ task?.name }}</span>
+    <span v-if="inactive" class="tree-node__badge tree-node__badge--inactive"
+      title="任务已停用（不参与排程与汇总）" data-test="inactive-badge">停用</span>
     <span v-if="task?.timeLocked" class="tree-node__badge" title="时间已锁定">锁</span>
     <span v-if="task?.isMilestone" class="tree-node__badge" title="里程碑">◆</span>
     <EditLockHint v-if="lock" :lock="lock" compact />
@@ -99,6 +105,16 @@ const cells = computed(() => {
 .tree-node--summary .tree-node__name {
   font-weight: 600;
   color: #1f3864;
+}
+
+/* 停用：整行降透明度，名称加删除线——只灰不划线，在浅色行里几乎看不出 */
+.tree-node--inactive {
+  opacity: 0.55;
+}
+
+.tree-node--inactive .tree-node__name {
+  text-decoration: line-through;
+  text-decoration-color: #8a93a5;
 }
 
 .tree-node__indent {

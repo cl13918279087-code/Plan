@@ -39,6 +39,8 @@ export interface TaskVO {
   ownerId: number | null
   executorIds: number[]
   version: number
+  /** 是否活动（4.23）：停用任务置灰显示，仍留在树与甘特里。缺省按活动处理。 */
+  active?: boolean
 }
 
 /** 计划。 */
@@ -83,6 +85,8 @@ export interface GanttTaskVO {
   progress: number
   status: string
   version: number
+  /** 是否活动（4.23）：与 TaskVO 同源，停用任务条置灰。 */
+  active?: boolean
 }
 
 /** 视窗内的一条依赖。 */

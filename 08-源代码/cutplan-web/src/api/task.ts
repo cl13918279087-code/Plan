@@ -54,6 +54,30 @@ export function patchActual(taskPk: number, patch: ActualPatch): Promise<unknown
   return request<unknown>({ url: `/tasks/${taskPk}/actual`, method: 'PATCH', data: patch })
 }
 
+/**
+ * 4.23 停用/激活（S-16c 的 `PATCH /tasks/{taskPk}/active`）。
+ *
+ * <p>激活真翻回活动时服务端置 `rescheduleRequired=true`：重算是两步流程，
+ * 服务端不得静默接受冲突（4.26/E30413），由调用方按标准预览流程跑一次。
+ */
+export interface TaskActiveResult {
+  taskPk: number
+  wbsCode: string
+  version: number
+  planId: number
+  active: boolean
+  rescheduleRequired: boolean
+}
+
+export function setActive(taskPk: number, version: number,
+                          active: boolean): Promise<TaskActiveResult> {
+  return request<TaskActiveResult>({
+    url: `/tasks/${taskPk}/active`,
+    method: 'PATCH',
+    data: { version, active },
+  })
+}
+
 /** A-05：移动 / 升降级。 */
 export function moveTask(taskPk: number, newParentPk: number | null, newSortNo: number,
                          expectedVersion: number): Promise<unknown> {
