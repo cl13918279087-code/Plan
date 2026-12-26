@@ -1,0 +1,165 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useTaskStore } from '@/stores/taskStore'
+import { useTaskFilter } from '@/composables/useTaskFilter'
+import type { FormulaColumnVO } from '@/api/formula'
+
+/**
+ * 任务筛选工具栏（需求 4.17.4，切片 S-07）。
+ *
+ * <p>三个能力：条件筛选（状态/负责人/阶段/锁定/关键词）、「我的视图」保存与切换、
+ * 每页条数 + 翻页。条件与视图由 {@code useTaskFilter} 持有并存 sessionStorage，
+ * 刷新后保持；行数据仍走 store 的 {@code flatRows}，虚拟滚动只是看到的行变少，机制没变。
+ */
+const props = withDefaults(defineProps<{
+  planId: number
+  /** 可显隐的附加列（公式列）；不传则不渲染列显隐区。 */
+  formulaColumns?: FormulaColumnVO[]
+}>(), {
+  formulaColumns: () => [],
+})
+
+const taskStore = useTaskStore()
+const ctl = useTaskFilter(props.planId)
+
+const viewName = ref('')
+const notice = ref('')
+
+const viewList = computed(() => ctl.views)
+const pageCount = computed(() => taskStore.pageCount)
+const pageIndex = computed(() => Math.min(taskStore.page, pageCount.value - 1))
+
+function onSaveView(): void {
+  const saved = ctl.saveView(viewName.value)
+  notice.value = saved ? `已保存视图「${saved.name}」` : '视图名称不能为空'
+  if (saved) {
+    viewName.value = ''
+  }
+}
+
+function onSwitchView(event: Event): void {
+  const id = (event.target as HTMLSelectElement).value
+  if (!id) {
+    ctl.activeViewId = null
+    return
+  }
+  const ok = ctl.applyView(id)
+  notice.value = ok ? '' : '视图不存在'
+}
+
+function onRemoveView(id: string): void {
+  ctl.removeView(id)
+  notice.value = ''
+}
+
+function onReset(): void {
+  ctl.reset()
+  notice.value = ''
+}
+
+function prevPage(): void {
+  taskStore.setPage(pageIndex.value - 1)
+}
+
+function nextPage(): void {
+  taskStore.setPage(pageIndex.value + 1)
+}
+</script>
+
+<template>
+  <div class="filter-toolbar" data-test="filter-toolbar">
+    <label>
+      关键词
+      <input v-model="ctl.state.keyword" data-test="filter-keyword" placeholder="名称/编号/WBS" />
+    </label>
+    <label>
+      状态
+      <select v-model="ctl.state.status" data-test="filter-status">
+        <option value="">全部</option>
+        <option value="NOT_STARTED">未开始</option>
+        <option value="IN_PROGRESS">进行中</option>
+        <option value="DONE">已完成</option>
+        <option value="PAUSED">暂停</option>
+      </select>
+    </label>
+    <label>
+      负责人
+      <input v-model="ctl.state.ownerId" data-test="filter-owner" placeholder="用户 ID" />
+    </label>
+    <label>
+      阶段
+      <input v-model="ctl.state.stageId" data-test="filter-stage" placeholder="阶段 ID" />
+    </label>
+    <label>
+      <input v-model="ctl.state.lockedOnly" type="checkbox" data-test="filter-locked" />
+      仅时间锁定
+    </label>
+
+    <label>
+      每页
+      <select v-model.number="ctl.state.pageSize" data-test="filter-page-size">
+        <option :value="0">全部</option>
+        <option :value="50">50</option>
+        <option :value="100">100</option>
+        <option :value="200">200</option>
+      </select>
+    </label>
+
+    <span class="muted" data-test="filter-count">
+      命中 {{ taskStore.filteredCount }} 条 / 共 {{ taskStore.total }} 条
+    </span>
+    <template v-if="ctl.state.pageSize > 0">
+      <button class="secondary" data-test="page-prev" :disabled="pageIndex <= 0" @click="prevPage">上一页</button>
+      <span class="muted" data-test="page-info">第 {{ pageIndex + 1 }} / {{ pageCount }} 页</span>
+      <button class="secondary" data-test="page-next" :disabled="pageIndex >= pageCount - 1" @click="nextPage">下一页</button>
+    </template>
+
+    <label>
+      我的视图
+      <select :value="ctl.activeViewId ?? ''" data-test="view-select" @change="onSwitchView">
+        <option value="">（不选）</option>
+        <option v-for="v in viewList" :key="v.id" :value="v.id">{{ v.name }}</option>
+      </select>
+    </label>
+    <input v-model="viewName" data-test="view-name" placeholder="视图名称" />
+    <button class="secondary" data-test="view-save" @click="onSaveView">保存视图</button>
+    <button
+      v-if="ctl.activeViewId"
+      class="secondary"
+      data-test="view-remove"
+      @click="onRemoveView(ctl.activeViewId)"
+    >删除视图</button>
+    <button class="secondary" data-test="filter-reset" @click="onReset">清空条件</button>
+
+    <template v-if="props.formulaColumns.length > 0">
+      <span class="muted">列显隐：</span>
+      <label v-for="col in props.formulaColumns" :key="col.fieldKey" class="muted">
+        <input
+          type="checkbox"
+          :checked="!ctl.isHidden(col.fieldKey)"
+          :data-test="`col-${col.fieldKey}`"
+          @change="ctl.toggleColumn(col.fieldKey)"
+        />
+        {{ col.fieldName }}
+      </label>
+    </template>
+
+    <span v-if="notice" class="muted" data-test="filter-notice">{{ notice }}</span>
+  </div>
+</template>
+
+<style scoped>
+.filter-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.filter-toolbar input,
+.filter-toolbar select {
+  font-size: 13px;
+}
+</style>

@@ -1,0 +1,248 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { nextTick } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
+import {
+  STORAGE_PREFIX, __resetTaskFilterRegistry, defaultFilter, isEmptyFilter, loadState,
+  matchesFilter, normalizeFilter, useTaskFilter,
+} from '@/composables/useTaskFilter'
+import { useTaskStore } from '@/stores/taskStore'
+import type { TaskVO } from '@/types'
+
+/**
+ * 筛选态与「我的视图」（需求 4.17.4，切片 S-07）。
+ *
+ * <p>钉两类容易静默出错的地方：存储里的脏数据不能让工具栏崩（退回默认值）；
+ * 树过滤必须保留命中任务的祖先，否则树断行、树与甘特行号错位。
+ */
+
+function task(over: Partial<TaskVO> = {}): TaskVO {
+  return {
+    taskPk: 1,
+    taskId: 'T-0001',
+    planId: 7,
+    parentPk: null,
+    wbsCode: '1',
+    sortNo: 1,
+    level: 1,
+    isSummary: false,
+    name: '主机切换',
+    stageId: 10,
+    systemId: null,
+    planStart: null,
+    planFinish: null,
+    durationMinutes: 60,
+    calendarId: null,
+    isMilestone: false,
+    timeLocked: false,
+    constraintType: 'ASAP',
+    constraintDate: null,
+    status: 'IN_PROGRESS',
+    progress: 20,
+    ownerId: 5001,
+    executorIds: [],
+    version: 1,
+    ...over,
+  }
+}
+
+describe('matchesFilter', () => {
+  it('空条件恒真，isEmptyFilter 认空白', () => {
+    const f = defaultFilter()
+    expect(isEmptyFilter(f)).toBe(true)
+    expect(isEmptyFilter({ ...f, keyword: '  ' })).toBe(true)
+    expect(matchesFilter(task(), f)).toBe(true)
+  })
+
+  it('关键词忽略大小写，命中名称/编号/WBS 任一', () => {
+    expect(matchesFilter(task(), { ...defaultFilter(), keyword: '主机' })).toBe(true)
+    expect(matchesFilter(task(), { ...defaultFilter(), keyword: 't-0001' })).toBe(true)
+    expect(matchesFilter(task({ wbsCode: '3.2.1' }), { ...defaultFilter(), keyword: '3.2' })).toBe(true)
+    expect(matchesFilter(task(), { ...defaultFilter(), keyword: '不存在的' })).toBe(false)
+  })
+
+  it('状态、负责人、阶段、锁定逐项生效且为 and', () => {
+    expect(matchesFilter(task(), { ...defaultFilter(), status: 'DONE' })).toBe(false)
+    expect(matchesFilter(task(), { ...defaultFilter(), status: 'IN_PROGRESS' })).toBe(true)
+    expect(matchesFilter(task(), { ...defaultFilter(), ownerId: '5001' })).toBe(true)
+    expect(matchesFilter(task({ ownerId: null }), { ...defaultFilter(), ownerId: '5001' })).toBe(false)
+    expect(matchesFilter(task(), { ...defaultFilter(), stageId: '11' })).toBe(false)
+    expect(matchesFilter(task(), { ...defaultFilter(), lockedOnly: true })).toBe(false)
+    expect(matchesFilter(task({ timeLocked: true }), { ...defaultFilter(), lockedOnly: true })).toBe(true)
+    expect(matchesFilter(task({ timeLocked: true }), { ...defaultFilter(), lockedOnly: true, status: 'DONE' }))
+      .toBe(false)
+  })
+
+  it('负责人填非数字不命中（不当成无条件放行）', () => {
+    expect(matchesFilter(task(), { ...defaultFilter(), ownerId: 'abc' })).toBe(false)
+    expect(matchesFilter(task(), { ...defaultFilter(), stageId: 'x' })).toBe(false)
+  })
+})
+
+describe('normalizeFilter / 存储', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    __resetTaskFilterRegistry()
+  })
+
+  it('脏数据退回默认值', () => {
+    expect(normalizeFilter(null)).toEqual(defaultFilter())
+    expect(normalizeFilter('oops')).toEqual(defaultFilter())
+    const f = normalizeFilter({ keyword: 5, lockedOnly: 'yes', pageSize: -3 })
+    expect(f.keyword).toBe('')
+    expect(f.lockedOnly).toBe(false)
+    expect(f.pageSize).toBe(0)
+  })
+
+  it('JSON 损坏时按首次进入处理', () => {
+    sessionStorage.setItem(STORAGE_PREFIX + 7, '{bad json')
+    expect(loadState(7).filter).toEqual(defaultFilter())
+  })
+
+  it('条件改动写入 sessionStorage，重建控制器后仍在（刷新保持）', async () => {
+    const ctl = useTaskFilter(7)
+    ctl.state.keyword = '核心'
+    ctl.state.pageSize = 50
+    await nextTick()
+    __resetTaskFilterRegistry()
+    const again = useTaskFilter(7)
+    expect(again.state.keyword).toBe('核心')
+    expect(again.state.pageSize).toBe(50)
+  })
+})
+
+describe('我的视图', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    __resetTaskFilterRegistry()
+  })
+
+  it('空名不保存；保存后成为当前视图且快照不回随之后的条件变化', () => {
+    const ctl = useTaskFilter(7)
+    expect(ctl.saveView('   ')).toBeNull()
+    expect(ctl.views).toHaveLength(0)
+
+    ctl.state.status = 'DONE'
+    const saved = ctl.saveView('已完成')
+    expect(saved).not.toBeNull()
+    expect(ctl.activeViewId).toBe(saved!.id)
+    ctl.state.status = 'PAUSED'
+    expect(ctl.views[0].filter.status).toBe('DONE')
+  })
+
+  it('同名覆盖不产生重名条目', () => {
+    const ctl = useTaskFilter(7)
+    ctl.state.keyword = 'a'
+    const first = ctl.saveView('常用')!
+    ctl.state.keyword = 'b'
+    const second = ctl.saveView('常用')!
+    expect(ctl.views).toHaveLength(1)
+    expect(second.id).toBe(first.id)
+    expect(ctl.views[0].filter.keyword).toBe('b')
+  })
+
+  it('切换视图整体替换条件；未知 id 返回 false 且不改条件', () => {
+    const ctl = useTaskFilter(7)
+    ctl.state.keyword = 'x'
+    ctl.state.lockedOnly = true
+    const saved = ctl.saveView('锁定')!
+    ctl.reset()
+    expect(ctl.state.lockedOnly).toBe(false)
+    expect(ctl.applyView(saved.id)).toBe(true)
+    expect(ctl.state.keyword).toBe('x')
+    expect(ctl.state.lockedOnly).toBe(true)
+    ctl.state.keyword = 'zzz'
+    expect(ctl.applyView('no-such-id')).toBe(false)
+    expect(ctl.state.keyword).toBe('zzz')
+  })
+
+  it('删除当前视图后 activeViewId 置空，条目移除', () => {
+    const ctl = useTaskFilter(7)
+    const saved = ctl.saveView('临时')!
+    ctl.removeView(saved.id)
+    expect(ctl.views).toHaveLength(0)
+    expect(ctl.activeViewId).toBeNull()
+  })
+
+  it('列显隐切换可往返', () => {
+    const ctl = useTaskFilter(7)
+    expect(ctl.isHidden('f_cost')).toBe(false)
+    ctl.toggleColumn('f_cost')
+    expect(ctl.isHidden('f_cost')).toBe(true)
+    ctl.toggleColumn('f_cost')
+    expect(ctl.isHidden('f_cost')).toBe(false)
+  })
+})
+
+describe('store 过滤与分页（树语义）', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  // 1(根) → 2/3；2 → 4
+  function seed() {
+    const store = useTaskStore()
+    const tasks = [
+      task({ taskPk: 1, parentPk: null, isSummary: true, name: '根', wbsCode: '1', sortNo: 1 }),
+      task({ taskPk: 2, parentPk: 1, isSummary: true, name: '分支甲', wbsCode: '1.1', sortNo: 1, status: 'DONE' }),
+      task({ taskPk: 3, parentPk: 1, name: '分支乙', wbsCode: '1.2', sortNo: 2, status: 'NOT_STARTED' }),
+      task({ taskPk: 4, parentPk: 2, name: '叶子', wbsCode: '1.1.1', sortNo: 1, status: 'DONE' }),
+    ]
+    store.orderedPks = tasks.map((t) => t.taskPk)
+    store.merge(tasks)
+    return store
+  }
+
+  it('命中叶子时保留祖先，且不含无关分支', () => {
+    const store = seed()
+    // 深度优先：1 → 2 → 4 → 3
+    expect(store.flatRows).toEqual([1, 2, 4, 3])
+    store.setFilter((t) => t.status === 'DONE')
+    // 4 命中 → 2、1 作为祖先保留；3 不命中且无命中后代，被剔除
+    expect(store.filteredRows).toEqual([1, 2, 4])
+    expect(store.filteredCount).toBe(3)
+    expect(store.flatRows).toEqual([1, 2, 4])
+  })
+
+  it('清掉筛选恢复全量', () => {
+    const store = seed()
+    store.setFilter((t) => t.status === 'DONE')
+    store.setFilter(null)
+    expect(store.flatRows).toEqual([1, 2, 4, 3])
+  })
+
+  it('分页切片与越界收敛', () => {
+    const store = seed()
+    store.setPageSize(2)
+    expect(store.pageCount).toBe(2)
+    expect(store.flatRows).toEqual([1, 2])
+    store.setPage(1)
+    expect(store.flatRows).toEqual([4, 3])
+    store.setPage(99)
+    expect(store.page).toBe(1)
+    store.setPage(-5)
+    expect(store.page).toBe(0)
+  })
+
+  it('改条件或改每页条数都回到第一页', () => {
+    const store = seed()
+    store.setPageSize(2)
+    store.setPage(1)
+    store.setPageSize(1)
+    expect(store.page).toBe(0)
+    store.setPage(2)
+    store.setFilter((t) => t.status === 'DONE')
+    expect(store.page).toBe(0)
+    // 过滤后只剩 3 行，第 0 页照常给出切片
+    expect(store.flatRows).toEqual([1])
+  })
+
+  it('过滤后行数变少导致页码越界时按最后一页兜底', () => {
+    const store = seed()
+    store.setPageSize(2)
+    store.setPage(1)
+    store.setFilter((t) => t.status === 'NOT_STARTED')
+    // setFilter 已归零；直接绕过动作制造越界，确认 computed 不返回空页
+    store.page = 1
+    expect(store.flatRows).toEqual([1, 3])
+  })
+})

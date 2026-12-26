@@ -29,8 +29,13 @@ export const useTaskStore = defineStore('task', () => {
   /** 全部已加载任务的主键顺序（按 WBS）。 */
   const orderedPks = ref<number[]>([])
 
-  /** 当前展开状态下的可见行顺序（派生）。 */
-  const flatRows = computed<number[]>(() => {
+  /**
+   * 当前展开状态下的可见行顺序（未过滤、未分页的原始行序）。
+   *
+   * <p>筛选（S-07 前端态）只在它之上做投影：命中的任务连同其祖先一起保留，
+   * 否则子任务被筛出来时父节点不见了，树会断成一片、行号也对不上。
+   */
+  const rawRows = computed<number[]>(() => {
     const rows: number[] = []
     const walk = (parentKey: number): void => {
       const children = childrenIndex.value.get(parentKey) ?? []
@@ -44,6 +49,77 @@ export const useTaskStore = defineStore('task', () => {
     walk(0)
     return rows
   })
+
+  /** 筛选谓词；null 表示不过滤。 */
+  const filterPredicate = ref<((task: TaskVO) => boolean) | null>(null)
+  /** 每页条数；0 表示不分页。 */
+  const pageSize = ref(0)
+  /** 当前页（从 0 起）。 */
+  const page = ref(0)
+
+  /** 过滤后的行（分页前），分页控件与总数展示都读它。 */
+  const filteredRows = computed<number[]>(() => {
+    const pred = filterPredicate.value
+    if (!pred) {
+      return rawRows.value
+    }
+    // 祖先闭包：自底向上标记「自己命中或有后代命中」的节点
+    const kept = new Set<number>()
+    const mark = (pk: number): boolean => {
+      const task = byId.value.get(pk)
+      let any = task ? pred(task) : false
+      for (const child of childrenIndex.value.get(pk) ?? []) {
+        // 不短路：每个子树都要走一遍才能把命中的后代都标上
+        if (mark(child)) {
+          any = true
+        }
+      }
+      if (any) {
+        kept.add(pk)
+      }
+      return any
+    }
+    mark(0)
+    return rawRows.value.filter((pk) => kept.has(pk))
+  })
+
+  /** 当前页码条数上限（工具条展示「第 x / y 页」用）。 */
+  const pageCount = computed<number>(() =>
+    (pageSize.value > 0 ? Math.max(1, Math.ceil(filteredRows.value.length / pageSize.value)) : 1))
+
+  /** 当前展开状态下的可见行顺序（派生；已套用筛选与分页）。 */
+  const flatRows = computed<number[]>(() => {
+    if (pageSize.value <= 0) {
+      return filteredRows.value
+    }
+    // 过滤后行数变少时页码可能越界，按最后一页兜底而不是给一屏空白
+    const safePage = Math.min(page.value, pageCount.value - 1)
+    const from = safePage * pageSize.value
+    return filteredRows.value.slice(from, from + pageSize.value)
+  })
+
+  /** 过滤后总条数（分页前）。 */
+  const filteredCount = computed<number>(() => filteredRows.value.length)
+
+  /** 设置筛选谓词；条件变了页码必须回到第一页。 */
+  function setFilter(pred: ((task: TaskVO) => boolean) | null): void {
+    filterPredicate.value = pred
+    page.value = 0
+  }
+
+  /** 设置每页条数（0 = 不分页）。 */
+  function setPageSize(size: number): void {
+    pageSize.value = size > 0 ? Math.floor(size) : 0
+    page.value = 0
+  }
+
+  /** 翻页；越界值收敛到 [0, pageCount-1]。 */
+  function setPage(next: number): void {
+    if (!Number.isFinite(next)) {
+      return
+    }
+    page.value = Math.min(Math.max(0, Math.floor(next)), pageCount.value - 1)
+  }
 
   /** 任务总数（派生）。 */
   const total = computed(() => byId.value.size)
@@ -197,11 +273,16 @@ export const useTaskStore = defineStore('task', () => {
     conflictPks.value = new Set()
     dependencies.value = new Map()
     orderedPks.value = []
+    filterPredicate.value = null
+    pageSize.value = 0
+    page.value = 0
   }
 
   return {
     byId, childrenIndex, collapsed, dirtyIds, conflictPks, dependencies, orderedPks,
-    flatRows, total,
+    flatRows, rawRows, filteredRows, filteredCount, pageCount, page,
+    total,
+    setFilter, setPageSize, setPage,
     get, merge, rebuildIndex, loadPlan, loadGantt, loadChildren, toggle, markDirty, clearDirty,
     setConflicts, setDependencies, reset,
   }

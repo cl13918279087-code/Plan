@@ -11,6 +11,7 @@ import ExportDialog from '@/components/common/ExportDialog.vue'
 import UndoDialog from '@/components/common/UndoDialog.vue'
 import BaselinePanel from '@/components/common/BaselinePanel.vue'
 import FormulaPanel from '@/components/common/FormulaPanel.vue'
+import FilterToolbar from '@/components/common/FilterToolbar.vue'
 import { useGanttStore } from '@/stores/ganttStore'
 import { useTaskStore } from '@/stores/taskStore'
 import type { DragCommand } from '@/components/gantt/useDrag'
@@ -21,6 +22,7 @@ import { useEditLock } from '@/composables/useEditLock'
 import { useFormulaValues } from '@/composables/useFormulaValues'
 import { useReschedule } from '@/composables/useReschedule'
 import { useWsStore, type WsEvent } from '@/stores/wsStore'
+import { useTaskFilter } from '@/composables/useTaskFilter'
 
 /**
  * 甘特视图（T-S3-01 ~ T-S3-10）。
@@ -43,6 +45,14 @@ const loading = ref(false)
 const error = ref('')
 
 const planId = computed(() => Number(props.planId))
+
+// 筛选态（S-07）：控制器自己把条件推给 store（树与甘特同源过滤，行序不会错位），
+// 这里只取「哪些公式列被隐藏」用于列显隐
+const filterCtl = useTaskFilter(planId.value)
+
+/** 列显隐：被隐藏的公式列不传给任务树，行里自然少一列。 */
+const visibleFormulaColumns = computed(() =>
+  formulaColumns.value.filter((c) => !filterCtl.isHidden(c.fieldKey)))
 
 const { releaseAll } = useEditLock()
 const reschedule = useReschedule(() => planId.value)
@@ -335,6 +345,8 @@ function onConflictCancel(): void {
       <button class="secondary" data-test="open-formula" @click="showFormula = true">公式列</button>
     </div>
 
+    <FilterToolbar :plan-id="planId" :formula-columns="formulaColumns" />
+
     <p v-if="banner" class="banner" data-test="reschedule-banner">{{ banner }}</p>
     <p v-if="commandError" class="error">{{ commandError }}</p>
 
@@ -345,7 +357,7 @@ function onConflictCancel(): void {
       <aside class="gantt-layout__tree">
         <TaskTree
           :plan-id="planId"
-          :formula-columns="formulaColumns"
+          :formula-columns="visibleFormulaColumns"
           :formula-values="formulaValues"
         />
       </aside>
