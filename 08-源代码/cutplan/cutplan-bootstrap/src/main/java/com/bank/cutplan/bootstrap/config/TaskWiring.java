@@ -43,7 +43,9 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 @Configuration
 @MapperScan({
     "com.bank.cutplan.infrastructure.task.persistence",
-    "com.bank.cutplan.infrastructure.plan.persistence"
+    "com.bank.cutplan.infrastructure.plan.persistence",
+    // 自定义字段映射（S-18b）：仓储实现自己挂 @Component，这里只需扫到 Mapper 接口
+    "com.bank.cutplan.infrastructure.meta.persistence"
 })
 public class TaskWiring {
 
