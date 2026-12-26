@@ -108,6 +108,11 @@ public final class Scheduler {
         if (task == null) {
             return;
         }
+        // 非活动任务（需求 4.23 方案②）：不进正推——自身时间保持原位、不改一个字节，
+        // 也不产生变更/冲突/告警；对后继按「零工期节点」参与推导（见 Pass.effectiveFinish）。
+        if (!task.active()) {
+            return;
+        }
         TimeRange before = task.planTime();
         // 种子节点的时间是「用户刚改成的值」，它就是本次计算的前提，不能再推一遍；
         // 只有它下游才需要重算。推种子会把手改的时间直接抹掉。
@@ -257,9 +262,23 @@ public final class Scheduler {
             return new Earliest(base.isBefore(projectStart) ? projectStart : base, clamped);
         }
 
+        /**
+         * 前置对后继的「完成基准」。非活动前置按零工期节点处理（需求 4.23 方案②）：
+         * 完成基准取它的开始（即原位置），后继因此紧跟在它原来的开始时刻之后，
+         * 而不是等它原本那段工期走完。
+         */
+        private Instant effectiveFinish(int p) {
+            Task pred = tasks.get(graph.pkAt(p));
+            if (pred != null && !pred.active() && starts[p] != null) {
+                return starts[p];
+            }
+            return finishes[p];
+        }
+
         /** 前置完成 + lag；上游还没有计划时间时视为「不构成推迟」。 */
         private Instant candidateFrom(int p, int lag) {
-            Instant predFinish = finishes[p] == null ? projectStart : finishes[p];
+            Instant predFinish = effectiveFinish(p);
+            predFinish = predFinish == null ? projectStart : predFinish;
             return lag >= 0
                 ? predFinish.plus(Duration.ofMinutes(lag))
                 : predFinish.minus(Duration.ofMinutes(-(long) lag));

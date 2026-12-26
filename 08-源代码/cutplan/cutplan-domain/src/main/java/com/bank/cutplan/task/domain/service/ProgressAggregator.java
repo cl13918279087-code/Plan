@@ -7,9 +7,11 @@ import com.bank.cutplan.task.domain.repository.TaskRepository;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 摘要任务进度聚合（需求 V2.0 §4.14.1）。
@@ -27,6 +29,9 @@ import java.util.Objects;
  *
  * <p>可解释性：{@link ProgressRollup#contributors()} 返回参与计算的**直接子任务**
  * 及各自权重（有效工期分钟）与有效进度，可逐层向下追问直到叶子。
+ *
+ * <p>非活动任务（需求 4.23）不参与汇总：不贡献权重和进度、也不产出派生进度；
+ * 父节点如果所有子节点都非活动，汇总进度记 0、贡献明细为空（不回退到存量的 progress）。
  */
 public class ProgressAggregator {
 
@@ -78,8 +83,12 @@ public class ProgressAggregator {
 
         Map<Long, List<Contribution>> contributions = new HashMap<>();
         Map<Long, ProgressRollup> result = new HashMap<>();
+        Set<Long> parentPks = parentPks(tasks);
 
         for (Task t : tasks) {
+            if (!t.active()) {
+                continue;
+            }
             List<Contribution> children = contributions.get(t.id());
             Effective own;
             if (children != null) {
@@ -90,6 +99,10 @@ public class ProgressAggregator {
                     minutes += c.weightMinutes();
                 }
                 own = new Effective(minutes, rollup.percent());
+            } else if (parentPks.contains(t.id())) {
+                // 有子节点但全为非活动：无参与汇总的子节点，进度记 0
+                result.put(t.id(), new ProgressRollup(0, List.of()));
+                own = new Effective(0, 0);
             } else {
                 own = new Effective(
                     t.duration() == null ? 0 : t.duration().minutes(),
@@ -111,11 +124,24 @@ public class ProgressAggregator {
         Objects.requireNonNull(taskPk, "taskPk");
         Task task = taskRepo.findById(taskPk)
             .orElseThrow(() -> new BusinessException(ErrorCode.E30207, String.valueOf(taskPk)));
+        if (!task.active()) {
+            return 0.0;
+        }
         ProgressRollup rollup = aggregate(planId).get(taskPk);
         if (rollup != null) {
             return rollup.percent();
         }
         return task.progress();
+    }
+
+    private static Set<Long> parentPks(List<Task> tasks) {
+        Set<Long> parents = new HashSet<>();
+        for (Task t : tasks) {
+            if (t.parentId() != null) {
+                parents.add(t.parentId());
+            }
+        }
+        return parents;
     }
 
     private static ProgressRollup rollup(List<Contribution> children) {

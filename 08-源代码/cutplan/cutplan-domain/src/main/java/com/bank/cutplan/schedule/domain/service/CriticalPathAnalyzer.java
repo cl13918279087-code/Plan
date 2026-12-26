@@ -30,8 +30,10 @@ import java.util.Objects;
  *   <li><b>没有后继的任务</b>（或后继未排期）以全图最晚完工作为 LF，即项目总完工时间。</li>
  * </ul>
  *
- * <p>非活动任务（4.23）不参与：当前 {@link Task} 模型尚无 {@code active} 字段，
- * 过滤随切片 S-16 接入（登记在切片 S-02 文档）。
+ * <p>非活动任务（4.23）不参与：按零工期节点（ES=原开始、EF=ES）留在逆推链路里传递
+ * 「后继的最晚完成」约束，但<b>不进结果、不标关键/不可行、也不把项目总完工作推晚</b>。
+ * 留在链路里是必需的：A → I（停用）→ B 时，若把 I 整个抽走，A 的 LF 会直接掉到
+ * 项目总完工，把 A 误判为非关键。
  *
  * <p>本类同样不改 {@link Task}：结果只读，落库属应用层（S-03）。
  */
@@ -67,21 +69,8 @@ public final class CriticalPathAnalyzer {
 
         Map<Long, State> states = new HashMap<>();
         List<Long> topoPks = new ArrayList<>();
-        Instant projectFinish = null;
-        for (int pos = 0; pos < order.size(); pos++) {
-            long pk = graph.pkAt(order.indexAt(pos));
-            Task task = tasksByPk.get(pk);
-            if (task == null || task.planTime() == null) {
-                continue;
-            }
-            TimeRange range = task.planTime();
-            states.put(pk, new State(task, range.start(), range.finish()));
-            topoPks.add(pk);
-            if (projectFinish == null || range.finish().isAfter(projectFinish)) {
-                projectFinish = range.finish();
-            }
-        }
-        if (states.isEmpty()) {
+        Instant projectFinish = collectStates(order, graph, tasksByPk, states, topoPks);
+        if (states.isEmpty() || projectFinish == null) {
             return CriticalPathResult.empty();
         }
 
@@ -105,8 +94,12 @@ public final class CriticalPathAnalyzer {
                     lateFinish = candidate;
                 }
             }
-            state.lateStart = clock.subtractWorking(lateFinish, durationOf(state.task),
-                state.task.calendarId());
+            Duration own = state.task.active() ? durationOf(state.task) : Duration.ZERO;
+            state.lateStart = clock.subtractWorking(lateFinish, own, state.task.calendarId());
+            // 非活动任务只做传递：晚时间已算出（供其前置取用），不进结果
+            if (!state.task.active()) {
+                continue;
+            }
 
             long floatByStart = signedWorking(state, state.earlyStart, state.lateStart);
             long floatByFinish = signedWorking(state, state.earlyFinish, lateFinish);
@@ -126,13 +119,43 @@ public final class CriticalPathAnalyzer {
         // 逆序算完再按拓扑序重排，报表与快照比对才稳定
         Map<Long, TaskFloat> ordered = new LinkedHashMap<>();
         for (Long pk : topoPks) {
-            ordered.put(pk, result.get(pk));
+            TaskFloat item = result.get(pk);
+            if (item != null) {
+                ordered.put(pk, item);
+            }
         }
         List<Long> criticalOrdered = critical.stream().sorted(
             java.util.Comparator.comparingInt(topoPks::indexOf)).toList();
         List<Long> infeasibleOrdered = infeasible.stream().sorted(
             java.util.Comparator.comparingInt(topoPks::indexOf)).toList();
         return new CriticalPathResult(ordered, criticalOrdered, infeasibleOrdered);
+    }
+
+    /**
+     * 收集账与逆推要用的节点状态，返回项目总完工（{@code null} 表示全图没有活动任务）。
+     *
+     * <p>非活动任务按零工期节点：早完成 = 早开始（原位置）；它不参与项目总完工的取值。
+     */
+    private static Instant collectStates(TopoSort.TopoOrder order, DependencyGraph graph,
+                                        Map<Long, Task> tasksByPk, Map<Long, State> states,
+                                        List<Long> topoPks) {
+        Instant projectFinish = null;
+        for (int pos = 0; pos < order.size(); pos++) {
+            long pk = graph.pkAt(order.indexAt(pos));
+            Task task = tasksByPk.get(pk);
+            if (task == null || task.planTime() == null) {
+                continue;
+            }
+            TimeRange range = task.planTime();
+            Instant earlyFinish = task.active() ? range.finish() : range.start();
+            states.put(pk, new State(task, range.start(), earlyFinish));
+            topoPks.add(pk);
+            if (task.active()
+                && (projectFinish == null || earlyFinish.isAfter(projectFinish))) {
+                projectFinish = earlyFinish;
+            }
+        }
+        return projectFinish;
     }
 
     /** 有向（可负）工作分钟差：to 早于 from 时取负。 */
