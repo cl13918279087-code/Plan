@@ -14,6 +14,7 @@ import { EditLockError, VersionConflictError } from '@/api/client'
 import { createDependency, removeDependency } from '@/api/schedule'
 import { updateTask } from '@/api/task'
 import EditLockHint from '@/components/gantt/EditLockHint.vue'
+import TaskInspectorPanel from '@/components/gantt/TaskInspectorPanel.vue'
 import { useEditLock, type LockView } from '@/composables/useEditLock'
 import { useTaskStore } from '@/stores/taskStore'
 import type { TaskConflictPayload, TaskVO } from '@/types'
@@ -38,6 +39,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'saved', taskPk: number): void
+  /** 「为什么排在这里」里点了驱动任务：外层把抽屉切到那个任务。 */
+  (e: 'locate', taskPk: number): void
   /**
    * 版本冲突：交给三列弹窗处理（T-S3-10）。
    *
@@ -52,6 +55,9 @@ const taskStore = useTaskStore()
 
 const task = computed<TaskVO | null>(() =>
   props.taskPk === null ? null : taskStore.get(props.taskPk) ?? null)
+
+/** 标签页：编辑 / 为什么排在这里（4.15，切换任务时回到编辑）。 */
+const tab = ref<'edit' | 'inspect'>('edit')
 
 const saving = ref(false)
 const error = ref('')
@@ -117,6 +123,7 @@ function fromLocalInput(value: string): string | null {
 /** 任务切换时重置表单：带着上一个任务的值打开是最容易改错数据的方式。 */
 watch(() => props.taskPk, (pk, previousPk) => {
   const t = task.value
+  tab.value = 'edit'
   error.value = ''
   conflictNotice.value = ''
   lockConflict.value = null
@@ -335,6 +342,15 @@ function messageOf(e: unknown): string {
         @click="close">关闭</button>
     </header>
 
+    <nav class="drawer__tabs" role="tablist">
+      <button class="drawer__tab" :class="{ 'drawer__tab--on': tab === 'edit' }" type="button"
+        role="tab" data-test="tab-edit" @click="tab = 'edit'">编辑</button>
+      <button class="drawer__tab" :class="{ 'drawer__tab--on': tab === 'inspect' }" type="button"
+        role="tab" data-test="tab-inspect" @click="tab = 'inspect'">为什么排在这里</button>
+    </nav>
+
+    <template v-if="tab === 'edit'">
+
     <div v-if="task.isSummary" class="notice">
       汇总任务的时间与工期由子任务汇总，不能直接修改。
     </div>
@@ -422,6 +438,10 @@ function messageOf(e: unknown): string {
       <button class="btn btn--primary" type="button" :disabled="!canSave"
         data-test="save" @click="save">{{ saving ? '保存中…' : '保存' }}</button>
     </footer>
+    </template>
+
+    <TaskInspectorPanel v-else :plan-id="planId" :task-pk="task.taskPk"
+      @locate="emit('locate', $event)" />
   </aside>
 </template>
 
@@ -461,6 +481,28 @@ function messageOf(e: unknown): string {
 
 .drawer__title {
   font-weight: 600;
+}
+
+.drawer__tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid #e5e5e5;
+  padding-bottom: 4px;
+}
+
+.drawer__tab {
+  background: none;
+  border: none;
+  padding: 4px 8px;
+  font-size: 13px;
+  cursor: pointer;
+  color: #666;
+}
+
+.drawer__tab--on {
+  color: #1a4b8c;
+  font-weight: 600;
+  border-bottom: 2px solid #1a4b8c;
 }
 
 .notice {

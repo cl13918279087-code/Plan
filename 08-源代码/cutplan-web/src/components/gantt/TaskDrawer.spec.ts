@@ -21,6 +21,7 @@ const mockCreateDep = vi.fn()
 const mockRemoveDep = vi.fn()
 const mockAcquire = vi.fn()
 const mockRelease = vi.fn()
+const mockInspect = vi.fn()
 
 vi.mock('@/api/lock', () => ({
   acquireLock: (...args: unknown[]) => mockAcquire(...args),
@@ -35,6 +36,10 @@ vi.mock('@/api/task', () => ({
 vi.mock('@/api/schedule', () => ({
   createDependency: (...args: unknown[]) => mockCreateDep(...args),
   removeDependency: (...args: unknown[]) => mockRemoveDep(...args),
+}))
+
+vi.mock('@/api/inspection', () => ({
+  fetchInspection: (...args: unknown[]) => mockInspect(...args),
 }))
 
 const T0 = '2026-12-20T00:00:00.000Z'
@@ -248,5 +253,38 @@ describe('TaskDrawer', () => {
 
     expect(mockRelease).toHaveBeenCalledWith(1000)
     expect(wrapper.emitted('close')).toBeTruthy()
+  })
+
+  it('切到「为什么排在这里」隐藏编辑表单，点驱动任务把 locate 透传给外层', async () => {
+    seed([task()])
+    mockInspect.mockResolvedValue({
+      taskPk: 1000, plannedStart: T0, plannedFinish: '2026-12-20T01:00:00.000Z',
+      scheduled: true, dominantSource: 'PREDECESSOR', totalDelayMinutes: 120,
+      factors: [{
+        kind: 'DRIVEN_PREDECESSOR', relatedTaskPk: 900, at: T0, gainMinutes: 60,
+        wallDelayMinutes: 0, nonWorkingDates: [], detail: '前置 900 完成于 …', operatorId: null,
+      }],
+    })
+    const wrapper = mountDrawer()
+    await flushPromises()
+
+    // 默认在编辑页，且未取检查结果（不在后台白跑一个只读接口）
+    expect(wrapper.find('[data-test="inspect-panel"]').exists()).toBe(false)
+    expect(mockInspect).not.toHaveBeenCalled()
+
+    await wrapper.find('[data-test="tab-inspect"]').trigger('click')
+    await flushPromises()
+
+    expect(mockInspect).toHaveBeenCalledWith(1, 1000)
+    expect(wrapper.find('[data-test="save"]').exists()).toBe(false)
+
+    await wrapper.find('[data-test="factor-locate"]').trigger('click')
+    expect(wrapper.emitted('locate')?.[0]).toEqual([900])
+
+    // 点回编辑页：保存按钮回来，且不重复请求
+    await wrapper.find('[data-test="tab-edit"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="save"]').exists()).toBe(true)
+    expect(mockInspect).toHaveBeenCalledTimes(1)
   })
 })

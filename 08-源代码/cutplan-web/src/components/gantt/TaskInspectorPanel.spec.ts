@@ -1,0 +1,137 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import TaskInspectorPanel from '@/components/gantt/TaskInspectorPanel.vue'
+import type { InspectionView } from '@/api/inspection'
+
+/**
+ * 「为什么排在这里」面板（需求 V2.0 · 4.15，S-09）。
+ *
+ * <p>重点测三种会静默出错的场景：未排期被当报错、跳转主键串到别的任务、
+ * 切换任务后旧请求的晚到响应覆盖新任务（用户看到的是上一个任务的解释）。
+ */
+
+const mockFetch = vi.fn()
+
+vi.mock('@/api/inspection', () => ({
+  fetchInspection: (...args: unknown[]) => mockFetch(...args),
+}))
+
+const T0 = '2026-12-20T00:00:00.000Z'
+
+function view(over: Partial<InspectionView> = {}): InspectionView {
+  return {
+    taskPk: 1000,
+    plannedStart: T0,
+    plannedFinish: '2026-12-20T01:00:00.000Z',
+    scheduled: true,
+    dominantSource: 'PREDECESSOR',
+    totalDelayMinutes: 60,
+    factors: [{
+      kind: 'DRIVEN_PREDECESSOR', relatedTaskPk: 900, at: T0, gainMinutes: 60,
+      wallDelayMinutes: 0, nonWorkingDates: [], detail: '前置任务 900 完成后才能开始',
+      operatorId: null,
+    }],
+    ...over,
+  }
+}
+
+function mountPanel(planId = 1, taskPk = 1000) {
+  return mount(TaskInspectorPanel, { props: { planId, taskPk } })
+}
+
+describe('TaskInspectorPanel', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('挂载即按 planId/taskPk 取检查结果并渲染因素与结论', async () => {
+    mockFetch.mockResolvedValue(view())
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(mockFetch).toHaveBeenCalledWith(1, 1000)
+    expect(wrapper.find('[data-test="inspect-summary"]').text()).toContain('前置依赖')
+    expect(wrapper.findAll('[data-test="inspect-factor"]')).toHaveLength(1)
+    expect(wrapper.find('[data-test="factor-kind"]').text()).toBe('驱动前置')
+    expect(wrapper.find('[data-test="factor-gain"]').text()).toContain('可提前 1 小时')
+    expect(wrapper.find('[data-test="factor-detail"]').text()).toContain('900')
+  })
+
+  it('点「查看驱动任务」抛出 locate，载荷是前置任务主键而不是当前任务', async () => {
+    mockFetch.mockResolvedValue(view())
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await wrapper.find('[data-test="factor-locate"]').trigger('click')
+    expect(wrapper.emitted('locate')?.[0]).toEqual([900])
+  })
+
+  it('未排期任务显示说明而不是错误（scheduled=false）', async () => {
+    mockFetch.mockResolvedValue(view({
+      scheduled: false, plannedStart: null, plannedFinish: null,
+      dominantSource: null, totalDelayMinutes: 0, factors: [],
+    }))
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="inspect-unscheduled"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="inspect-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="inspect-factors"]').exists()).toBe(false)
+  })
+
+  it('已排期但无因素时给出空态说明，不显示空列表', async () => {
+    mockFetch.mockResolvedValue(view({ dominantSource: null, totalDelayMinutes: 0, factors: [] }))
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="inspect-empty"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="inspect-factors"]').exists()).toBe(false)
+  })
+
+  it('接口失败显示后端消息，不留下上一次的旧结果', async () => {
+    mockFetch.mockRejectedValueOnce(new Error('任务不存在'))
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="inspect-error"]').text()).toBe('任务不存在')
+
+    mockFetch.mockResolvedValueOnce(view())
+    await wrapper.setProps({ taskPk: 1001 })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="inspect-error"]').exists()).toBe(false)
+    expect(mockFetch).toHaveBeenLastCalledWith(1, 1001)
+  })
+
+  it('切换任务后先前的晚到响应被丢弃，不覆盖新任务的结果', async () => {
+    let resolveOld: (v: InspectionView) => void = () => {}
+    mockFetch.mockImplementationOnce(() => new Promise<InspectionView>((res) => {
+      resolveOld = res
+    }))
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.find('[data-test="inspect-loading"]').exists()).toBe(true)
+
+    mockFetch.mockResolvedValueOnce(view({
+      taskPk: 1001,
+      factors: [{
+        kind: 'TIME_LOCK', relatedTaskPk: null, at: T0, gainMinutes: 0,
+        wallDelayMinutes: 0, nonWorkingDates: [], detail: '时间锁定到 2026-12-20',
+        operatorId: 7,
+      }],
+    }))
+    await wrapper.setProps({ taskPk: 1001 })
+    await flushPromises()
+    expect(wrapper.find('[data-test="factor-detail"]').text()).toContain('时间锁定')
+
+    // 旧请求此时才返回：必须被丢弃
+    resolveOld(view({ factors: [{
+      kind: 'MANUAL_CONSTRAINT', relatedTaskPk: null, at: T0, gainMinutes: 30,
+      wallDelayMinutes: 0, nonWorkingDates: [], detail: '人工约束不得早于某日', operatorId: 7,
+    }] }))
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="factor-detail"]').text()).toContain('时间锁定')
+    expect(wrapper.text()).not.toContain('人工约束不得早于某日')
+  })
+})

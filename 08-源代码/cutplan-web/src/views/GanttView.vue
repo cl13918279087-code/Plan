@@ -272,6 +272,11 @@ function closeDrawer(): void {
   editingPk.value = null
 }
 
+/** 检查器里点「查看驱动任务」：抽屉切到那个任务（回到编辑页避免困在链上）。 */
+function onDrawerLocate(taskPk: number): void {
+  editingPk.value = taskPk
+}
+
 /** 保存成功后重载：服务端可能做了归一化（按日历取整等），本地值不算数。 */
 async function onDrawerSaved(): Promise<void> {
   try {
@@ -373,6 +378,7 @@ function onConflictCancel(): void {
       :plan-id="planId"
       @close="closeDrawer"
       @saved="onDrawerSaved"
+      @locate="onDrawerLocate"
       @conflict="onDrawerConflict"
     />
 
