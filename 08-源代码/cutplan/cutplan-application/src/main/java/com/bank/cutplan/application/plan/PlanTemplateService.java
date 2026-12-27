@@ -1,19 +1,17 @@
 package com.bank.cutplan.application.plan;
 
+import com.bank.cutplan.meta.domain.model.CustomField;
 import com.bank.cutplan.plan.domain.Plan;
 import com.bank.cutplan.plan.domain.PlanCalendar;
+import com.bank.cutplan.plan.domain.PlanMember;
 import com.bank.cutplan.plan.domain.PlanTemplate;
 import com.bank.cutplan.plan.domain.TemplateStructure;
 import com.bank.cutplan.plan.domain.TemplateStructureCodec;
-import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
-import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.plan.domain.repository.PlanTemplateRepository;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.model.Dependency;
 import com.bank.cutplan.task.domain.model.Task;
-import com.bank.cutplan.task.domain.repository.DependencyRepository;
-import com.bank.cutplan.task.domain.repository.TaskRepository;
 import java.util.List;
 import java.util.Objects;
 import org.springframework.dao.DuplicateKeyException;
@@ -25,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>只做两件事：从计划现状<b>导出骨架</b>、把骨架<b>存成新版本</b>。
  * <ul>
  *   <li><b>导出</b>：只取「换窗口还能复用」的部分（任务树/依赖/默认日历规则，见
- *       {@link TemplateStructure}），成员与自定义字段定义需另做（见 S-20b2b）；
+ *       {@link TemplateStructure}），成员与自定义字段定义一并带出（S-20b2b/S-20b2c）；
  *       绝<b>不</b>把计划时间、截止/实际时间、基线与审计带进模板，
  *       否则套用到新窗口只会得到「时间全错但看不出错」的计划。</li>
  *   <li><b>保存</b>：版本号一律取库内 max+1（含软删行），不信任调用方给的版本号；
@@ -37,23 +35,13 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public class PlanTemplateService {
 
-    private final PlanRepository planRepository;
-    private final TaskRepository taskRepository;
-    private final DependencyRepository dependencyRepository;
-    private final PlanCalendarRepository calendarRepository;
+    private final TemplateSources sources;
     private final PlanTemplateRepository templateRepository;
     private final TemplateStructureCodec codec;
 
-    public PlanTemplateService(PlanRepository planRepository, TaskRepository taskRepository,
-                               DependencyRepository dependencyRepository,
-                               PlanCalendarRepository calendarRepository,
-                               PlanTemplateRepository templateRepository,
+    public PlanTemplateService(TemplateSources sources, PlanTemplateRepository templateRepository,
                                TemplateStructureCodec codec) {
-        this.planRepository = Objects.requireNonNull(planRepository, "planRepository");
-        this.taskRepository = Objects.requireNonNull(taskRepository, "taskRepository");
-        this.dependencyRepository = Objects.requireNonNull(dependencyRepository,
-            "dependencyRepository");
-        this.calendarRepository = Objects.requireNonNull(calendarRepository, "calendarRepository");
+        this.sources = Objects.requireNonNull(sources, "sources");
         this.templateRepository = Objects.requireNonNull(templateRepository, "templateRepository");
         this.codec = Objects.requireNonNull(codec, "codec");
     }
@@ -68,12 +56,14 @@ public class PlanTemplateService {
      * @throws BusinessException 计划不存在（{@code E20002}）或骨架不含任何任务（{@code E30509}）
      */
     public String exportStructure(long planId) {
-        Plan plan = planRepository.findById(planId)
+        Plan plan = sources.plans().findById(planId)
             .orElseThrow(() -> new BusinessException(ErrorCode.E20002));
-        List<Task> tasks = taskRepository.findByPlan(planId);
-        List<Dependency> dependencies = dependencyRepository.findByPlan(planId);
+        List<Task> tasks = sources.tasks().findByPlan(planId);
+        List<Dependency> dependencies = sources.dependencies().findByPlan(planId);
+        List<PlanMember> members = sources.members().listByPlan(planId);
+        List<CustomField> fields = sources.fields().listByPlan(planId);
         PlanCalendar calendar = defaultCalendar(plan);
-        return codec.write(TemplateStructure.of(tasks, dependencies, calendar));
+        return codec.write(TemplateStructure.of(tasks, dependencies, calendar, members, fields));
     }
 
     private PlanCalendar defaultCalendar(Plan plan) {
@@ -81,7 +71,7 @@ public class PlanTemplateService {
         if (calendarId == null) {
             return null;
         }
-        return calendarRepository.findById(calendarId).orElse(null);
+        return sources.calendars().findById(calendarId).orElse(null);
     }
 
     /**

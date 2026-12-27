@@ -4,13 +4,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import com.bank.cutplan.meta.domain.model.CustomField;
+import com.bank.cutplan.meta.domain.model.CustomFieldType;
+import com.bank.cutplan.meta.domain.model.CustomFieldValidation;
+import com.bank.cutplan.meta.domain.repository.CustomFieldRepository;
 import com.bank.cutplan.plan.domain.Plan;
 import com.bank.cutplan.plan.domain.PlanCalendar;
+import com.bank.cutplan.plan.domain.PlanMember;
+import com.bank.cutplan.plan.domain.PlanRole;
 import com.bank.cutplan.plan.domain.PlanTemplate;
 import com.bank.cutplan.plan.domain.TemplateStructure;
 import com.bank.cutplan.plan.domain.TemplateStructureCodec;
 import com.bank.cutplan.plan.domain.WorkPeriod;
 import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
+import com.bank.cutplan.plan.domain.repository.PlanMemberRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.plan.domain.repository.PlanTemplateRepository;
 import com.bank.cutplan.shared.BusinessException;
@@ -49,6 +56,8 @@ class PlanTemplateServiceTest {
     private InMemoryDependencyRepository depRepo;
     private FakeCalendarRepo calendarRepo;
     private FakeTemplateRepo templateRepo;
+    private FakeMemberRepo memberRepo;
+    private FakeFieldRepo fieldRepo;
     private RecordingCodec codec;
     private PlanTemplateService service;
 
@@ -58,10 +67,13 @@ class PlanTemplateServiceTest {
         depRepo = new InMemoryDependencyRepository();
         calendarRepo = new FakeCalendarRepo();
         templateRepo = new FakeTemplateRepo();
+        memberRepo = new FakeMemberRepo();
+        fieldRepo = new FakeFieldRepo();
         codec = new RecordingCodec();
         PlanRepository planRepo = new FakePlanRepo(PLAN_ID, CAL_ID);
-        service = new PlanTemplateService(planRepo, taskRepo, depRepo, calendarRepo,
-            templateRepo, codec);
+        TemplateSources sources = new TemplateSources(planRepo, taskRepo, depRepo, calendarRepo,
+            memberRepo, fieldRepo);
+        service = new PlanTemplateService(sources, templateRepo, codec);
     }
 
     // ------------------------------------------------------------------ 导出
@@ -76,6 +88,9 @@ class PlanTemplateServiceTest {
         taskRepo.save(milestone);
         depRepo.seed(1L, PLAN_ID, 1L, 2L, 30);
         calendarRepo.put(calendar(CAL_ID, "工作日历"));
+        memberRepo.seed(PLAN_ID, 7L, PlanRole.OWNER, null);
+        memberRepo.seed(PLAN_ID, 9L, PlanRole.VIEWER, "SYS-1");
+        fieldRepo.seed(PLAN_ID, "cutover_team", 3);
 
         String json = service.exportStructure(PLAN_ID);
 
@@ -96,6 +111,27 @@ class PlanTemplateServiceTest {
         assertThat(s.calendar.calName).isEqualTo("工作日历");
         assertThat(s.calendar.dayMinutes).isEqualTo(480);
         assertThat(s.calendar.periods).containsExactly("08:00-12:00");
+        assertThat(s.members).hasSize(2);
+        assertThat(s.members.get(1).userId).isEqualTo(9L);
+        assertThat(s.members.get(1).role).isEqualTo("VIEWER");
+        assertThat(s.members.get(1).dataScope).isEqualTo("SYS-1");
+        assertThat(s.fields).hasSize(1);
+        assertThat(s.fields.get(0).fieldKey).isEqualTo("cutover_team");
+        assertThat(s.fields.get(0).fieldType).isEqualTo("NUMBER");
+    }
+
+    @Test
+    @DisplayName("导出：成员与自定义字段按计划取，不串到别的计划（串计划等于把别人的可见范围带过去）")
+    void exportScopesMembersAndFieldsToPlan() {
+        taskRepo.save(task(1L, "割接", null, 60));
+        memberRepo.seed(PLAN_ID + 1, 31L, PlanRole.OWNER, null);
+        fieldRepo.seed(PLAN_ID + 1, "other_plan_field", 0);
+
+        service.exportStructure(PLAN_ID);
+
+        TemplateStructure s = codec.written;
+        assertThat(s.members).isEmpty();
+        assertThat(s.fields).isEmpty();
     }
 
     @Test
@@ -185,6 +221,11 @@ class PlanTemplateServiceTest {
         return c;
     }
 
+    private static CustomField field(long planId, String key, int sortNo) {
+        return new CustomField(null, planId, key, "字段-" + key, CustomFieldType.NUMBER,
+            CustomFieldValidation.NONE, sortNo);
+    }
+
     private static final class FakePlanRepo implements PlanRepository {
 
         private final long planId;
@@ -260,6 +301,64 @@ class PlanTemplateServiceTest {
             }
             inserted = template;
             return template.withId(500L);
+        }
+
+        @Override
+        public int softDelete(long id, long operatorId) {
+            return 0;
+        }
+    }
+
+    private static final class FakeMemberRepo implements PlanMemberRepository {
+
+        private final List<PlanMember> all = new ArrayList<>();
+
+        void seed(Long planId, Long userId, PlanRole role, String dataScope) {
+            all.add(PlanMember.add(planId, userId, role, dataScope));
+        }
+
+        @Override
+        public Optional<PlanRole> findRole(long planId, long userId) {
+            return all.stream()
+                .filter(m -> m.userId() == userId)
+                .map(PlanMember::role)
+                .findFirst();
+        }
+
+        @Override
+        public List<PlanMember> listByPlan(long planId) {
+            return all.stream().filter(m -> m.planId() == planId).toList();
+        }
+    }
+
+    private static final class FakeFieldRepo implements CustomFieldRepository {
+
+        private final List<CustomField> all = new ArrayList<>();
+
+        void seed(Long planId, String key, int sortNo) {
+            all.add(field(planId, key, sortNo));
+        }
+
+        @Override
+        public Optional<CustomField> findById(long id) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<CustomField> findByPlanAndKey(long planId, String fieldKey) {
+            return all.stream()
+                .filter(f -> f.planId() == planId && f.fieldKey().equals(fieldKey))
+                .findFirst();
+        }
+
+        @Override
+        public List<CustomField> listByPlan(long planId) {
+            return all.stream().filter(f -> f.planId() == planId).toList();
+        }
+
+        @Override
+        public CustomField insert(CustomField field, long operatorId) {
+            return field;
         }
 
         @Override
