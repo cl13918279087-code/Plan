@@ -47,9 +47,21 @@ export async function fetchTaskGroups(planId: number,
   return body?.groups ?? null
 }
 
-/** 列表查询：整棵树的扇平视图，按 WBS 顺序（甘特取数与导出走这个）。 */
-export async function fetchPlanTasks(planId: number): Promise<TaskVO[]> {
-  const body = await request<TaskListBody>({ url: `/plans/${planId}/tasks`, method: 'GET' })
+/**
+ * 列表查询：整棵树的扇平视图，按 WBS 顺序（甘特取数与导出走这个）。
+ *
+ * <p>`params`（S-30b）：服务端筛选参数，键名同后端 `TaskListQueryParser`
+ * （status/ownerId/stageId/milestone/timeLocked/critical/sort/page/size）。
+ * 不传即旧行为（全量、无分页）。带筛选时后端返回的只是**扁平一页**，父节点可能缺席，
+ * 调用方必须按「父缺挂虚拟根」处理，不能直接当完整树用。
+ */
+export async function fetchPlanTasks(planId: number,
+                                     params?: Record<string, string>): Promise<TaskVO[]> {
+  const body = await request<TaskListBody>({
+    url: `/plans/${planId}/tasks`,
+    method: 'GET',
+    params: params ?? {},
+  })
   // 后端包了一层对象；这里直接吞成数组，调用方按列表用，免得每处都写 .items
   return body?.items ?? []
 }

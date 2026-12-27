@@ -1,5 +1,6 @@
 import { reactive, ref, watch } from 'vue'
 import { useTaskStore } from '@/stores/taskStore'
+import { needsServerQuery, toServerParams } from '@/utils/taskServerFilter'
 import type { TaskVO } from '@/types'
 
 /**
@@ -19,6 +20,10 @@ export interface TaskFilter {
   ownerId: string
   stageId: string
   lockedOnly: boolean
+  /** 仅里程碑（S-30b）：前端算不准，必须下推服务端。 */
+  milestoneOnly: boolean
+  /** 仅关键任务（S-30b）：关键标记只有重算后的落库结果。 */
+  criticalOnly: boolean
   /** 每页条数；0 表示不分页（一次展示全部）。 */
   pageSize: number
 }
@@ -40,7 +45,10 @@ export interface PersistedState {
 export const STORAGE_PREFIX = 'cutplan:taskFilter:v1:'
 
 export function defaultFilter(): TaskFilter {
-  return { keyword: '', status: '', ownerId: '', stageId: '', lockedOnly: false, pageSize: 0 }
+  return {
+    keyword: '', status: '', ownerId: '', stageId: '', lockedOnly: false,
+    milestoneOnly: false, criticalOnly: false, pageSize: 0,
+  }
 }
 
 /**
@@ -60,6 +68,8 @@ export function normalizeFilter(raw: unknown): TaskFilter {
   base.ownerId = typeof r.ownerId === 'string' ? r.ownerId : ''
   base.stageId = typeof r.stageId === 'string' ? r.stageId : ''
   base.lockedOnly = r.lockedOnly === true
+  base.milestoneOnly = r.milestoneOnly === true
+  base.criticalOnly = r.criticalOnly === true
   base.pageSize = typeof r.pageSize === 'number' && Number.isFinite(r.pageSize) && r.pageSize > 0
     ? Math.floor(r.pageSize)
     : 0
@@ -213,11 +223,29 @@ export function useTaskFilter(planId: number): TaskFilterController {
    * 若由甘特视图代劳，「条件选上了但列表没动」就会在某些入口静默复现。
    * 没有激活的 Pinia（纯函数单测）时跳过，不把它变成硬依赖。
    */
+  /** 上次下推服务端的参数指纹（S-30b）：条件没变就不重复请求。 */
+  let lastServerKey = ''
+
   function syncToStore(): void {
     try {
       const store = useTaskStore()
       const chain = pathPks.value
       const empty = isEmptyFilter(state)
+      if (needsServerQuery(state)) {
+        const params = toServerParams(state)
+        const key = `${JSON.stringify(params)}|${state.keyword}|${state.ownerId}|${state.stageId}`
+        if (key !== lastServerKey) {
+          lastServerKey = key
+          void store.loadPlanServer(planId, params, state.keyword, state.ownerId, state.stageId)
+        }
+        store.setPageSize(state.pageSize)
+        return
+      }
+      if (lastServerKey !== '') {
+        // 从服务端条件退回本地态：必须重新拉全量，否则手里只有上次那一页
+        lastServerKey = ''
+        void store.loadPlan(planId)
+      }
       if (empty && !chain) {
         store.setFilter(null)
       } else {

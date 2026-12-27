@@ -11,13 +11,14 @@ import type { GanttTaskVO, GanttWindowVO } from '@/types'
  * 现场分不出来。这里把它钉死。
  */
 
-const api = vi.hoisted(() => ({ fetchGantt: vi.fn() }))
+const api = vi.hoisted(() => ({ fetchGantt: vi.fn(), fetchPlanTasks: vi.fn() }))
 
 vi.mock('@/api/task', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/task')>()
   return {
     ...actual,
     fetchGantt: api.fetchGantt,
+    fetchPlanTasks: api.fetchPlanTasks,
   }
 })
 
@@ -218,5 +219,50 @@ describe('甘特视窗取数', () => {
 
     expect(api.fetchGantt).toHaveBeenCalledWith(7, '2026-12-20T00:00:00Z',
       '2026-12-21T00:00:00Z', 2, 300)
+  })
+})
+
+/** 服务端筛选（S-30b）：服务端只给扁平一页，前端不能当成完整树。 */
+describe('服务端筛选取数 loadPlanServer', () => {
+  function row(pk: number, parentPk: number | null, name = `任务${pk}`) {
+    return { ...taskVO({ taskPk: pk, parentPk, name, wbsCode: `${pk}` }) }
+  }
+
+  it('父不在本页的行挂虚拟根后仍可见（否则筛选看起来「筛没了」）', async () => {
+    const store = useTaskStore()
+    api.fetchPlanTasks.mockResolvedValue([row(10, 9), row(11, 10), row(12, null)])
+
+    await store.loadPlanServer(1, { milestone: 'true' })
+
+    expect(api.fetchPlanTasks).toHaveBeenCalledWith(1, { milestone: 'true' })
+    expect(store.get(10)?.parentPk).toBe(0)
+    expect(store.get(11)?.parentPk).toBe(10)
+    expect(store.flatRows).toContain(10)
+    expect(store.flatRows).toContain(11)
+  })
+
+  it('后发先至的旧响应被丢弃，不覆盖新条件的结果', async () => {
+    const store = useTaskStore()
+    let resolveFirst: (v: unknown) => void = () => {}
+    api.fetchPlanTasks.mockImplementationOnce(() => new Promise((r) => { resolveFirst = r }))
+    api.fetchPlanTasks.mockResolvedValueOnce([row(21, null)])
+
+    const first = store.loadPlanServer(1, { critical: 'true' })
+    await store.loadPlanServer(1, { milestone: 'true' })
+    resolveFirst([row(99, null)])
+    await first
+
+    expect(store.get(21)).toBeTruthy()
+    expect(store.get(99)).toBeUndefined()
+  })
+
+  it('关键词仍在本地残余过滤（服务端没有 keyword 参数）', async () => {
+    const store = useTaskStore()
+    api.fetchPlanTasks.mockResolvedValue([row(31, null, '上线验收'), row(32, null, '需求评审')])
+
+    await store.loadPlanServer(1, { milestone: 'true' }, '验收')
+
+    expect(store.flatRows).toEqual([31])
+    expect(store.page).toBe(0)
   })
 })

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { fetchChildren, fetchGantt, fetchPlanTasks } from '@/api/task'
+import { attachOrphans, residualFilter } from '@/utils/taskServerFilter'
 import type { GanttDependencyVO, TaskVO } from '@/types'
 
 /**
@@ -174,6 +175,29 @@ export const useTaskStore = defineStore('task', () => {
     rebuildIndex()
   }
 
+  /**
+   * 服务端筛选取数（S-30b）：带 params 只拿**一页扁平行**。
+   *
+   * <p>三条硬约束：父缺的行挂虚拟根（否则一行不显示）；关键词/非法数字留在本地残余过滤；
+   * 晚到的响应必须丢弃（条件改得快时后发先至会把旧结果盖回去）。
+   */
+  let serverSeq = 0
+  async function loadPlanServer(planId: number, params: Record<string, string>,
+                                kw = '', ownerId = '', stageId = ''): Promise<void> {
+    serverSeq += 1
+    const mine = serverSeq
+    const tasks = await fetchPlanTasks(planId, params)
+    if (mine !== serverSeq) {
+      return
+    }
+    const rows = attachOrphans(tasks)
+    byId.value = new Map(rows.map((t) => [t.taskPk, t]))
+    orderedPks.value = rows.map((t) => t.taskPk)
+    rebuildIndex()
+    filterPredicate.value = residualFilter(kw, ownerId, stageId)
+    page.value = 0
+  }
+
   /** 懒加载一层子节点（A-01）。 */
   async function loadChildren(planId: number, parentPk: number | null): Promise<void> {
     const children = await fetchChildren(planId, parentPk)
@@ -306,7 +330,8 @@ export const useTaskStore = defineStore('task', () => {
     flatRows, rawRows, filteredRows, filteredCount, pageCount, page,
     total,
     setFilter, setPageSize, setPage,
-    get, merge, rebuildIndex, loadPlan, loadGantt, loadChildren, toggle, markDirty, clearDirty,
+    get, merge, rebuildIndex, loadPlan, loadPlanServer, loadGantt, loadChildren, toggle,
+    markDirty, clearDirty,
     setConflicts, setDependencies, isCriticalDep, reset,
   }
 })

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import {
@@ -335,5 +335,36 @@ describe('store 过滤与分页（树语义）', () => {
     // setFilter 已归零；直接绕过动作制造越界，确认 computed 不返回空页
     store.page = 1
     expect(store.flatRows).toEqual([1, 3])
+  })
+})
+
+describe('服务端筛选切换（S-30b）', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    __resetTaskFilterRegistry()
+  })
+
+  it('勾选「仅里程碑」下推服务端；取消后退回全量并恢复本地过滤', async () => {
+    const store = useTaskStore()
+    const server = vi.spyOn(store, 'loadPlanServer').mockResolvedValue(undefined)
+    const full = vi.spyOn(store, 'loadPlan').mockResolvedValue(undefined)
+    const ctl = useTaskFilter(91)
+    // 初始为本地态：一次都不该打服务端
+    expect(server).not.toHaveBeenCalled()
+    const callsBefore = full.mock.calls.length
+
+    ctl.state.milestoneOnly = true
+    await nextTick()
+    expect(server).toHaveBeenCalledWith(91, { milestone: 'true' }, '', '', '')
+
+    // 条件没变时再次触发（如改每页条数）不重复请求
+    const times = server.mock.calls.length
+    ctl.state.pageSize = 50
+    await nextTick()
+    expect(server.mock.calls.length).toBe(times)
+
+    ctl.state.milestoneOnly = false
+    await nextTick()
+    expect(full.mock.calls.length).toBe(callsBefore + 1)
   })
 })

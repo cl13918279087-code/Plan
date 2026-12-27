@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useTaskStore } from '@/stores/taskStore'
 import { useTaskFilter } from '@/composables/useTaskFilter'
+import { needsServerQuery } from '@/utils/taskServerFilter'
 import type { FormulaColumnVO } from '@/api/formula'
 
 /**
@@ -26,6 +27,8 @@ const viewName = ref('')
 const notice = ref('')
 
 const viewList = computed(() => ctl.views)
+/** 服务端筛选生效中：里程碑/关键两类条件必须下推服务端（S-30b）。 */
+const serverMode = computed(() => needsServerQuery(ctl.state))
 const pageCount = computed(() => taskStore.pageCount)
 const pageIndex = computed(() => Math.min(taskStore.page, pageCount.value - 1))
 
@@ -94,6 +97,14 @@ function nextPage(): void {
       <input v-model="ctl.state.lockedOnly" type="checkbox" data-test="filter-locked" />
       仅时间锁定
     </label>
+    <label>
+      <input v-model="ctl.state.milestoneOnly" type="checkbox" data-test="filter-milestone" />
+      仅里程碑
+    </label>
+    <label>
+      <input v-model="ctl.state.criticalOnly" type="checkbox" data-test="filter-critical" />
+      仅关键任务
+    </label>
 
     <label>
       每页
@@ -107,6 +118,9 @@ function nextPage(): void {
 
     <span class="muted" data-test="filter-count">
       命中 {{ taskStore.filteredCount }} 条 / 共 {{ taskStore.total }} 条
+    </span>
+    <span v-if="serverMode" class="muted" data-test="filter-server-hint">
+      里程碑/关键任务由服务端筛出，父节点不在本页的挂在顶层
     </span>
     <template v-if="ctl.state.pageSize > 0">
       <button class="secondary" data-test="page-prev" :disabled="pageIndex <= 0" @click="prevPage">上一页</button>
