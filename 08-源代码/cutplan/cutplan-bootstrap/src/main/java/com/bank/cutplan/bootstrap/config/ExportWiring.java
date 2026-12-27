@@ -1,6 +1,7 @@
 package com.bank.cutplan.bootstrap.config;
 
 import com.bank.cutplan.application.io.ExportService;
+import com.bank.cutplan.application.io.PlanPdfExportService;
 import com.bank.cutplan.infrastructure.excel.DefaultPlanExporter;
 import com.bank.cutplan.infrastructure.excel.PoiTemplateRenderer;
 import com.bank.cutplan.infrastructure.io.persistence.ExportJobMapper;
@@ -11,12 +12,14 @@ import com.bank.cutplan.infrastructure.io.persistence.MyBatisExportJobRepository
 import com.bank.cutplan.infrastructure.io.persistence.MyBatisExportTemplateRepository;
 import com.bank.cutplan.infrastructure.io.persistence.MyBatisMappingConfigRepository;
 import com.bank.cutplan.infrastructure.mq.JacksonMessagePayloadDecoder;
+import com.bank.cutplan.infrastructure.pdf.GanttPdfPlanExporter;
 import com.bank.cutplan.io.domain.repository.ExportJobRepository;
 import com.bank.cutplan.io.domain.repository.ExportTemplateRepository;
 import com.bank.cutplan.io.domain.repository.MappingConfigRepository;
 import com.bank.cutplan.plan.domain.repository.PlanMemberRepository;
 import com.bank.cutplan.io.domain.repository.ObjectStorage;
 import com.bank.cutplan.io.domain.repository.PlanExporter;
+import com.bank.cutplan.io.domain.repository.PlanPdfExporter;
 import com.bank.cutplan.messaging.domain.MessagePayloadDecoder;
 import com.bank.cutplan.messaging.domain.MessagePayloadEncoder;
 import com.bank.cutplan.messaging.domain.repository.MessageTable;
@@ -71,6 +74,18 @@ public class ExportWiring {
                                      ObjectStorage objectStorage,
                                      PoiTemplateRenderer renderer) {
         return new DefaultPlanExporter(taskRepository, templateRepository, objectStorage, renderer);
+    }
+
+    @Bean
+    public PlanPdfExporter planPdfExporter() {
+        return new GanttPdfPlanExporter();
+    }
+
+    @Bean
+    public PlanPdfExportService planPdfExportService(
+        com.bank.cutplan.plan.domain.repository.PlanRepository planRepository,
+        TaskRepository taskRepository, PlanPdfExporter planPdfExporter) {
+        return new PlanPdfExportService(planRepository, taskRepository, planPdfExporter);
     }
 
     @Bean
