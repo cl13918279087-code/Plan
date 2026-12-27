@@ -268,6 +268,11 @@ class PlanTemplateServiceTest {
         private int maxVersion;
         private boolean duplicate;
         private PlanTemplate inserted;
+        private final List<PlanTemplate> latest = new ArrayList<>();
+
+        void seedLatest(PlanTemplate template) {
+            latest.add(template);
+        }
 
         @Override
         public Optional<PlanTemplate> findById(long id) {
@@ -286,7 +291,7 @@ class PlanTemplateServiceTest {
 
         @Override
         public List<PlanTemplate> listLatest() {
-            return List.of();
+            return latest;
         }
 
         @Override
@@ -375,6 +380,8 @@ class PlanTemplateServiceTest {
     private static final class RecordingCodec implements TemplateStructureCodec {
 
         private TemplateStructure written;
+        private TemplateStructure readResult;
+        private RuntimeException readFailure;
 
         @Override
         public String write(TemplateStructure structure) {
@@ -385,7 +392,74 @@ class PlanTemplateServiceTest {
 
         @Override
         public TemplateStructure read(String json) {
-            throw new UnsupportedOperationException("本用例只走写出方向");
+            if (readFailure != null) {
+                throw readFailure;
+            }
+            if (readResult == null) {
+                throw new UnsupportedOperationException("本用例只走写出方向");
+            }
+            return readResult;
         }
+    }
+
+    private static TemplateStructure structureOf(int taskCount, int dependencyCount) {
+        TemplateStructure s = new TemplateStructure();
+        s.schemaVersion = TemplateStructure.SCHEMA_VERSION;
+        s.tasks = new ArrayList<>();
+        for (int i = 0; i < taskCount; i++) {
+            TemplateStructure.TemplateTask t = new TemplateStructure.TemplateTask();
+            t.ref = "T" + i;
+            t.name = "任务" + i;
+            t.durationMinutes = 30;
+            s.tasks.add(t);
+        }
+        s.dependencies = new ArrayList<>();
+        for (int i = 0; i < dependencyCount; i++) {
+            TemplateStructure.TemplateDependency d = new TemplateStructure.TemplateDependency();
+            d.fromRef = "T0";
+            d.toRef = "T1";
+            d.depType = "FS";
+            s.dependencies.add(d);
+        }
+        return s;
+    }
+
+    // ------------------------------------------------------------------ 列表（S-20c1）
+
+    @Test
+    @DisplayName("列表：每 key 最新版的标识/名称/版本/备注透出，任务数与依赖数由骨架解析现算")
+    void listLatestSummarizesStructure() {
+        templateRepo.seedLatest(PlanTemplate.versioned("TPL-A", "割接模板", 2,
+            "{\"stub\":true}", "双十一演练").withId(11L));
+        templateRepo.seedLatest(PlanTemplate.versioned("TPL-B", "回退模板", 1,
+            "{\"stub\":true}", null).withId(12L));
+        codec.readResult = structureOf(3, 1);
+
+        List<PlanTemplateService.TemplateSummary> rows = service.listLatest();
+
+        assertThat(rows).containsExactly(
+            new PlanTemplateService.TemplateSummary("TPL-A", "割接模板", 2, "双十一演练", 3, 1),
+            new PlanTemplateService.TemplateSummary("TPL-B", "回退模板", 1, null, 3, 1));
+    }
+
+    @Test
+    @DisplayName("列表：骨架损坏翻成 E30509 并点名模板与版本，不静默报 0 个任务")
+    void listLatestNamesCorruptSnapshot() {
+        templateRepo.seedLatest(PlanTemplate.versioned("TPL-B", "回退模板", 4,
+            "{\"stub\":true}", null).withId(12L));
+        codec.readFailure = new BusinessException(ErrorCode.E30509, "模板骨架不是合法 JSON");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.listLatest())
+            .isInstanceOf(BusinessException.class)
+            .hasMessageContaining("{0}")
+            .satisfies(e -> assertThat(((BusinessException) e).renderMessage())
+                .contains("TPL-B 第 4 版骨架损坏")
+                .contains("模板骨架不是合法 JSON"));
+    }
+
+    @Test
+    @DisplayName("列表：无模板时返回空列表不报错（新环境首次打开向导）")
+    void listLatestEmptyWhenNoTemplate() {
+        assertThat(service.listLatest()).isEmpty();
     }
 }

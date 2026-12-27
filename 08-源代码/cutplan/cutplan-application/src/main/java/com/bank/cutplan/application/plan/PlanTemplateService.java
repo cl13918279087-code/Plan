@@ -35,6 +35,11 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public class PlanTemplateService {
 
+    /** 模板列表行（S-20c1）：标识/名称/版本/备注 + 骨架解析出的任务数与依赖数。 */
+    public record TemplateSummary(String templateKey, String templateName, int version,
+                                  String remark, int taskCount, int dependencyCount) {
+    }
+
     private final TemplateSources sources;
     private final PlanTemplateRepository templateRepository;
     private final TemplateStructureCodec codec;
@@ -64,6 +69,34 @@ public class PlanTemplateService {
         List<CustomField> fields = sources.fields().listByPlan(planId);
         PlanCalendar calendar = defaultCalendar(plan);
         return codec.write(TemplateStructure.of(tasks, dependencies, calendar, members, fields));
+    }
+
+    /**
+     * 模板列表：每个 templateKey 取最新未删版本，按 key 升序（S-20c1，模板列表页用）。
+     *
+     * <p>任务数/依赖数从骨架 JSON 解析后现算，不落库（模板行不可变，冗余计数列只会
+     * 在将来换格式时变成第二份真相）。每行都走 {@link TemplateStructureCodec#read} 并
+     * 校验——已存骨架损坏时必须报 {@code E30509} 并点名模板与版本号，不能让列表显示
+     * 「0 个任务」或整页 500：这两种表现都会让人以为模板是空的而重新建一份。
+     *
+     * @throws BusinessException 某行骨架无法解析或校验失败，{@code E30509}
+     */
+    public List<TemplateSummary> listLatest() {
+        return templateRepository.listLatest().stream().map(this::summarize).toList();
+    }
+
+    private TemplateSummary summarize(PlanTemplate template) {
+        TemplateStructure structure;
+        try {
+            structure = codec.read(template.structure());
+        } catch (BusinessException e) {
+            throw new BusinessException(ErrorCode.E30509,
+                "模板 " + template.templateKey() + " 第 " + template.version()
+                    + " 版骨架损坏：" + e.renderMessage());
+        }
+        return new TemplateSummary(template.templateKey(), template.templateName(),
+            template.version(), template.remark(), structure.tasks.size(),
+            structure.dependencies == null ? 0 : structure.dependencies.size());
     }
 
     private PlanCalendar defaultCalendar(Plan plan) {

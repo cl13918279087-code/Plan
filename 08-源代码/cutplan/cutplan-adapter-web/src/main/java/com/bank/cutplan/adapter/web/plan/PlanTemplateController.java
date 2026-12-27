@@ -2,6 +2,7 @@ package com.bank.cutplan.adapter.web.plan;
 
 import com.bank.cutplan.adapter.web.common.ApiResponse;
 import com.bank.cutplan.adapter.web.common.TraceIdFilter;
+import com.bank.cutplan.application.plan.PlanTemplateService;
 import com.bank.cutplan.application.plan.TemplatePlanCreationService;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import jakarta.validation.Valid;
@@ -9,6 +10,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.util.List;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -19,8 +22,12 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 计划模板接口（需求 V2.0 · 4.22，切片 S-20b3b2b3c）。
  *
- * <p>本片只做「套用模板建计划」：{@code POST /api/v1/plan-templates/{templateKey}/instantiate}。
- * 模板列表/详情与前端建计划向导见 S-20c，不在这里顺手加。
+ * <p>端点两个：
+ * <ul>
+ *   <li>{@code GET /api/v1/plan-templates}：模板列表（每个 key 取最新未删版本，S-20c1）；</li>
+ *   <li>{@code POST /api/v1/plan-templates/{templateKey}/instantiate}：套用模板最新未删版本建计划。</li>
+ * </ul>
+ * 前端建计划向导见 S-20c2。
  *
  * <p>口径：
  * <ul>
@@ -39,9 +46,23 @@ import org.springframework.web.bind.annotation.RestController;
 public class PlanTemplateController {
 
     private final TemplatePlanCreationService creationService;
+    private final PlanTemplateService templateService;
 
-    public PlanTemplateController(TemplatePlanCreationService creationService) {
+    public PlanTemplateController(TemplatePlanCreationService creationService,
+                                  PlanTemplateService templateService) {
         this.creationService = creationService;
+        this.templateService = templateService;
+    }
+
+    /**
+     * 模板列表（S-20c1）：每个 templateKey 的最新未删版本，含解析出的任务数与依赖数。
+     *
+     * <p>不分页：模板数量是「人手维护的几套割接套路」，不是业务数据；加 limit/offset
+     * 只会让前端向导多一层空页（模板 0 个与不在第一页是两个完全不同的空态）。
+     */
+    @GetMapping
+    public ApiResponse<List<PlanTemplateService.TemplateSummary>> list() {
+        return ApiResponse.ok(templateService.listLatest(), TraceIdFilter.current());
     }
 
     /** 套用模板最新未删版本建一个新计划（4.22）。 */

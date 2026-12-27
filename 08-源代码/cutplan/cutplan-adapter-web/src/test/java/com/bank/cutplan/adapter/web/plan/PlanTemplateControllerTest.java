@@ -9,11 +9,13 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.bank.cutplan.adapter.web.common.GlobalExceptionHandler;
+import com.bank.cutplan.application.plan.PlanTemplateService;
 import com.bank.cutplan.application.plan.TemplatePlanCreationService;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
@@ -23,6 +25,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -46,11 +49,16 @@ class PlanTemplateControllerTest {
         """;
 
     private static MockMvc mvc(TemplatePlanCreationService service) {
+        return mvc(service, mock(PlanTemplateService.class));
+    }
+
+    private static MockMvc mvc(TemplatePlanCreationService service,
+                               PlanTemplateService templateService) {
         MappingJackson2HttpMessageConverter converter = new MappingJackson2HttpMessageConverter(
             JsonMapper.builder().addModule(new JavaTimeModule())
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build());
         return MockMvcBuilders
-            .standaloneSetup(new PlanTemplateController(service))
+            .standaloneSetup(new PlanTemplateController(service, templateService))
             .setMessageConverters(converter)
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
@@ -161,5 +169,40 @@ class PlanTemplateControllerTest {
                 .content(BODY_OK.getBytes(StandardCharsets.UTF_8)))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("E20005"));
+    }
+
+    @Test
+    @DisplayName("模板列表：最新版本号/备注/任务数/依赖数原样透出，空列表也回 200")
+    void listReturnsSummaries() throws Exception {
+        TemplatePlanCreationService creation = mock(TemplatePlanCreationService.class);
+        PlanTemplateService templateService = mock(PlanTemplateService.class);
+        when(templateService.listLatest()).thenReturn(List.of(
+            new PlanTemplateService.TemplateSummary("TPL-A", "割接模板", 2, "备注", 3, 1)));
+
+        mvc(creation, templateService).perform(get("/api/v1/plan-templates"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value("0"))
+            .andExpect(jsonPath("$.data.length()").value(1))
+            .andExpect(jsonPath("$.data[0].templateKey").value("TPL-A"))
+            .andExpect(jsonPath("$.data[0].templateName").value("割接模板"))
+            .andExpect(jsonPath("$.data[0].version").value(2))
+            .andExpect(jsonPath("$.data[0].remark").value("备注"))
+            .andExpect(jsonPath("$.data[0].taskCount").value(3))
+            .andExpect(jsonPath("$.data[0].dependencyCount").value(1));
+        verifyNoInteractions(creation);
+    }
+
+    @Test
+    @DisplayName("模板列表：某行骨架损坏 E30509 透出 400 且点名模板与版本，不静默显示 0 个任务")
+    void listCorruptTemplatePropagates() throws Exception {
+        TemplatePlanCreationService creation = mock(TemplatePlanCreationService.class);
+        PlanTemplateService templateService = mock(PlanTemplateService.class);
+        when(templateService.listLatest()).thenThrow(new BusinessException(ErrorCode.E30509,
+            "模板 TPL-B 第 1 版骨架损坏：模板骨架不是合法 JSON"));
+
+        mvc(creation, templateService).perform(get("/api/v1/plan-templates"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E30509"))
+            .andExpect(jsonPath("$.data").doesNotExist());
     }
 }
