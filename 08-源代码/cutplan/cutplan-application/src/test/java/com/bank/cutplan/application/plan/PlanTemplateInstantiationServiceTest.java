@@ -3,19 +3,25 @@ package com.bank.cutplan.application.plan;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.bank.cutplan.meta.domain.model.CustomField;
+import com.bank.cutplan.meta.domain.repository.CustomFieldRepository;
 import com.bank.cutplan.plan.domain.Plan;
 import com.bank.cutplan.plan.domain.PlanCalendar;
+import com.bank.cutplan.plan.domain.PlanMember;
+import com.bank.cutplan.plan.domain.PlanRole;
 import com.bank.cutplan.plan.domain.PlanStatus;
 import com.bank.cutplan.plan.domain.PlanTemplate;
 import com.bank.cutplan.plan.domain.TemplateStructure;
 import com.bank.cutplan.plan.domain.TemplateStructureCodec;
 import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
+import com.bank.cutplan.plan.domain.repository.PlanMemberRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.plan.domain.repository.PlanTemplateRepository;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TimeRange;
+import com.bank.cutplan.task.domain.repository.InMemoryDependencyRepository;
 import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
 import com.bank.cutplan.task.domain.repository.TaskIdSequenceRepository;
 import com.bank.cutplan.task.domain.repository.TaskIdVoidRepository;
@@ -61,7 +67,9 @@ class PlanTemplateInstantiationServiceTest {
         sequence = new Seq();
         service = new PlanTemplateInstantiationService(templateRepo, codec, planRepo,
             calendarRepo, taskRepo,
-            new TaskIdGenerator(sequence, voidRepo(), taskRepo));
+            new TaskIdGenerator(sequence, voidRepo(), taskRepo),
+            new InstantiationPorts(new InMemoryDependencyRepository(), new VoidMemberRepo(),
+                new VoidFieldRepo()));
     }
 
     private static TaskIdVoidRepository voidRepo() {
@@ -487,6 +495,51 @@ class PlanTemplateInstantiationServiceTest {
             }
             rows.add(calendar);
             return seq;
+        }
+    }
+
+    /** 本类只测第一/二段，附属结构写端口给空实现（第三段见 PlanTemplateStructureMaterializeTest）。 */
+    private static final class VoidMemberRepo implements PlanMemberRepository {
+        @Override
+        public Optional<PlanRole> findRole(long planId, long userId) {
+            return Optional.empty();
+        }
+
+        @Override
+        public List<PlanMember> listByPlan(long planId) {
+            return List.of();
+        }
+
+        @Override
+        public long insert(PlanMember member, long operatorId) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    private static final class VoidFieldRepo implements CustomFieldRepository {
+        @Override
+        public Optional<CustomField> findById(long id) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<CustomField> findByPlanAndKey(long planId, String fieldKey) {
+            return Optional.empty();
+        }
+
+        @Override
+        public List<CustomField> listByPlan(long planId) {
+            return List.of();
+        }
+
+        @Override
+        public CustomField insert(CustomField field, long operatorId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int softDelete(long id, long operatorId) {
+            return 0;
         }
     }
 }

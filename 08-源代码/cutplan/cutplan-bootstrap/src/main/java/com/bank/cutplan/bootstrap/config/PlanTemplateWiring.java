@@ -1,5 +1,6 @@
 package com.bank.cutplan.bootstrap.config;
 
+import com.bank.cutplan.application.plan.InstantiationPorts;
 import com.bank.cutplan.application.plan.PlanTemplateInstantiationService;
 import com.bank.cutplan.application.plan.PlanTemplateService;
 import com.bank.cutplan.application.plan.TemplateSources;
@@ -47,13 +48,18 @@ public class PlanTemplateWiring {
     }
 
     /** S-20b3b2b1：模板实例化第一段（计划 + 默认日历落库 + 任务时间窗推算）；
-     * S-20b3b2b2 增任务树落库所需的仓储与取号器（TaskIdGenerator 由 TaskWiring 提供）。 */
+     * S-20b3b2b2 增任务树落库所需的仓储与取号器（TaskIdGenerator 由 TaskWiring 提供）；
+     * S-20b3b2b3b 的依赖边/成员/字段三个写端口从 {@code templateSources} 现成端口取，
+     * 不重复注册仓储 bean（避免与组件扫描撞名）。 */
     @Bean
     public PlanTemplateInstantiationService planTemplateInstantiationService(
         PlanTemplateRepository templateRepository, TemplateStructureCodec codec,
         PlanRepository planRepository, PlanCalendarRepository calendarRepository,
-        TaskRepository taskRepository, TaskIdGenerator taskIdGenerator) {
+        TaskRepository taskRepository, TaskIdGenerator taskIdGenerator,
+        TemplateSources templateSources) {
         return new PlanTemplateInstantiationService(templateRepository, codec, planRepository,
-            calendarRepository, taskRepository, taskIdGenerator);
+            calendarRepository, taskRepository, taskIdGenerator,
+            new InstantiationPorts(templateSources.dependencies(), templateSources.members(),
+                templateSources.fields()));
     }
 }

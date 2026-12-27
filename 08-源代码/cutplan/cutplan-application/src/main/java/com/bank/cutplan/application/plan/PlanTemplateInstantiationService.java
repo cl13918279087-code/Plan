@@ -1,7 +1,11 @@
 package com.bank.cutplan.application.plan;
 
+import com.bank.cutplan.meta.domain.model.CustomField;
+import com.bank.cutplan.meta.domain.model.CustomFieldType;
 import com.bank.cutplan.plan.domain.Plan;
 import com.bank.cutplan.plan.domain.PlanCalendar;
+import com.bank.cutplan.plan.domain.PlanMember;
+import com.bank.cutplan.plan.domain.PlanRole;
 import com.bank.cutplan.plan.domain.PlanTemplate;
 import com.bank.cutplan.plan.domain.TemplateStructure;
 import com.bank.cutplan.plan.domain.TemplateStructureCodec;
@@ -15,6 +19,7 @@ import com.bank.cutplan.schedule.domain.service.CalendarCalculator;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.model.ChangeCause;
+import com.bank.cutplan.task.domain.model.Dependency;
 import com.bank.cutplan.task.domain.model.Duration;
 import com.bank.cutplan.task.domain.model.DurationUnit;
 import com.bank.cutplan.task.domain.model.Task;
@@ -65,13 +70,15 @@ public class PlanTemplateInstantiationService {
     private final PlanCalendarRepository calendarRepository;
     private final TaskRepository taskRepository;
     private final TaskIdGenerator idGenerator;
+    private final InstantiationPorts ports;
 
     public PlanTemplateInstantiationService(PlanTemplateRepository templateRepository,
                                             TemplateStructureCodec codec,
                                             PlanRepository planRepository,
                                             PlanCalendarRepository calendarRepository,
                                             TaskRepository taskRepository,
-                                            TaskIdGenerator idGenerator) {
+                                            TaskIdGenerator idGenerator,
+                                            InstantiationPorts ports) {
         this.templateRepository = Objects.requireNonNull(templateRepository, "templateRepository");
         this.codec = Objects.requireNonNull(codec, "codec");
         this.planRepository = Objects.requireNonNull(planRepository, "planRepository");
@@ -79,6 +86,7 @@ public class PlanTemplateInstantiationService {
             "calendarRepository");
         this.taskRepository = Objects.requireNonNull(taskRepository, "taskRepository");
         this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
+        this.ports = Objects.requireNonNull(ports, "ports");
     }
 
     /**
@@ -178,6 +186,64 @@ public class PlanTemplateInstantiationService {
             pkByRef.put(node.ref(), pk);
         }
         return Collections.unmodifiableMap(pkByRef);
+    }
+
+    /**
+     * 实例化第三段：把骨架的附属结构落成新计划的行（需求 4.22，S-20b3b2b3b）。
+     *
+     * <p>落库口径（写下来防以后被当缺陷改掉）：
+     * <ul>
+     *   <li><b>依赖两端必须翻译</b>：骨架的 {@code fromRef/toRef} 是模板内占位标识，
+     *       新计划的 {@code predecessor_id/successor_id} 取 {@code materializeTasks} 回传的
+     *       {@code ref → 新主键}，绝不查来源计划、也不复用原 task_pk。</li>
+     *   <li><b>计划主键只取第一段产物</b>：依赖/成员/字段定义一律挂在新计划下，
+     *       不从 {@code pkByRef} 里任取一个任务反推（那会在空模板时炸）。</li>
+     *   <li><b>角色/类型按枚举落</b>：骨架存的是名字串，落库转 {@link PlanRole} /
+     *       {@link CustomFieldType}，不用 {@code String} 绕过枚举约束。</li>
+     *   <li><b>同事务一起成败</b>：三段由调用方放在同一事务里；本方法任一条失败
+     *       （如依赖撞唯一约束 {@code E30303}）整段回滚，不留「有任务没边」的半成品计划。</li>
+     * </ul>
+     *
+     * <p>不落：字段取值（模板骨架本就不带）、成员变更历史、基线/历史/实际时间。
+     *
+     * @param created    实例化第一段产物（新计划主键、骨架快照）
+     * @param pkByRef    {@code 模板 ref → 新任务主键}（{@code materializeTasks} 的返回值）
+     * @param operatorId 操作人（写 {@code created_by}）
+     * @throws BusinessException 依赖自环 {@code E30301}、类型非 FS {@code E10001}、
+     *                           重复依赖 {@code E30303}（骨架已校验，正常路径不会触发）
+     */
+    @Transactional
+    public void materializeStructure(InstantiatedPlan created, Map<String, Long> pkByRef,
+                                     long operatorId) {
+        Objects.requireNonNull(created, "created");
+        Objects.requireNonNull(pkByRef, "pkByRef");
+        TemplateStructure structure = created.structure();
+        long planPk = created.planPk();
+        for (TemplateStructure.TemplateDependency d : structure.dependencies) {
+            ports.dependencies().save(Dependency.create(planPk, pkOf(pkByRef, d.fromRef),
+                pkOf(pkByRef, d.toRef), d.depType, d.lagMinutes));
+        }
+        for (TemplateStructure.TemplateMember m : structure.members) {
+            ports.members().insert(PlanMember.add(planPk, m.userId,
+                PlanRole.valueOf(m.role), m.dataScope), operatorId);
+        }
+        for (TemplateStructure.TemplateField f : structure.fields) {
+            CustomField field = new CustomField(null, planPk, f.fieldKey, f.fieldName,
+                CustomFieldType.valueOf(f.fieldType), f.validation, f.sortNo);
+            ports.fields().insert(field, operatorId);
+        }
+    }
+
+    private static Long pkOf(Map<String, Long> pkByRef, String ref) {
+        Long pk = pkByRef.get(ref);
+        if (pk == null) {
+            // 可达性说明：TemplateStructure.validate 已保证依赖端点 ref 必在 tasks 里，
+            // 而 materializeTasks 对每个 tasks 节点都回填主键，故正常路径取不到。
+            // 走到这里只可能是调用方漏了 materializeTasks、或把别的计划的主键表传了进来——
+            // 那会把依赖挂到别的计划的任务上，宁可当场炸也不能静默写出错边。
+            throw new IllegalStateException("依赖端点尚未落库，无法翻译为主键：" + ref);
+        }
+        return pk;
     }
 
     private static Long parentPkOf(Map<String, Long> pkByRef, TemplateTaskPlan.Node node) {
