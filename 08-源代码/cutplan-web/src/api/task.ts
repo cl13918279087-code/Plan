@@ -1,5 +1,5 @@
 import { request } from './client'
-import type { GanttWindowVO, TaskVO } from '@/types'
+import type { GanttWindowVO, TaskGroupVO, TaskVO } from '@/types'
 
 /**
  * 任务接口封装（A-01 ~ A-06）。
@@ -16,10 +16,35 @@ export function fetchChildren(planId: number, parentPk?: number | null): Promise
   })
 }
 
-/** 服务端列表包体：后端为兼容大数据量返回 {total, items}，不是裸数组。 */
+/** 服务端列表包体：后端为兼容大数据量返回 {total, items}，不是裸数组。
+ *
+ * <p>`groups`（S-06d2）：**未请求分组时字段不存在（undefined），请求了但筛选后无任务时为 `[]`**——
+ * 两者不能混，前端据此决定画不画分组区（`[]` 要画「暂无分组」而不是当成没请求）。
+ */
 interface TaskListBody {
   total: number
   items: TaskVO[]
+  groups?: TaskGroupVO[]
+}
+
+/** 分组维度（4.17.3）：对外是枚举名，与后端 `TaskGroup.GroupBy` 同值。 */
+export type TaskGroupBy = 'stage' | 'owner' | 'status'
+
+/**
+ * 列表分组小计（S-06d3 用）。
+ *
+ * <p>走同一个 `/tasks` 端点但只读 `groups`：小计基数是**筛选后的全部任务**（与 total 同基数），
+ * 不受分页影响；因此这里显式传 `size=1` 取小包体，不把整页任务白拉一遍。
+ * 未请求或后端未下发（旧版本）→ 返回 `null`，由调用方区分「不支持」与「空结果」。
+ */
+export async function fetchTaskGroups(planId: number,
+                                      groupBy: TaskGroupBy): Promise<TaskGroupVO[] | null> {
+  const body = await request<TaskListBody>({
+    url: `/plans/${planId}/tasks`,
+    method: 'GET',
+    params: { groupBy, page: 1, size: 1 },
+  })
+  return body?.groups ?? null
 }
 
 /** 列表查询：整棵树的扇平视图，按 WBS 顺序（甘特取数与导出走这个）。 */

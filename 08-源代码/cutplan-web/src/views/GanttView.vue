@@ -18,6 +18,7 @@ import type { TreeColumnLayout } from '@/utils/treeColumnLayout'
 import CustomFieldPanel from '@/components/common/CustomFieldPanel.vue'
 import ReportPanel from '@/components/common/ReportPanel.vue'
 import FilterToolbar from '@/components/common/FilterToolbar.vue'
+import TaskGroupHeaders from '@/components/tree/TaskGroupHeaders.vue'
 import { useGanttStore } from '@/stores/ganttStore'
 import { useTaskStore } from '@/stores/taskStore'
 import type { DragCommand } from '@/components/gantt/useDrag'
@@ -435,6 +436,8 @@ function onConflictCancel(): void {
       <button class="secondary" data-test="open-calendar" @click="openCalendar">日历视图</button>
       <button class="secondary" data-test="open-timeline" @click="openTimeline">时间线</button>
     </div>
+
+    <TaskGroupHeaders :plan-id="planId" />
 
     <FilterToolbar :plan-id="planId" :formula-columns="formulaColumns" />
 

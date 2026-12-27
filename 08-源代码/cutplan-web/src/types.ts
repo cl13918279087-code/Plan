@@ -237,3 +237,18 @@ export interface LockBatchRowVO {
   expiresAt?: string
   mine?: boolean
 }
+
+/**
+ * 任务列表分组小计（4.17.3，S-06d1/S-06d2 后端 `TaskGroup`）。
+ *
+ * <p>`key` 未填为 null（未分阶段/未分配负责人/状态为空）；`progressWeightedPct`
+ * 在 `durationSumMinutes === 0`（全是里程碑或未估工期）时后端给 0，**不是**真实进度，
+ * 展示层必须按「—」画，否则会把里程碑组显示成 0% 已完成。
+ */
+export interface TaskGroupVO {
+  groupBy: 'STAGE' | 'OWNER' | 'STATUS'
+  key: string | null
+  count: number
+  durationSumMinutes: number
+  progressWeightedPct: number
+}
