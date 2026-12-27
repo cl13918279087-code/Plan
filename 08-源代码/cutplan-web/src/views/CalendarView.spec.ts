@@ -93,12 +93,27 @@ describe('CalendarView', () => {
     expect(cell.find('[data-test="collapse"]').exists()).toBe(true)
   })
 
+  it('当日有截止任务时该格标红并显示条数', async () => {
+    const d = shanghaiToday()
+    api.fetchPlanTasks.mockResolvedValue([
+      task(9, '有截止', `${d}T08:00:00+08:00`, `${d}T09:00:00+08:00`, {
+        deadline: `${d}T18:00:00+08:00`,
+      }),
+    ])
+    const wrapper = await mountView()
+    const cell = wrapper.find(`[data-day="${d}"]`)
+    expect(cell.classes()).toContain('cal-cell--deadline')
+    expect(cell.find('.cal-deadline').text()).toBe('截止 1')
+  })
+
   it('切到周视图为 7 格，翻页改标题', async () => {
     api.fetchPlanTasks.mockResolvedValue([])
     const wrapper = await mountView()
     const title = wrapper.find('[data-test="title"]').text()
     await wrapper.find('[data-test="mode-week"]').trigger('click')
     expect(wrapper.findAll('.cal-cell')).toHaveLength(7)
+    // 周视图每格有 24 小时条
+    expect(wrapper.find('[data-test="hours"]').findAll('.cal-hour')).toHaveLength(24)
     expect(wrapper.find('[data-test="title"]').text()).not.toBe(title)
     await wrapper.find('[data-test="next"]').trigger('click')
     expect(wrapper.find('[data-test="title"]').text()).not.toBe(title)

@@ -41,6 +41,11 @@ export interface TaskVO {
   version: number
   /** 是否活动（4.23）：停用任务置灰显示，仍留在树与甘特里。缺省按活动处理。 */
   active?: boolean
+  /**
+   * 截止日期（4.24，独立于排程约束）。后端 `TaskNode.deadline` 一直有下发，
+   * 前端此前没声明；日历视图要用它画「截止红框」。
+   */
+  deadline?: string | null
 }
 
 /** 计划。 */

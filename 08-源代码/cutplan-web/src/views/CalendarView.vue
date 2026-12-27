@@ -96,14 +96,19 @@ function itemLabel(item: CalendarItem): string {
       <span class="muted">窗口内 {{ model.taskCount }} 个任务</span>
     </div>
 
-    <p class="muted">◆ 里程碑；每格最多直排 3 条，超出点「+N 更多」就地展开。</p>
+    <p class="muted">◆ 里程碑；红框为截止日期；每格最多直排 3 条，超出点「+N 更多」就地展开。</p>
     <p v-if="loading" class="muted">加载中…</p>
     <p v-else-if="error" class="error" data-test="error">{{ error }}</p>
     <div v-else class="cal-grid" :data-mode="mode">
       <div v-for="h in WEEK_HEADERS" :key="h" class="cal-head">{{ h }}</div>
       <div v-for="day in model.days" :key="day.key" class="cal-cell"
-        :class="{ 'cal-cell--out': !day.inMonth }" :data-day="day.key">
+        :class="{ 'cal-cell--out': !day.inMonth, 'cal-cell--deadline': day.deadlines.length > 0 }"
+        :data-day="day.key" :data-deadline="day.deadlines.length || undefined">
         <div class="cal-date">{{ day.key.slice(8) }}</div>
+        <div v-if="day.deadlines.length > 0" class="cal-deadline"
+          :title="day.deadlines.map((d) => `截止：${d.name}（${d.wbsCode}）${d.timeText}`).join('\n')">
+          截止 {{ day.deadlines.length }}
+        </div>
 
         <div v-for="item in day.starts" :key="`s-${item.taskPk}`" class="cal-item cal-item--start"
           :title="itemLabel(item)">{{ itemLabel(item) }}</div>
@@ -111,6 +116,12 @@ function itemLabel(item: CalendarItem): string {
           :title="itemLabel(item)">{{ itemLabel(item) }}</div>
         <div v-for="item in day.ongoing" :key="`o-${item.taskPk}`" class="cal-item cal-item--ongoing"
           :title="itemLabel(item)">{{ itemLabel(item) }}</div>
+
+        <div v-if="mode === 'week'" class="cal-hours" data-test="hours">
+          <span v-for="h in 24" :key="h" class="cal-hour"
+            :class="{ 'cal-hour--busy': day.busyHours.includes(h - 1) }"
+            :title="`${h - 1}:00`" />
+        </div>
 
         <button v-if="day.overflow > 0 && !isExpanded(day.key)" class="cal-more" data-test="more"
           @click="toggleDay(day.key)">+{{ day.overflow }} 更多</button>
@@ -141,6 +152,17 @@ function itemLabel(item: CalendarItem): string {
   min-height: 96px;
   padding: 4px;
   overflow: hidden;
+}
+
+.cal-cell--deadline {
+  border-color: #d4380d;
+  box-shadow: inset 0 0 0 1px #d4380d;
+}
+
+.cal-deadline {
+  font-size: 11px;
+  color: #d4380d;
+  margin-bottom: 2px;
 }
 
 .cal-cell--out {
@@ -175,6 +197,23 @@ function itemLabel(item: CalendarItem): string {
 
 .cal-item--ongoing {
   background: #fff7e6;
+}
+
+.cal-hours {
+  display: flex;
+  gap: 1px;
+  margin: 2px 0;
+}
+
+.cal-hour {
+  flex: 1;
+  height: 6px;
+  background: #f0f0f0;
+  border-radius: 1px;
+}
+
+.cal-hour--busy {
+  background: #fa8c16;
 }
 
 .cal-more {

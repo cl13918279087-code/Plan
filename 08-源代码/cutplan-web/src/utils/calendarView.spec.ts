@@ -114,6 +114,31 @@ describe('calendarView 月网格', () => {
   })
 })
 
+describe('calendarView 截止红框', () => {
+  it('截止日期按计划时区归日，不受每格折叠上限影响', () => {
+    // 截止 2027-01-09T16:30Z = 2027-01-10 00:30 北京时间 → 落在 1-10
+    const t = task(40, '带截止', '2027-01-05T08:00:00+08:00', '2027-01-08T18:00:00+08:00',
+      { deadline: '2027-01-09T16:30:00Z' })
+    const noDl = task(41, '无截止', '2027-01-05T08:00:00+08:00', '2027-01-08T18:00:00+08:00',
+      { deadline: null })
+    const m = buildCalendar(ANCHOR, [t, noDl], 'month')
+    const d10 = m.days.find((d) => d.key === '2027-01-10')!
+    expect(d10.deadlines.map((d) => d.taskPk)).toEqual([40])
+    expect(d10.deadlines[0]!.timeText).toBe('00:30')
+    const d9 = m.days.find((d) => d.key === '2027-01-09')!
+    expect(d9.deadlines).toHaveLength(0)
+    // 截止标记不计入当日条数与折叠
+    expect(d10.total).toBe(0)
+    expect(d10.overflow).toBe(0)
+    // 非法截止日期字符串忽略而不是把任务丢掉
+    const bad = buildCalendar(ANCHOR,
+      [task(42, '坏截止', '2027-01-05T08:00:00+08:00', '2027-01-05T09:00:00+08:00',
+        { deadline: 'not-a-date' })], 'month')
+    expect(bad.days.find((d) => d.key === '2027-01-05')!.starts).toHaveLength(1)
+    expect(bad.days.every((d) => d.deadlines.length === 0)).toBe(true)
+  })
+})
+
 describe('calendarView 周网格与翻页', () => {
   it('周视图 7 格且带小时占用', () => {
     const t = task(30, '窗口', '2027-01-06T22:00:00+08:00', '2027-01-07T02:00:00+08:00')
@@ -123,6 +148,20 @@ describe('calendarView 周网格与翻页', () => {
     expect(m.title).toBe('2027-01-04 起一周')
     const d7 = m.days.find((d) => d.key === '2027-01-07')!
     expect(d7.finishes[0]!.busyHours).toEqual([0, 1])
+  })
+
+  it('当日占用小时是全部任务（含被折叠的）的并集', () => {
+    const tasks: TaskVO[] = []
+    for (let i = 0; i < MAX_PER_DAY + 1; i++) {
+      tasks.push(task(50 + i, `占时-${i}`, '2027-01-12T08:00:00+08:00',
+        '2027-01-12T09:00:00+08:00'))
+    }
+    tasks.push(task(80, '晚间', '2027-01-12T22:00:00+08:00', '2027-01-12T23:00:00+08:00'))
+    const m = buildCalendar(ANCHOR, tasks, 'month')
+    const d12 = m.days.find((d) => d.key === '2027-01-12')!
+    // 折叠只影响直排条数，小时条不能漏掉被折叠任务的 22 点
+    expect(d12.starts).toHaveLength(MAX_PER_DAY)
+    expect(d12.busyHours).toEqual([8, 22])
   })
 
   it('月视图翻页跨年正确，不会把 1-31 加成 3 月', () => {

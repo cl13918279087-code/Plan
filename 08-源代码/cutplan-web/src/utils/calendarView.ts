@@ -63,6 +63,10 @@ export interface CalendarDay {
   starts: CalendarItem[]
   finishes: CalendarItem[]
   ongoing: CalendarItem[]
+  /** 当天到截止日期的任务（截止红框；不受折叠上限影响）。 */
+  deadlines: CalendarItem[]
+  /** 当日被任何任务占用的整点（0-23，含被折叠的条；周视图画小时条）。 */
+  busyHours: number[]
   /** 被折叠隐藏的条数（三类合计）。 */
   overflow: number
   /** 三类合计原始条数（未折叠）。 */
@@ -111,6 +115,15 @@ function spanOf(task: TaskVO): { start: number; finish: number } | null {
   return { start, finish }
 }
 
+/** 截止日期毫秒；未设置或非法返回 null。 */
+function parseDeadline(task: TaskVO): number | null {
+  if (!task.deadline) {
+    return null
+  }
+  const ms = Date.parse(task.deadline)
+  return Number.isNaN(ms) ? null : ms
+}
+
 /** 当日 0-23 小时里被 [start, finish) 覆盖的部分。 */
 function busyHoursOn(dayStart: number, start: number, finish: number): number[] {
   const hours: number[] = []
@@ -149,9 +162,16 @@ export function buildCalendar(
     boundaries.push(startOfZonedDay(last + DAY_MS + HOUR_MS, timeZone))
   }
 
-  const byDay = new Map<string, { starts: CalendarItem[]; finishes: CalendarItem[]; ongoing: CalendarItem[] }>()
+  const byDay = new Map<string, {
+    starts: CalendarItem[]
+    finishes: CalendarItem[]
+    ongoing: CalendarItem[]
+    deadlines: CalendarItem[]
+  }>()
+  const busyByDay = new Map<string, Set<number>>()
   for (let i = 0; i < dayCount; i++) {
-    byDay.set(dayKey(boundaries[i]!, timeZone), { starts: [], finishes: [], ongoing: [] })
+    byDay.set(dayKey(boundaries[i]!, timeZone), { starts: [], finishes: [], ongoing: [], deadlines: [] })
+    busyByDay.set(dayKey(boundaries[i]!, timeZone), new Set<number>())
   }
 
   // 只排叶子任务；停用任务不排（4.23）
@@ -171,6 +191,25 @@ export function buildCalendar(
     const toKey = dayKey(boundaries[dayCount]! - 1, timeZone)
     if (startKey > toKey) {
       continue
+    }
+    // 截止日期按计划时区归日；与任务条分开记，避免同一条重复占折叠名额
+    const deadlineMs = parseDeadline(task)
+    if (deadlineMs !== null) {
+      const slot = byDay.get(dayKey(deadlineMs, timeZone))
+      if (slot) {
+        slot.deadlines.push({
+          taskPk: task.taskPk,
+          name: task.name,
+          wbsCode: task.wbsCode,
+          kind: 'span',
+          startMs: span.start,
+          finishMs: span.finish,
+          startsToday: false,
+          finishesToday: false,
+          busyHours: [],
+          timeText: timeText(deadlineMs, timeZone),
+        })
+      }
     }
     let touched = false
     for (let i = 0; i < dayCount; i++) {
@@ -201,6 +240,9 @@ export function buildCalendar(
         timeText: task.isMilestone
           ? timeText(span.start, timeZone)
           : `${timeText(span.start, timeZone)}-${timeText(span.finish, timeZone)}`,
+      }
+      for (const h of item.busyHours) {
+        busyByDay.get(key)!.add(h)
       }
       // 同日任务同时进开始与完成；跨日任务只有中间那天算「进行中」
       if (startsToday) {
@@ -248,6 +290,8 @@ export function buildCalendar(
       starts: keptStarts,
       finishes: keptFinishes,
       ongoing: keptOngoing,
+      deadlines: [...slot.deadlines].sort(sortByStart),
+      busyHours: [...busyByDay.get(key)!].sort((a, b) => a - b),
       overflow: total - keptStarts.length - keptFinishes.length - keptOngoing.length,
       total,
     })
