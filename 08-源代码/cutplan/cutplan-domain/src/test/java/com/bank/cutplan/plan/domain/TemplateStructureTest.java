@@ -1,0 +1,253 @@
+package com.bank.cutplan.plan.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.task.domain.model.Dependency;
+import com.bank.cutplan.task.domain.model.DepType;
+import com.bank.cutplan.task.domain.model.Duration;
+import com.bank.cutplan.task.domain.model.DurationUnit;
+import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.TaskId;
+import com.bank.cutplan.task.domain.model.WbsCode;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+/** S-20b：模板骨架模型（从计划导出 / 结构不变式）。编解码见基础设施层。 */
+class TemplateStructureTest {
+
+    private static ErrorCode codeOf(Runnable r) {
+        try {
+            r.run();
+            return null;
+        } catch (BusinessException e) {
+            return e.code();
+        }
+    }
+
+    private static Task task(long pk, String id, String name, Long parentPk, int sortNo) {
+        Task t = Task.create(1L, TaskId.of(id), name, parentPk, WbsCode.of("1"), sortNo);
+        t.restoreIdentity(pk, 0);
+        return t;
+    }
+
+    private static TemplateStructure.TemplateTask node(String ref, String name) {
+        TemplateStructure.TemplateTask t = new TemplateStructure.TemplateTask();
+        t.ref = ref;
+        t.name = name;
+        return t;
+    }
+
+    private static TemplateStructure single(TemplateStructure.TemplateTask... tasks) {
+        TemplateStructure s = new TemplateStructure();
+        s.schemaVersion = TemplateStructure.SCHEMA_VERSION;
+        s.tasks = new ArrayList<>(List.of(tasks));
+        s.dependencies = new ArrayList<>();
+        return s;
+    }
+
+    @Nested
+    @DisplayName("从计划导出骨架")
+    class Export {
+
+        @Test
+        void 任务树与依赖按taskId生成引用() {
+            Task parent = task(10L, "000001", "割接", null, 1);
+            Task child = task(11L, "000002", "切换", 10L, 1);
+            child.changeDuration(Duration.ofMinutes(120), DurationUnit.MINUTE);
+            Task ms = task(12L, "000003", "里程碑", 10L, 2);
+            ms.markMilestone(true);
+            Dependency dep = Dependency.create(1L, 10L, 11L, DepType.FS, -30);
+            PlanCalendar cal = PlanCalendar.create(1L, "夜间窗口", 1440,
+                List.of(1, 2, 3, 4, 5), List.of(WorkPeriod.of("20:00", "23:59")), List.of());
+
+            TemplateStructure s = TemplateStructure.of(
+                List.of(parent, child, ms), List.of(dep), cal);
+
+            assertThat(s.tasks).hasSize(3);
+            assertThat(s.tasks.get(1).ref).isEqualTo("T000002");
+            assertThat(s.tasks.get(1).parentRef).isEqualTo("T000001");
+            assertThat(s.tasks.get(1).durationMinutes).isEqualTo(120);
+            assertThat(s.tasks.get(2).milestone).isTrue();
+            assertThat(s.tasks.get(2).durationMinutes).isZero();
+            assertThat(s.dependencies).singleElement().satisfies(d -> {
+                assertThat(d.fromRef).isEqualTo("T000001");
+                assertThat(d.toRef).isEqualTo("T000002");
+                assertThat(d.lagMinutes).isEqualTo(-30);
+                assertThat(d.depType).isEqualTo("FS");
+            });
+            assertThat(s.calendar.calName).isEqualTo("夜间窗口");
+            assertThat(s.calendar.workWeek).containsExactly(1, 2, 3, 4, 5);
+            assertThat(s.calendar.periods).containsExactly("20:00-23:59");
+        }
+
+        @Test
+        void 无日历时不产出日历块() {
+            TemplateStructure s = TemplateStructure.of(
+                List.of(task(1L, "000001", "A", null, 1)), List.of(), null);
+            assertThat(s.calendar).isNull();
+        }
+
+        @Test
+        void 端点不在任务列表内的依赖被丢弃() {
+            Dependency dangling = Dependency.create(1L, 1L, 999L, DepType.FS, 0);
+            TemplateStructure s = TemplateStructure.of(
+                List.of(task(1L, "000001", "A", null, 1)), List.of(dangling), null);
+            assertThat(s.dependencies).isEmpty();
+        }
+    }
+
+    @Nested
+    @DisplayName("结构不变式")
+    class Validation {
+
+        @Test
+        void 版本与任务集合() {
+            TemplateStructure s = single(node("T1", "A"));
+            s.schemaVersion = 2;
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.schemaVersion = 0;
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.schemaVersion = TemplateStructure.SCHEMA_VERSION;
+            s.tasks.clear();
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.tasks = null;
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+        }
+
+        @Test
+        void 空任务项与重复引用() {
+            TemplateStructure s = single(node("T1", "A"));
+            s.tasks.add(null);
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.tasks.remove(null);
+            s.tasks.add(node("T1", "B"));
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+        }
+
+        @Test
+        void 任务名称工期与里程碑() {
+            TemplateStructure s = single(node(null, "A"));
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.tasks.get(0).ref = " ";
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.tasks.get(0).ref = "T1";
+            s.tasks.get(0).name = null;
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.tasks.get(0).name = "A";
+            s.tasks.get(0).durationMinutes = -1;
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.tasks.get(0).durationMinutes = 5;
+            s.tasks.get(0).milestone = true;
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+        }
+
+        @Test
+        void 父引用自指不存在与成环() {
+            TemplateStructure self = single(node("T1", "A"));
+            self.tasks.get(0).parentRef = "T1";
+            assertThat(codeOf(self::validate)).isEqualTo(ErrorCode.E30509);
+
+            TemplateStructure missing = single(node("T1", "A"));
+            missing.tasks.get(0).parentRef = "T9";
+            assertThat(codeOf(missing::validate)).isEqualTo(ErrorCode.E30509);
+
+            TemplateStructure cycle = single(node("T1", "A"), node("T2", "B"));
+            cycle.tasks.get(0).parentRef = "T2";
+            cycle.tasks.get(1).parentRef = "T1";
+            assertThat(codeOf(cycle::validate)).isEqualTo(ErrorCode.E30509);
+        }
+
+        @Test
+        void 依赖端点类型与重复() {
+            TemplateStructure s = single(node("T1", "A"), node("T2", "B"));
+            s.dependencies = null;
+            s.validate();
+            assertThat(s.dependencies).isEmpty();
+
+            assertThat(codeOf(() -> {
+                s.dependencies.add(dep(null, "T2", "FS"));
+                s.validate();
+            }))
+                .isEqualTo(ErrorCode.E30509);
+            s.dependencies.clear();
+            assertThat(codeOf(() -> {
+                s.dependencies.add(dep("T1", "T9", "FS"));
+                s.validate();
+            }))
+                .isEqualTo(ErrorCode.E30509);
+            s.dependencies.clear();
+            assertThat(codeOf(() -> {
+                s.dependencies.add(dep("T1", "T1", "FS"));
+                s.validate();
+            }))
+                .isEqualTo(ErrorCode.E30509);
+            s.dependencies.clear();
+            assertThat(codeOf(() -> {
+                s.dependencies.add(dep("T1", "T2", "SS"));
+                s.validate();
+            }))
+                .isEqualTo(ErrorCode.E30509);
+            s.dependencies.clear();
+            s.dependencies.add(dep("T1", "T2", "FS"));
+            s.dependencies.add(dep("T1", "T2", "FS"));
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+        }
+
+        private TemplateStructure.TemplateDependency dep(String from, String to, String type) {
+            TemplateStructure.TemplateDependency d = new TemplateStructure.TemplateDependency();
+            d.fromRef = from;
+            d.toRef = to;
+            d.depType = type;
+            return d;
+        }
+
+        @Test
+        void 日历规则逐项校验() {
+            TemplateStructure s = single(node("T1", "A"));
+            TemplateStructure.TemplateCalendar c = new TemplateStructure.TemplateCalendar();
+            c.dayMinutes = 480;
+            c.workWeek = new ArrayList<>(List.of(1, 5));
+            c.periods = new ArrayList<>(List.of("20:00-23:59"));
+            s.calendar = c;
+            s.validate();
+
+            c.dayMinutes = 59;
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            c.dayMinutes = 1441;
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            c.dayMinutes = 480;
+
+            c.workWeek = new ArrayList<>();
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            c.workWeek = new ArrayList<>(List.of(1, 1));
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            c.workWeek = new ArrayList<>(List.of(8));
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            c.workWeek = new ArrayList<>(List.of(1));
+            c.workWeek.add(null);
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            c.workWeek = new ArrayList<>(List.of(1));
+
+            c.periods = new ArrayList<>();
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            c.periods = new ArrayList<>();
+            c.periods.add(null);
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            c.periods = new ArrayList<>(List.of("2000-23:59"));
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            c.periods = new ArrayList<>(List.of("20:00"));
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            c.periods = new ArrayList<>(List.of("-23:59"));
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            c.periods = new ArrayList<>(List.of("23:00-20:00"));
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            c.periods = new ArrayList<>(List.of("20:00-23:59"));
+            s.validate();
+        }
+    }
+}
