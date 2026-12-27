@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import GanttCanvas from '@/components/gantt/GanttCanvas.vue'
 import ConflictDialog from '@/components/gantt/ConflictDialog.vue'
 import TaskTree from '@/components/tree/TaskTree.vue'
@@ -43,6 +44,12 @@ const props = defineProps<{ planId: string }>()
 
 const ganttStore = useGanttStore()
 const taskStore = useTaskStore()
+const router = useRouter()
+
+/** 切到日历视图（S-21）：视图之间只带 planId，筛选不跨视图传递（日历按日归格）。 */
+function openCalendar(): void {
+  void router.push({ name: 'calendar', params: { planId: props.planId } })
+}
 const { columns: formulaColumns, values: formulaValues, failures: formulaFailures,
   load: loadFormulaValues } = useFormulaValues()
 const treeList = ref<InstanceType<typeof VirtualList> | null>(null)
@@ -420,6 +427,7 @@ function onConflictCancel(): void {
       <button class="secondary" data-test="open-report" @click="showReport = true">报告</button>
       <button class="secondary" data-test="open-custom-fields"
         @click="showCustomFields = true">自定义字段</button>
+      <button class="secondary" data-test="open-calendar" @click="openCalendar">日历视图</button>
     </div>
 
     <FilterToolbar :plan-id="planId" :formula-columns="formulaColumns" />

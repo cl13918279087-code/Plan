@@ -26,6 +26,13 @@ const routes: RouteRecordRaw[] = [
     props: true,
   },
   {
+    // 日历视图（S-21）：与甘特同源（taskStore.loadPlan），按计划时区归格
+    path: '/plans/:planId/calendar',
+    name: 'calendar',
+    component: () => import('@/views/CalendarView.vue'),
+    props: true,
+  },
+  {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: () => import('@/views/NotFoundView.vue'),
