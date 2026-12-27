@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { buildCalendar, shiftWindow, type CalendarItem, type CalendarMode } from '@/utils/calendarView'
 import { useTaskStore } from '@/stores/taskStore'
+import { useRouter } from 'vue-router'
 
 /**
  * 日历视图（S-21，需求 4.7）。
@@ -16,6 +17,7 @@ import { useTaskStore } from '@/stores/taskStore'
 const props = defineProps<{ planId: string }>()
 
 const taskStore = useTaskStore()
+const router = useRouter()
 const mode = ref<CalendarMode>('month')
 /** 窗口锚点（毫秒）；翻页与「回到今天」改它。 */
 const anchor = ref<number>(Date.now())
@@ -85,6 +87,7 @@ function itemLabel(item: CalendarItem): string {
     <h2>日历视图 · 计划 {{ planId }}</h2>
 
     <div class="toolbar">
+      <button class="secondary" data-test="open-timeline" @click="router.push({ name: 'timeline', params: { planId } })">时间线</button>
       <button class="secondary" data-test="prev" @click="go(-1)">上一{{ mode === 'month' ? '月' : '周' }}</button>
       <button class="secondary" data-test="today" @click="today">今天</button>
       <button class="secondary" data-test="next" @click="go(1)">下一{{ mode === 'month' ? '月' : '周' }}</button>

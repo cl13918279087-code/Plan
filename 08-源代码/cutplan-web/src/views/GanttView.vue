@@ -50,6 +50,11 @@ const router = useRouter()
 function openCalendar(): void {
   void router.push({ name: 'calendar', params: { planId: props.planId } })
 }
+
+/** 切到时间线视图（S-22）：里程碑视图，同样只带 planId。 */
+function openTimeline(): void {
+  void router.push({ name: 'timeline', params: { planId: props.planId } })
+}
 const { columns: formulaColumns, values: formulaValues, failures: formulaFailures,
   load: loadFormulaValues } = useFormulaValues()
 const treeList = ref<InstanceType<typeof VirtualList> | null>(null)
@@ -428,6 +433,7 @@ function onConflictCancel(): void {
       <button class="secondary" data-test="open-custom-fields"
         @click="showCustomFields = true">自定义字段</button>
       <button class="secondary" data-test="open-calendar" @click="openCalendar">日历视图</button>
+      <button class="secondary" data-test="open-timeline" @click="openTimeline">时间线</button>
     </div>
 
     <FilterToolbar :plan-id="planId" :formula-columns="formulaColumns" />

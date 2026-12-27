@@ -33,6 +33,13 @@ const routes: RouteRecordRaw[] = [
     props: true,
   },
   {
+    // 时间线视图（S-22）：里程碑视图，只画里程碑与阶段起止，可导出图片
+    path: '/plans/:planId/timeline',
+    name: 'timeline',
+    component: () => import('@/views/TimelineView.vue'),
+    props: true,
+  },
+  {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: () => import('@/views/NotFoundView.vue'),
