@@ -3,6 +3,7 @@ package com.bank.cutplan.bootstrap.config;
 import com.bank.cutplan.application.plan.InstantiationPorts;
 import com.bank.cutplan.application.plan.PlanTemplateInstantiationService;
 import com.bank.cutplan.application.plan.PlanTemplateService;
+import com.bank.cutplan.application.plan.TemplatePlanCreationService;
 import com.bank.cutplan.application.plan.TemplateSources;
 import com.bank.cutplan.meta.domain.repository.CustomFieldRepository;
 import com.bank.cutplan.plan.domain.TemplateStructureCodec;
@@ -61,5 +62,17 @@ public class PlanTemplateWiring {
             calendarRepository, taskRepository, taskIdGenerator,
             new InstantiationPorts(templateSources.dependencies(), templateSources.members(),
                 templateSources.fields()));
+    }
+
+    /**
+     * S-20b3b2b3c：整链实例化入口（独立 bean，Spring 代理才管得住三段同事务）。
+     *
+     * <p>刻意不在控制器里直接调 {@code planTemplateInstantiationService} 三次：
+     * 那样三段各开各的事务，第二段失败时第一段已提交，库里留下没有任务行的半成品计划。
+     */
+    @Bean
+    public TemplatePlanCreationService templatePlanCreationService(
+        PlanTemplateInstantiationService planTemplateInstantiationService) {
+        return new TemplatePlanCreationService(planTemplateInstantiationService);
     }
 }
