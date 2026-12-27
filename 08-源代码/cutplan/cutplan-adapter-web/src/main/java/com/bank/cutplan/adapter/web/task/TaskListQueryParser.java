@@ -3,6 +3,7 @@ package com.bank.cutplan.adapter.web.task;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.model.TaskStatus;
+import com.bank.cutplan.task.domain.query.TaskGroup;
 import com.bank.cutplan.task.domain.query.TaskQueryCriteria;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -27,7 +28,7 @@ final class TaskListQueryParser {
     /** 认识的参数名（其余忽略，交给 Spring 的其他用途或前端缓存参数）。 */
     static final List<String> KNOWN = List.of("status", "ownerId", "stageId", "milestone",
         "timeLocked", "critical", "startFrom", "startTo", "deadlineFrom", "deadlineTo",
-        "sort", "page", "size");
+        "sort", "page", "size", "groupBy");
 
     private TaskListQueryParser() {
     }
@@ -136,6 +137,27 @@ final class TaskListQueryParser {
             return OffsetDateTime.parse(v).toInstant();
         } catch (DateTimeParseException ex) {
             throw bad(name, raw);
+        }
+    }
+
+    /**
+     * 分组维度（需求 4.17.3，切片 S-06d2）：{@code groupBy=stage|owner|status}，
+     * 大小写不敏感；不传返回 null（不分组，响应不含 {@code groups}）。
+     *
+     * <p>拼错必须 E10001：静默当作「不分组」会让页面既不报错也没有分组头，
+     * 用户只会以为功能没上线（与 L-95 同类）。
+     *
+     * @param raw 原文
+     * @return 分组维度；未传为 null
+     */
+    static TaskGroup.GroupBy groupBy(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return TaskGroup.GroupBy.parse(raw);
+        } catch (IllegalArgumentException ex) {
+            throw bad("groupBy", raw);
         }
     }
 

@@ -14,6 +14,7 @@ import com.bank.cutplan.application.task.TaskStructureService;
 import com.bank.cutplan.application.task.UpdateTaskCommand;
 import com.bank.cutplan.task.domain.model.ConstraintType;
 import com.bank.cutplan.task.domain.model.DurationUnit;
+import com.bank.cutplan.task.domain.query.TaskGroup;
 import com.bank.cutplan.task.domain.query.TaskQueryCriteria;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -90,7 +91,16 @@ public class TaskController {
                 all.items()), TraceIdFilter.current());
         }
         TaskQueryCriteria criteria = TaskListQueryParser.parse(params);
-        return ApiResponse.ok(pageQueryService.page(planId, criteria), TraceIdFilter.current());
+        // 先校验分组维度再取数：非法参数不该先打一次库再报错
+        TaskGroup.GroupBy groupBy = TaskListQueryParser.groupBy(params.get("groupBy"));
+        TaskPageQueryService.TaskPage page = pageQueryService.page(planId, criteria);
+        if (groupBy == null) {
+            return ApiResponse.ok(page, TraceIdFilter.current());
+        }
+        // 小计与 total 同基数（筛选后的全部任务），分页只影响 items
+        List<TaskGroup> groups = pageQueryService.groups(planId, criteria, groupBy);
+        return ApiResponse.ok(new TaskPageQueryService.TaskPage(page.total(), page.page(),
+            page.size(), page.items(), groups), TraceIdFilter.current());
     }
 
     /** 事件载荷里的 parentPk：空父节点按 0 表示「顶级」；载荷不收 null（PlanEvent 会拒）。 */

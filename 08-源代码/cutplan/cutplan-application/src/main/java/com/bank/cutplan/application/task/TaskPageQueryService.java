@@ -98,12 +98,23 @@ public class TaskPageQueryService {
     /**
      * 列表页响应。{@code total} 与 {@code items} 的字段名与旧 {@code TaskList} 一致，
      * 只增 {@code page/size}（不分页时为 null），旧客户端不受影响。
+     *
+     * <p>{@code groups}（S-06d2）：请求带 {@code groupBy} 时为分组小计（按筛选后的全部任务算，
+     * 不受分页影响）；未请求时为 null——与「请求了但一条任务都没有」（空表）区分开，
+     * 前端据此决定要不要画分组头。旧的四参构造保留，语义等于「未请求分组」。
      */
     public record TaskPage(int total, Integer page, Integer size,
-                           List<TaskQueryService.TaskNode> items) {
+                           List<TaskQueryService.TaskNode> items, List<TaskGroup> groups) {
 
         public TaskPage {
             items = items == null ? List.of() : List.copyOf(items);
+            groups = groups == null ? null : List.copyOf(groups);
+        }
+
+        /** 未请求分组时的响应（旧行为）。 */
+        public TaskPage(int total, Integer page, Integer size,
+                        List<TaskQueryService.TaskNode> items) {
+            this(total, page, size, items, null);
         }
     }
 }

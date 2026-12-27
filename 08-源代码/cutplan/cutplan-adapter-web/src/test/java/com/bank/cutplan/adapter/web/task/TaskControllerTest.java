@@ -19,6 +19,7 @@ import com.bank.cutplan.application.task.TaskCommandService;
 import com.bank.cutplan.application.task.TaskPageQueryService;
 import com.bank.cutplan.application.task.TaskQueryService;
 import com.bank.cutplan.application.task.TaskStructureService;
+import com.bank.cutplan.task.domain.query.TaskGroup;
 import com.bank.cutplan.task.domain.query.TaskQueryCriteria;
 import java.time.Instant;
 import java.util.List;
@@ -201,5 +202,58 @@ class TaskControllerTest {
             .andExpect(status().isOk());
         verify(pageQueryService).page(eq(1L), cap.capture());
         assertEquals(List.of("IN_PROGRESS", "DONE"), cap.getValue().filters().statuses());
+    }
+
+    @Test
+    @DisplayName("S-06d2 带 groupBy=owner：小计按同一筛选条件算并挂进响应；未带 groupBy 时 groups 为 null")
+    void groupByOwnerAttachesGroups() throws Exception {
+        when(pageQueryService.page(eq(1L), any()))
+            .thenReturn(new TaskPageQueryService.TaskPage(2, 1, 20, List.of()));
+        when(pageQueryService.groups(eq(1L), any(), eq(TaskGroup.GroupBy.OWNER)))
+            .thenReturn(List.of(TaskGroup.of(TaskGroup.GroupBy.OWNER, "7", 2, 120, 6000)));
+        ArgumentCaptor<TaskQueryCriteria> cap = ArgumentCaptor.forClass(TaskQueryCriteria.class);
+
+        mockMvc.perform(get("/api/v1/plans/1/tasks")
+                .param("ownerId", "7").param("page", "1").param("size", "20")
+                .param("groupBy", " Owner "))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.total").value(2))
+            .andExpect(jsonPath("$.data.items").isArray())
+            .andExpect(jsonPath("$.data.groups[0].key").value("7"))
+            .andExpect(jsonPath("$.data.groups[0].durationSumMinutes").value(120))
+            .andExpect(jsonPath("$.data.groups[0].progressWeightedPct").value(50));
+
+        verify(pageQueryService).groups(eq(1L), cap.capture(), eq(TaskGroup.GroupBy.OWNER));
+        // 小计与列表同一份筛选条件（分页只影响 items）
+        assertEquals(7L, cap.getValue().filters().ownerId());
+        assertEquals(20, cap.getValue().page().size());
+
+        when(pageQueryService.page(eq(1L), any()))
+            .thenReturn(new TaskPageQueryService.TaskPage(2, 1, 20, List.of()));
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("page", "1").param("size", "20"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.groups").doesNotExist());
+        verify(pageQueryService, org.mockito.Mockito.times(1)).groups(eq(1L), any(), any());
+    }
+
+    @Test
+    @DisplayName("S-06d2 非法 groupBy 400 E10001，不先打库；空库返回空 groups 数组而非 null")
+    void groupByRejectsUnknownValue() throws Exception {
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("groupBy", "priority"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E10001"));
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("groupBy", "stage,owner"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E10001"));
+        verifyNoInteractions(pageQueryService);
+
+        when(pageQueryService.page(eq(1L), any()))
+            .thenReturn(new TaskPageQueryService.TaskPage(0, null, null, List.of()));
+        when(pageQueryService.groups(eq(1L), any(), eq(TaskGroup.GroupBy.STATUS)))
+            .thenReturn(List.of());
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("groupBy", "status"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.groups").isArray())
+            .andExpect(jsonPath("$.data.groups").isEmpty());
     }
 }
