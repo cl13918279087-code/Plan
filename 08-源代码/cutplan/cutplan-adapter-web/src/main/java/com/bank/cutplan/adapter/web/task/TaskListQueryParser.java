@@ -2,6 +2,7 @@ package com.bank.cutplan.adapter.web.task;
 
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.task.domain.model.TaskStatus;
 import com.bank.cutplan.task.domain.query.TaskQueryCriteria;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -66,7 +67,12 @@ final class TaskListQueryParser {
         return new TaskQueryCriteria(filters, sort(params.get("sort")), page(params));
     }
 
-    /** 状态多选：逗号分隔，空白项丢弃；全空等同不限。 */
+    /**
+     * 状态多选：逗号分隔，空白项丢弃；全空等同不限。
+     *
+     * <p>取值必须命中 {@link TaskStatus} 枚举（大小写不敏感，归一化为枚举名）：
+     * 拼错的状态值若原样进 {@code status IN (…)} 只会静默返回空表，用户以为「没有任务」（L-95）。
+     */
     private static List<String> statuses(String raw) {
         if (raw == null || raw.isBlank()) {
             return List.of();
@@ -75,10 +81,18 @@ final class TaskListQueryParser {
         for (String part : raw.split(",")) {
             String s = part.trim();
             if (!s.isEmpty()) {
-                out.add(s);
+                out.add(status(s));
             }
         }
         return out;
+    }
+
+    private static String status(String value) {
+        try {
+            return TaskStatus.valueOf(value.toUpperCase(Locale.ROOT)).name();
+        } catch (IllegalArgumentException ex) {
+            throw bad("status", value);
+        }
     }
 
     private static Long parseLong(String name, String raw) {

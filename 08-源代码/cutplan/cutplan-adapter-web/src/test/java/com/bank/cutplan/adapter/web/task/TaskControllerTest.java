@@ -182,4 +182,24 @@ class TaskControllerTest {
             .andExpect(jsonPath("$.code").value("E10001"));
         verifyNoInteractions(pageQueryService);
     }
+
+    @Test
+    @DisplayName("S-06c2 状态取值限枚举：拼错（含列表中一项）400 E10001，不静默出空表；小写归一化")
+    void statusMustBeKnownEnum() throws Exception {
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("status", "IN_PROGRES"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E10001"));
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("status", "DONE,FINISHED"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E10001"));
+        verifyNoInteractions(pageQueryService);
+
+        when(pageQueryService.page(eq(1L), any()))
+            .thenReturn(new TaskPageQueryService.TaskPage(0, 1, 20, List.of()));
+        ArgumentCaptor<TaskQueryCriteria> cap = ArgumentCaptor.forClass(TaskQueryCriteria.class);
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("status", " in_progress ,done"))
+            .andExpect(status().isOk());
+        verify(pageQueryService).page(eq(1L), cap.capture());
+        assertEquals(List.of("IN_PROGRESS", "DONE"), cap.getValue().filters().statuses());
+    }
 }
