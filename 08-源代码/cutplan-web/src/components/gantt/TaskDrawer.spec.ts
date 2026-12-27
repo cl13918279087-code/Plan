@@ -448,4 +448,52 @@ describe('TaskDrawer', () => {
     await flushPromises()
     expect(mockSetActive).not.toHaveBeenCalled()
   })
+
+  it('选中的前置比当前任务更晚时给出方向提示，但仍可直接添加（不拦截）', async () => {
+    seed([
+      task({ taskPk: 1000, name: '准备切换脚本' }),
+      task({ taskPk: 1002, taskId: '100003', name: '回退数据库' }),
+    ])
+    const wrapper = mountDrawer()
+    expect(wrapper.find('[data-test="dep-advice"]').exists()).toBe(false)
+
+    await wrapper.find('[data-test="dep-select"]').setValue('1002')
+    const advice = wrapper.find('[data-test="dep-advice"]')
+    expect(advice.exists()).toBe(true)
+    expect(advice.text()).toContain('回退数据库')
+    expect((wrapper.find('[data-test="add-dep"]').element as HTMLButtonElement).disabled)
+      .toBe(false)
+  })
+
+  it('点「关闭建议」后方向提示消失，名称输入退回普通输入框', async () => {
+    seed([
+      task({ taskPk: 1000, name: '准备切换脚本' }),
+      task({ taskPk: 1002, taskId: '100003', name: '回退数据库' }),
+    ])
+    const wrapper = mountDrawer()
+    await wrapper.find('[data-test="dep-select"]').setValue('1002')
+    await wrapper.find('[data-test="dep-advice-off"]').trigger('click')
+
+    expect(wrapper.find('[data-test="dep-advice"]').exists()).toBe(false)
+    // 名称输入仍在（只是不再弹建议），不能因为关建议就没了输入框
+    expect(wrapper.find('[data-test="name"]').exists()).toBe(true)
+  })
+
+  it('名称建议来自本计划已有任务，点选后写进表单', async () => {
+    seed([
+      task({ taskPk: 1000, name: '切换数据库' }),
+      task({ taskPk: 1002, taskId: '100003', name: '切换应用' }),
+    ])
+    const wrapper = mountDrawer()
+    const input = wrapper.find('[data-test="name"]')
+    await input.setValue('切换')
+    const items = wrapper.findAll('[data-test="name-suggestion"]')
+    expect(items.map(i => i.text()).join('|')).toContain('切换应用')
+
+    await items[0].trigger('mousedown')
+    expect((wrapper.find('[data-test="name"]').element as HTMLInputElement).value)
+      .toContain('切换')
+    expect((wrapper.find('[data-test="name"]').element as HTMLInputElement).value)
+      .not.toBe('切换')
+  })
 })

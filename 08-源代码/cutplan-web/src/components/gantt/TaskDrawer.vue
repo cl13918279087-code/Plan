@@ -15,6 +15,9 @@ import { createDependency, removeDependency } from '@/api/schedule'
 import { patchActual, setActive, updateTask,
   type ActualAction, type ActualPatch } from '@/api/task'
 import { actualActions, validateCorrection } from '@/utils/actualView'
+import NameSuggestInput from '@/components/common/NameSuggestInput.vue'
+import { loadAdviceEnabled, loadNameHistory, rememberName, saveAdviceEnabled,
+  suggestDependencyDirection } from '@/utils/autocomplete'
 import EditLockHint from '@/components/gantt/EditLockHint.vue'
 import TaskInspectorPanel from '@/components/gantt/TaskInspectorPanel.vue'
 import TaskPathPanel from '@/components/gantt/TaskPathPanel.vue'
@@ -278,6 +281,48 @@ const predecessorOptions = computed(() => {
 
 const newPredecessorPk = ref<number | null>(null)
 
+/** 自动完成（4.22 / S-26）开关：默认开，关掉后名称建议与方向建议都不再打扰。 */
+const suggestEnabled = ref(loadAdviceEnabled())
+const nameHistory = ref<string[]>(loadNameHistory())
+
+function dismissSuggestions(): void {
+  suggestEnabled.value = false
+  saveAdviceEnabled(false)
+}
+
+/** 名称建议的候选：本计划已有任务名（快照，不随表单变）。 */
+const planTaskNames = computed<string[]>(() => {
+  const out: string[] = []
+  for (const pk of taskStore.orderedPks) {
+    const t = taskStore.get(pk)
+    if (t?.name) {
+      out.push(t.name)
+    }
+  }
+  return out
+})
+
+/**
+ * 依赖方向建议（4.22）：选完前置任务就判「是不是填反了」。
+ *
+ * <p>只提示不拦截——判据是关键词与计划时间，可能不成立；用户仍可以直接点「添加」。
+ */
+const depAdvice = computed(() => {
+  const self = task.value
+  const predPk = newPredecessorPk.value
+  if (!self || predPk === null || predPk === self.taskPk) {
+    return null
+  }
+  const pred = taskStore.get(predPk)
+  if (!pred) {
+    return null
+  }
+  return suggestDependencyDirection(
+    { name: pred.name, planStart: pred.planStart, planFinish: pred.planFinish },
+    { name: self.name, planStart: self.planStart, planFinish: self.planFinish },
+  )
+})
+
 async function addDependency(): Promise<void> {
   const self = task.value
   const predPk = newPredecessorPk.value
@@ -421,6 +466,8 @@ async function save(): Promise<void> {
     if (result && typeof result === 'object' && 'taskPk' in result) {
       taskStore.merge([result as TaskVO])
     }
+    // 起过的名字记进历史建议（下一次同类任务能少打几个字）
+    nameHistory.value = rememberName(form.value.name)
     emit('saved', t.taskPk)
     emit('close')
   } catch (e) {
@@ -487,7 +534,14 @@ function messageOf(e: unknown): string {
 
     <label class="field">
       <span class="field__label">名称</span>
-      <input v-model="form.name" class="input" type="text" maxlength="200" data-test="name">
+      <NameSuggestInput
+        v-if="suggestEnabled"
+        v-model="form.name"
+        test-id="name"
+        :plan-names="planTaskNames"
+        :history-names="nameHistory"
+      />
+      <input v-else v-model="form.name" class="input" type="text" maxlength="200" data-test="name">
     </label>
 
     <div class="field field--row">
@@ -547,6 +601,12 @@ function messageOf(e: unknown): string {
         <button class="btn" type="button" :disabled="newPredecessorPk === null"
           data-test="add-dep" @click="addDependency">添加</button>
       </div>
+      <p v-if="suggestEnabled && depAdvice && depAdvice.verdict === 'suspicious'"
+        class="deps__advice" data-test="dep-advice">
+        {{ depAdvice.message }}
+        <button class="btn btn--ghost" type="button" data-test="dep-advice-off"
+          @click="dismissSuggestions">关闭建议</button>
+      </p>
 
       <h4 class="deps__title">后继任务（{{ successors.length }}）</h4>
       <ul v-if="successors.length" class="deps__list">
@@ -794,6 +854,16 @@ function messageOf(e: unknown): string {
 .deps__add {
   display: flex;
   gap: 6px;
+}
+
+.deps__advice {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: #fff7e6;
+  border: 1px solid #ffd591;
+  font-size: 12px;
+  color: #ad4e00;
 }
 
 .drawer__foot {
