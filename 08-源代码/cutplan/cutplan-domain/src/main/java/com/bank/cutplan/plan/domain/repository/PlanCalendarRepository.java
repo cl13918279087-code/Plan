@@ -20,4 +20,21 @@ public interface PlanCalendarRepository {
 
     /** 某计划的全部日历（含计划默认日历），按 id 升序。 */
     List<PlanCalendar> findByPlan(Long planId);
+
+    /**
+     * 新建日历并回填主键（S-20b3b1：套用模板实例化要把模板的默认日历在新计划下重建）。
+     *
+     * <p>只用 {@code create} 造出来的对象 identity 为空，不落库就没有 id；
+     * 而 {@code plan.calendar_id} 要指向它，所以必须先插日历、拿回主键。
+     * {@code planId} 必须已落库（表上 {@code plan_id} 有外键指向 {@code plan}）。
+     *
+     * @param calendar   待落库日历（id 为空）
+     * @param operatorId 创建人
+     * @return 新日历主键（同时回填 {@code calendar} 的身份）
+     */
+    default long insert(PlanCalendar calendar, long operatorId) {
+        // 默认实现故意失败（同 PlanRepository.insert）：只读替身不必实现写入口，
+        // 生产实现漏掉它时必须当场炸，而不是返回 0 被当成「日历建好了」。
+        throw new UnsupportedOperationException("该实现未支持日历创建：" + getClass().getName());
+    }
 }

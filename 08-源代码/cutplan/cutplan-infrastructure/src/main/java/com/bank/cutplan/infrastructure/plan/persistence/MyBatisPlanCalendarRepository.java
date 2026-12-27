@@ -41,4 +41,18 @@ public class MyBatisPlanCalendarRepository implements PlanCalendarRepository {
         }
         return result;
     }
+
+    @Override
+    public long insert(PlanCalendar calendar, long operatorId) {
+        Objects.requireNonNull(calendar, "calendar");
+        PlanCalendarMapper.CalendarRow row = PlanCalendarMapper.CalendarRow.of(calendar);
+        int affected = mapper.insert(row, operatorId);
+        if (affected != 1 || row.id == null) {
+            // 插入未生效或未回填主键：此时 calendar_id 无法指向真实日历，必须当场报错
+            throw new IllegalStateException("日历创建未生效：affected=" + affected
+                + ", id=" + row.id);
+        }
+        calendar.restoreIdentity(row.id);
+        return row.id;
+    }
 }
