@@ -55,6 +55,18 @@ public final class PlanTemplate {
     }
 
     /**
+     * 按给定版本号重建待写行（不依赖上一版实例）。
+     *
+     * <p>上一版可能已被软删（{@code findByKeyAndVersion} 只查未删行），而版本号按含软删行取
+     * max+1，所以「拿上一版实例调 {@code nextVersion}」在软删后会找不到上一版——保存服务
+     * 只能按库给出的版本号直接重建。版本号须不小于 1。
+     */
+    public static PlanTemplate versioned(String templateKey, String templateName, int version,
+                                         String structure, String remark) {
+        return of(null, templateKey, templateName, version, structure, remark);
+    }
+
+    /**
      * 在既有模板之上追加下一版：只带新名称/结构/备注，版本号由调用方按库内最大版本 +1 给出。
      *
      * <p>不做「基于上一版复制」的默认值合并：模板行是不可变快照，合并语义（缺省字段继承哪一版）

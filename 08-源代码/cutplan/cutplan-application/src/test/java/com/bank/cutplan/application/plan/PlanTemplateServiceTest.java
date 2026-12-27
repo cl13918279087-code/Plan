@@ -1,0 +1,287 @@
+package com.bank.cutplan.application.plan;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+
+import com.bank.cutplan.plan.domain.Plan;
+import com.bank.cutplan.plan.domain.PlanCalendar;
+import com.bank.cutplan.plan.domain.PlanTemplate;
+import com.bank.cutplan.plan.domain.TemplateStructure;
+import com.bank.cutplan.plan.domain.TemplateStructureCodec;
+import com.bank.cutplan.plan.domain.WorkPeriod;
+import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
+import com.bank.cutplan.plan.domain.repository.PlanRepository;
+import com.bank.cutplan.plan.domain.repository.PlanTemplateRepository;
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.task.domain.model.Dependency;
+import com.bank.cutplan.task.domain.model.Duration;
+import com.bank.cutplan.task.domain.model.DurationUnit;
+import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.TaskId;
+import com.bank.cutplan.task.domain.model.TimeRange;
+import com.bank.cutplan.task.domain.model.WbsCode;
+import com.bank.cutplan.task.domain.repository.InMemoryDependencyRepository;
+import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DuplicateKeyException;
+
+/**
+ * 需求 V2.0 · 4.22：模板服务（导出骨架 + 保存新版本）。
+ *
+ * <p>最要命的静默错：导出时挑错日历（套用后工期整段偏移）、把已软删版本当「版本号已占到
+ * max」而拒存下一版、并发撞唯一约束漏成 500。
+ */
+class PlanTemplateServiceTest {
+
+    private static final long PLAN_ID = 8192L;
+    private static final long CAL_ID = 77L;
+    private static final Instant T0 = Instant.parse("2026-12-27T02:00:00Z");
+
+    private InMemoryTaskRepository taskRepo;
+    private InMemoryDependencyRepository depRepo;
+    private FakeCalendarRepo calendarRepo;
+    private FakeTemplateRepo templateRepo;
+    private RecordingCodec codec;
+    private PlanTemplateService service;
+
+    @BeforeEach
+    void setUp() {
+        taskRepo = new InMemoryTaskRepository();
+        depRepo = new InMemoryDependencyRepository();
+        calendarRepo = new FakeCalendarRepo();
+        templateRepo = new FakeTemplateRepo();
+        codec = new RecordingCodec();
+        PlanRepository planRepo = new FakePlanRepo(PLAN_ID, CAL_ID);
+        service = new PlanTemplateService(planRepo, taskRepo, depRepo, calendarRepo,
+            templateRepo, codec);
+    }
+
+    // ------------------------------------------------------------------ 导出
+
+    @Test
+    @DisplayName("导出：任务树/里程碑/依赖/默认日历按计划现状拼出，引用改为模板占位 ref")
+    void exportsSkeleton() {
+        taskRepo.save(task(1L, "周三割接", null, 120));
+        taskRepo.save(task(2L, "应用停机", 1L, 60));
+        Task milestone = task(3L, "上线确认", 1L, 0);
+        milestone.markMilestone(true);
+        taskRepo.save(milestone);
+        depRepo.seed(1L, PLAN_ID, 1L, 2L, 30);
+        calendarRepo.put(calendar(CAL_ID, "工作日历"));
+
+        String json = service.exportStructure(PLAN_ID);
+
+        assertThat(json).isEqualTo("{\"stub\":true}");
+        TemplateStructure s = codec.written;
+        assertThat(s.schemaVersion).isEqualTo(TemplateStructure.SCHEMA_VERSION);
+        assertThat(s.tasks).hasSize(3);
+        assertThat(s.tasks.get(0).ref).isEqualTo("T000001");
+        assertThat(s.tasks.get(0).parentRef).isNull();
+        assertThat(s.tasks.get(0).durationMinutes).isEqualTo(120);
+        assertThat(s.tasks.get(1).parentRef).isEqualTo("T000001");
+        assertThat(s.tasks.get(2).milestone).isTrue();
+        assertThat(s.tasks.get(2).durationMinutes).isZero();
+        assertThat(s.dependencies).hasSize(1);
+        assertThat(s.dependencies.get(0).fromRef).isEqualTo("T000001");
+        assertThat(s.dependencies.get(0).toRef).isEqualTo("T000002");
+        assertThat(s.dependencies.get(0).lagMinutes).isEqualTo(30);
+        assertThat(s.calendar.calName).isEqualTo("工作日历");
+        assertThat(s.calendar.dayMinutes).isEqualTo(480);
+        assertThat(s.calendar.periods).containsExactly("08:00-12:00");
+    }
+
+    @Test
+    @DisplayName("导出：计划不存在 → E20002，不去查任务也不写骨架")
+    void exportUnknownPlan() {
+        assertThatThrownBy(() -> service.exportStructure(PLAN_ID - 1))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code()).isEqualTo(ErrorCode.E20002);
+        assertThat(codec.written).isNull();
+    }
+
+    @Test
+    @DisplayName("导出：计划挂的日历已被删 → 骨架不带日历（不回落去找同计划其它日历）")
+    void exportWithDanglingCalendar() {
+        taskRepo.save(task(1L, "割接", null, 60));
+
+        service.exportStructure(PLAN_ID);
+
+        assertThat(codec.written.calendar).isNull();
+    }
+
+    // ------------------------------------------------------------------ 保存版本
+
+    @Test
+    @DisplayName("保存：模板尚无任何版本 → 第 1 版，名称与结构去空白，返回带主键的实例")
+    void savesFirstVersion() {
+        templateRepo.maxVersion = 0;
+        PlanTemplate saved = service.saveVersion("cutover", "  割接模板  ", " {\"a\":1} ",
+            "备注", 9L);
+
+        assertThat(saved.id()).isEqualTo(500L);
+        assertThat(saved.version()).isEqualTo(1);
+        assertThat(saved.templateName()).isEqualTo("割接模板");
+        assertThat(saved.structure()).isEqualTo("{\"a\":1}");
+        assertThat(templateRepo.inserted.structure()).isEqualTo("{\"a\":1}");
+    }
+
+    @Test
+    @DisplayName("保存：上一版已被软删（库内 max=2 全是删过的）→ 仍能存第 3 版，不因找不到上一版而拒存")
+    void savesNextVersionWhenPreviousSoftDeleted() {
+        templateRepo.maxVersion = 2;
+
+        PlanTemplate saved = service.saveVersion("cutover", "割接模板", "{\"a\":2}", null, 9L);
+
+        assertThat(saved.version()).isEqualTo(3);
+        assertThat(saved.id()).isEqualTo(500L);
+    }
+
+    @Test
+    @DisplayName("保存：并发撞唯一约束 → E30509（不是 500），消息点名模板与版本号")
+    void translatesDuplicateKey() {
+        templateRepo.maxVersion = 4;
+        templateRepo.duplicate = true;
+
+        BusinessException ex = catchThrowableOfType(
+            () -> service.saveVersion("cutover", "割接模板", "{\"a\":1}", null, 9L),
+            BusinessException.class);
+
+        assertThat(ex.code()).isEqualTo(ErrorCode.E30509);
+        assertThat(ex.renderMessage()).contains("cutover").contains("第 5 版");
+        assertThat(templateRepo.inserted).isNull();
+    }
+
+    @Test
+    @DisplayName("保存：骨架不是 JSON 对象 → E30509，不落库（不让数组快照进 jsonb）")
+    void rejectsNonObjectStructure() {
+        assertThatThrownBy(() -> service.saveVersion("cutover", "割接模板", "[1,2]", null, 9L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code()).isEqualTo(ErrorCode.E30509);
+        assertThat(templateRepo.inserted).isNull();
+    }
+
+    // ------------------------------------------------------------------ 测试替身
+
+    private static Task task(long pk, String name, Long parentId, int minutes) {
+        Task t = Task.create(PLAN_ID, TaskId.ofSequence((int) pk), name, parentId,
+            WbsCode.root((int) pk), (int) pk);
+        t.changeDuration(Duration.ofMinutes(minutes), DurationUnit.MINUTE);
+        t.restoreIdentity(pk, 0);
+        return t;
+    }
+
+    private static PlanCalendar calendar(long id, String name) {
+        PlanCalendar c = PlanCalendar.create(PLAN_ID, name, 480, List.of(1, 2, 3, 4, 5),
+            List.of(WorkPeriod.of("08:00", "12:00")), List.of());
+        c.restoreIdentity(id);
+        return c;
+    }
+
+    private static final class FakePlanRepo implements PlanRepository {
+
+        private final long planId;
+        private final Plan plan;
+
+        FakePlanRepo(long planId, Long calendarId) {
+            this.planId = planId;
+            this.plan = Plan.create("P-T", "模板导出计划", "B-1",
+                TimeRange.of(T0, T0.plusSeconds(86400)), calendarId);
+            this.plan.restoreIdentity(planId, com.bank.cutplan.plan.domain.PlanStatus.DRAFT, 1L);
+        }
+
+        @Override
+        public Optional<Plan> findById(Long id) {
+            return id != null && id == planId ? Optional.of(plan) : Optional.empty();
+        }
+    }
+
+    private static final class FakeCalendarRepo implements PlanCalendarRepository {
+
+        private final java.util.Map<Long, PlanCalendar> byId = new java.util.HashMap<>();
+
+        void put(PlanCalendar c) {
+            byId.put(c.id(), c);
+        }
+
+        @Override
+        public Optional<PlanCalendar> findById(Long calendarId) {
+            return Optional.ofNullable(byId.get(calendarId));
+        }
+
+        @Override
+        public List<PlanCalendar> findByPlan(Long planId) {
+            return new ArrayList<>(byId.values());
+        }
+    }
+
+    private static final class FakeTemplateRepo implements PlanTemplateRepository {
+
+        private int maxVersion;
+        private boolean duplicate;
+        private PlanTemplate inserted;
+
+        @Override
+        public Optional<PlanTemplate> findById(long id) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<PlanTemplate> findByKeyAndVersion(String templateKey, int version) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<PlanTemplate> findLatest(String templateKey) {
+            return Optional.empty();
+        }
+
+        @Override
+        public List<PlanTemplate> listLatest() {
+            return List.of();
+        }
+
+        @Override
+        public int nextVersion(String templateKey) {
+            return maxVersion + 1;
+        }
+
+        @Override
+        public PlanTemplate insert(PlanTemplate template, long operatorId) {
+            if (duplicate) {
+                throw new DuplicateKeyException("uk_plan_template_key_version");
+            }
+            inserted = template;
+            return template.withId(500L);
+        }
+
+        @Override
+        public int softDelete(long id, long operatorId) {
+            return 0;
+        }
+    }
+
+    private static final class RecordingCodec implements TemplateStructureCodec {
+
+        private TemplateStructure written;
+
+        @Override
+        public String write(TemplateStructure structure) {
+            structure.validate();
+            written = structure;
+            return "{\"stub\":true}";
+        }
+
+        @Override
+        public TemplateStructure read(String json) {
+            throw new UnsupportedOperationException("本用例只走写出方向");
+        }
+    }
+}
