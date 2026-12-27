@@ -35,6 +35,8 @@
     <flyway.version>11.20.3</flyway.version>
     <postgresql.version>42.7.15</postgresql.version>
     <archunit.version>1.2.1</archunit.version>
+    <!-- PDF 导出（需求 4.21.3）：未纳入 Spring Boot BOM，显式钉版本 -->
+    <pdfbox.version>2.0.31</pdfbox.version>
     <junit.version>5.10.2</junit.version>
     <assertj.version>3.25.3</assertj.version>
     <testcontainers.version>1.19.7</testcontainers.version>
@@ -70,6 +72,11 @@
         <groupId>org.postgresql</groupId>
         <artifactId>postgresql</artifactId>
         <version>${postgresql.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.pdfbox</groupId>
+        <artifactId>pdfbox</artifactId>
+        <version>${pdfbox.version}</version>
       </dependency>
       <dependency>
         <groupId>com.tngtech.archunit</groupId>

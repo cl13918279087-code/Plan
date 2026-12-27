@@ -47,6 +47,11 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-json</artifactId>
     </dependency>
+    <!-- PDF 导出（需求 4.21.3）：服务端渲染甘特图并内嵌中文字体 -->
+    <dependency>
+      <groupId>org.apache.pdfbox</groupId>
+      <artifactId>pdfbox</artifactId>
+    </dependency>
     <!-- 导出渲染：SXSSF 流式写 + 模板样式克隆 + 公式保持（设计 §5.9.2） -->
     <dependency>
       <groupId>org.apache.poi</groupId>
