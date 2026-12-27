@@ -25,6 +25,9 @@ import type { DragCommand } from '@/components/gantt/useDrag'
 import { createDependency } from '@/api/schedule'
 import type { TaskConflictPayload } from '@/types'
 import { moveTask, updateTask } from '@/api/task'
+import { ApiError } from '@/api/client'
+import { downloadPlanPdf } from '@/api/pdf'
+import { describePdfExportError, pdfExportSavedText } from '@/utils/pdfExportView'
 import { useEditLock } from '@/composables/useEditLock'
 import { useFormulaValues } from '@/composables/useFormulaValues'
 import { useReschedule } from '@/composables/useReschedule'
@@ -55,6 +58,43 @@ function openCalendar(): void {
 /** 切到时间线视图（S-22）：里程碑视图，同样只带 planId。 */
 function openTimeline(): void {
   void router.push({ name: 'timeline', params: { planId: props.planId } })
+}
+
+// PDF 导出（S-24c）：同步接口，没有 jobId 可轮询，所以只做「禁用 + 一行结果」。
+const pdfExporting = ref(false)
+const pdfExportTip = ref('')
+const pdfExportFailed = ref(false)
+
+/**
+ * 下载甘特图 PDF。
+ *
+ * <p>失败要按错误码给人话（见 utils/pdfExportView）：E20002 刷新、E10001 去排期、
+ * E10005 重试/找管理员。一律显示「导出失败」会让用户分不清该做什么。
+ */
+async function exportPdf(): Promise<void> {
+  if (pdfExporting.value) {
+    return
+  }
+  pdfExporting.value = true
+  pdfExportTip.value = ''
+  pdfExportFailed.value = false
+  try {
+    const file = await downloadPlanPdf(Number(props.planId))
+    const url = URL.createObjectURL(file.blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = file.fileName
+    a.click()
+    // 不撤销会一直占着这份字节，反复导出能把标签页内存撑爆
+    URL.revokeObjectURL(url)
+    pdfExportTip.value = pdfExportSavedText(file.fileName, file.blob.size)
+  } catch (e) {
+    pdfExportFailed.value = true
+    const code = e instanceof ApiError ? e.code : 'E10005'
+    pdfExportTip.value = describePdfExportError(code, e instanceof Error ? e.message : undefined)
+  } finally {
+    pdfExporting.value = false
+  }
 }
 const { columns: formulaColumns, values: formulaValues, failures: formulaFailures,
   load: loadFormulaValues } = useFormulaValues()
@@ -424,6 +464,8 @@ function onConflictCancel(): void {
       <span v-if="committing" class="muted">处理中…</span>
       <button class="secondary" data-test="open-import" @click="showImport = true">导入</button>
       <button class="secondary" data-test="open-export" @click="showExport = true">导出</button>
+      <button class="secondary" data-test="export-pdf" :disabled="pdfExporting"
+        @click="exportPdf">{{ pdfExporting ? '生成 PDF…' : '导出 PDF' }}</button>
       <button class="secondary" data-test="open-undo" @click="showUndo = true">撤销上一步</button>
       <button class="secondary" data-test="open-baseline"
         @click="showBaseline = true; showDiff = false">基线</button>
@@ -435,6 +477,8 @@ function onConflictCancel(): void {
         @click="showCustomFields = true">自定义字段</button>
       <button class="secondary" data-test="open-calendar" @click="openCalendar">日历视图</button>
       <button class="secondary" data-test="open-timeline" @click="openTimeline">时间线</button>
+      <span v-if="pdfExportTip" data-test="pdf-export-tip"
+        :class="pdfExportFailed ? 'error' : 'ok'">{{ pdfExportTip }}</span>
     </div>
 
     <TaskGroupHeaders :plan-id="planId" />
@@ -543,6 +587,11 @@ function onConflictCancel(): void {
 </template>
 
 <style scoped>
+/* PDF 导出结果一行提示：成功绿 / 失败红（.error 是全局样式） */
+.ok {
+  color: #1e8449;
+}
+
 .gantt-layout {
   display: flex;
   gap: 12px;
