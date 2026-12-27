@@ -2,8 +2,8 @@ package com.bank.cutplan.infrastructure.task.persistence;
 
 import com.bank.cutplan.task.domain.model.ConstraintType;
 import com.bank.cutplan.task.domain.model.DurationUnit;
-import com.bank.cutplan.task.domain.model.TaskStatus;
 import com.bank.cutplan.task.domain.model.TaskSnapshot;
+import com.bank.cutplan.task.domain.model.TaskStatus;
 import com.bank.cutplan.task.domain.model.WbsCode;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -103,14 +103,14 @@ public interface TaskMapper {
      * @param offset  偏移量
      */
     List<TaskRow> findPage(@Param("planId") Long planId,
-                           @Param("f") com.bank.cutplan.application.task.TaskQueryCriteria.Filters f,
+                           @Param("f") com.bank.cutplan.task.domain.query.TaskQueryCriteria.Filters f,
                            @Param("orderBy") String orderBy,
                            @Param("limit") int limit,
                            @Param("offset") int offset);
 
     /** 满足同一筛选条件的任务总数（与分页无关）。 */
     int countPage(@Param("planId") Long planId,
-                  @Param("f") com.bank.cutplan.application.task.TaskQueryCriteria.Filters f);
+                  @Param("f") com.bank.cutplan.task.domain.query.TaskQueryCriteria.Filters f);
 
     List<TaskRow> findSubtree(@Param("planId") Long planId, @Param("prefix") String prefix);
 

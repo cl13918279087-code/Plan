@@ -1,0 +1,86 @@
+package com.bank.cutplan.application.task;
+
+import com.bank.cutplan.plan.domain.repository.PlanRepository;
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.query.TaskQueryCriteria;
+import com.bank.cutplan.task.domain.query.TaskQueryPort;
+import com.bank.cutplan.task.domain.repository.TaskRepository;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * 任务列表的筛选/排序/分页查询（需求 V2.0 · 4.17.1~4.17.3，切片 S-06b）。
+ *
+ * <p>为什么不并进 {@code TaskQueryService}：那个类被甘特、导出、懒加载树共用，
+ * 改构造参数要同步 bootstrap 装配与大量用例；分页只是列表页这一条路径的需要。
+ *
+ * <p>不复用 {@code TaskQueryService.list} 做不分页回落：一旦回落，
+ * 「只传筛选不传 size」的请求会把筛选整段丢掉，页面照样出数据、只是条数不对。
+ * 唯一入口 {@link TaskQueryPort#findPage} 保证筛选与排序在任何情况下都生效。
+ */
+public class TaskPageQueryService {
+
+    private final TaskQueryPort queryPort;
+    private final TaskRepository taskRepo;
+    private final PlanRepository planRepo;
+    private final TaskQueryService queryService;
+
+    public TaskPageQueryService(TaskQueryPort queryPort, TaskRepository taskRepo,
+                                PlanRepository planRepo, TaskQueryService queryService) {
+        this.queryPort = Objects.requireNonNull(queryPort, "queryPort");
+        this.taskRepo = Objects.requireNonNull(taskRepo, "taskRepo");
+        this.planRepo = Objects.requireNonNull(planRepo, "planRepo");
+        this.queryService = Objects.requireNonNull(queryService, "queryService");
+    }
+
+    /**
+     * 列表页取数：当前页 + 满足同一筛选条件的总数（拆两次取，总不是本页条数）。
+     *
+     * @param planId   计划主键；不存在抛 E20002
+     * @param criteria 筛选/排序/分页；null 视为「不限、不分页」
+     * @return 当前页与总数；不分页时 {@code page/size} 为 null（旧客户端只读 total/items）
+     */
+    public TaskPage page(Long planId, TaskQueryCriteria criteria) {
+        if (planId == null) {
+            throw new BusinessException(ErrorCode.E20002);
+        }
+        planRepo.findById(planId).orElseThrow(() -> new BusinessException(ErrorCode.E20002));
+        TaskQueryCriteria q = criteria == null ? TaskQueryCriteria.unpaged() : criteria;
+        List<Task> rows = queryPort.findPage(planId, q);
+        int total = queryPort.countPage(planId, q);
+        List<TaskQueryService.TaskNode> items = new ArrayList<>(rows.size());
+        if (rows.isEmpty()) {
+            return new TaskPage(total, pageOf(q), sizeOf(q), items);
+        }
+        // 一次批量 IN 查询；不分页时与旧 list 同口径（同一份 hasChildren 集合）
+        Set<Long> withChildren = taskRepo.findParentIdsWithChildren(planId);
+        for (Task t : rows) {
+            items.add(queryService.toNode(t, withChildren.contains(t.id())));
+        }
+        return new TaskPage(total, pageOf(q), sizeOf(q), items);
+    }
+
+    private static Integer pageOf(TaskQueryCriteria q) {
+        return q.paged() ? q.page().page() : null;
+    }
+
+    private static Integer sizeOf(TaskQueryCriteria q) {
+        return q.paged() ? q.page().size() : null;
+    }
+
+    /**
+     * 列表页响应。{@code total} 与 {@code items} 的字段名与旧 {@code TaskList} 一致，
+     * 只增 {@code page/size}（不分页时为 null），旧客户端不受影响。
+     */
+    public record TaskPage(int total, Integer page, Integer size,
+                           List<TaskQueryService.TaskNode> items) {
+
+        public TaskPage {
+            items = items == null ? List.of() : List.copyOf(items);
+        }
+    }
+}

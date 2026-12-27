@@ -3,6 +3,7 @@ package com.bank.cutplan.application.task;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.bank.cutplan.task.domain.query.TaskQueryCriteria;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;

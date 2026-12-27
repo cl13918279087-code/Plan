@@ -1,8 +1,8 @@
 package com.bank.cutplan.infrastructure.task.persistence;
 
-import com.bank.cutplan.application.task.TaskQueryCriteria;
-import com.bank.cutplan.application.task.TaskQueryPort;
 import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.query.TaskQueryCriteria;
+import com.bank.cutplan.task.domain.query.TaskQueryPort;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;

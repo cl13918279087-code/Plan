@@ -94,7 +94,8 @@ public class TaskQueryService {
             .orElseThrow(() -> new BusinessException(ErrorCode.E20002));
     }
 
-    private TaskNode toNode(Task t, boolean hasChildren) {
+    /** 领域对象转节点视图；包内可见供 {@link TaskPageQueryService} 复用（同一份字段口径）。 */
+    TaskNode toNode(Task t, boolean hasChildren) {
         return new TaskNode(
             t.id(), t.taskId().value(), t.parentId(),
             t.wbsCode() == null ? null : t.wbsCode().value(), t.sortNo(),

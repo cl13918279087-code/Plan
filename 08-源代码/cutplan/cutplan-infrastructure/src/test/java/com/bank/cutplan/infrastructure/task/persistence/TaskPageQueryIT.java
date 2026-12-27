@@ -2,12 +2,12 @@ package com.bank.cutplan.infrastructure.task.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.bank.cutplan.application.task.TaskQueryCriteria;
 import com.bank.cutplan.task.domain.model.ChangeCause;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TaskId;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import com.bank.cutplan.task.domain.model.WbsCode;
+import com.bank.cutplan.task.domain.query.TaskQueryCriteria;
 import java.io.InputStream;
 import java.sql.Connection;
 import java.sql.DriverManager;

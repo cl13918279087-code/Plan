@@ -6,6 +6,7 @@ import com.bank.cutplan.application.task.DependencyCommandService;
 import com.bank.cutplan.application.task.EditLockService;
 import com.bank.cutplan.application.task.TaskCommandService;
 import com.bank.cutplan.application.task.TaskInspectionService;
+import com.bank.cutplan.application.task.TaskPageQueryService;
 import com.bank.cutplan.application.task.TaskPathService;
 import com.bank.cutplan.application.task.TaskQueryService;
 import com.bank.cutplan.application.task.TaskStructureService;
@@ -19,14 +20,15 @@ import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
 import com.bank.cutplan.plan.domain.repository.PlanListRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.shared.audit.AuditLogRepository;
+import com.bank.cutplan.task.domain.query.TaskQueryPort;
 import com.bank.cutplan.task.domain.repository.DependencyRepository;
 import com.bank.cutplan.task.domain.repository.EditLockStore;
 import com.bank.cutplan.task.domain.repository.TaskIdSequenceRepository;
 import com.bank.cutplan.task.domain.repository.TaskIdVoidRepository;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
 import com.bank.cutplan.task.domain.service.DurationAggregator;
-import com.bank.cutplan.task.domain.service.ProgressAggregator;
 import com.bank.cutplan.task.domain.service.HierarchyValidator;
+import com.bank.cutplan.task.domain.service.ProgressAggregator;
 import com.bank.cutplan.task.domain.service.TaskIdGenerator;
 import com.bank.cutplan.task.domain.service.WbsOrchestrator;
 import org.mybatis.spring.annotation.MapperScan;
@@ -112,6 +114,14 @@ public class TaskWiring {
     @Bean
     public TaskQueryService taskQueryService(TaskRepository taskRepo, PlanRepository planRepo) {
         return new TaskQueryService(taskRepo, planRepo);
+    }
+
+    @Bean
+    public TaskPageQueryService taskPageQueryService(TaskQueryPort queryPort,
+                                                     TaskRepository taskRepo,
+                                                     PlanRepository planRepo,
+                                                     TaskQueryService queryService) {
+        return new TaskPageQueryService(queryPort, taskRepo, planRepo, queryService);
     }
 
     @Bean

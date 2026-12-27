@@ -1,4 +1,4 @@
-package com.bank.cutplan.application.task;
+package com.bank.cutplan.task.domain.query;
 
 import java.time.Instant;
 import java.util.List;

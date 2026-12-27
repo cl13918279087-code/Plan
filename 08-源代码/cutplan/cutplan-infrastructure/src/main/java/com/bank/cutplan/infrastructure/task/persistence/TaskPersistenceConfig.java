@@ -1,6 +1,6 @@
 package com.bank.cutplan.infrastructure.task.persistence;
 
-import com.bank.cutplan.application.task.TaskQueryPort;
+import com.bank.cutplan.task.domain.query.TaskQueryPort;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.context.annotation.Bean;
