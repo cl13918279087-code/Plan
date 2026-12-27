@@ -5,7 +5,9 @@ import com.bank.cutplan.plan.domain.PlanStatus;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import java.sql.Timestamp;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
@@ -39,6 +41,20 @@ public interface PlanMapper {
         + " WHERE id = #{id} AND deleted_at IS NULL")
     int bumpVersion(@Param("id") Long id, @Param("operatorId") long operatorId);
 
+    /**
+     * 插入一行计划（S-20b3a）。
+     *
+     * <p>{@code status} 由调用方固定为 {@code DRAFT}、{@code plan_version} 写 0、
+     * {@code numbering_scope} 走表默认 {@code GLOBAL}（约束 {@code ck_plan_numbering} 只允许它）。
+     */
+    @Insert("INSERT INTO plan (plan_code, plan_name, batch_no, cutover_start, cutover_finish,"
+        + " calendar_id, status, plan_version, remark, created_by, updated_by)"
+        + " VALUES (#{row.planCode}, #{row.planName}, #{row.batchNo}, #{row.cutoverStart},"
+        + " #{row.cutoverFinish}, #{row.calendarId}, #{row.status}, #{row.planVersion},"
+        + " #{row.remark}, #{operatorId}, #{operatorId})")
+    @Options(useGeneratedKeys = true, keyProperty = "row.id", keyColumn = "id")
+    int insert(@Param("row") PlanRow row, @Param("operatorId") long operatorId);
+
     /** 扁平行载体。 */
     class PlanRow {
         public Long id;
@@ -51,6 +67,21 @@ public interface PlanMapper {
         public String status;
         public Long planVersion;
         public String remark;
+
+        /** 从聚合根取插值（仅写入口用；id 不参与插入）。 */
+        public static PlanRow of(Plan plan) {
+            PlanRow row = new PlanRow();
+            row.planCode = plan.planCode();
+            row.planName = plan.planName();
+            row.batchNo = plan.batchNo();
+            row.cutoverStart = Timestamp.from(plan.cutoverWindow().start());
+            row.cutoverFinish = Timestamp.from(plan.cutoverWindow().finish());
+            row.calendarId = plan.calendarId();
+            row.status = plan.status().name();
+            row.planVersion = plan.planVersion();
+            row.remark = plan.remark();
+            return row;
+        }
 
         public Plan toDomain() {
             Plan plan = Plan.create(planCode, planName, batchNo,

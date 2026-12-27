@@ -15,6 +15,24 @@ public interface PlanRepository {
     Optional<Plan> findById(Long planPk);
 
     /**
+     * 新建计划（S-20b3a：套用模板实例化需要一条真正的落库写入口）。
+     *
+     * <p>计划编号 {@code uk_plan_code} 是全局唯一：撞号时抛
+     * {@code BusinessException(E20005)}，不把唯一约束异常当 500 抛给调用方。
+     * 新计划一律以 {@code DRAFT} 落库（不继承模板来源计划的状态，
+     * 否则套用出一个「已归档」的新计划，任务一条也改不了）。
+     *
+     * @param plan        待落库的聚合根（id 为空）
+     * @param operatorId  创建人
+     * @return 新计划主键（同时回填 {@code plan} 的身份）
+     */
+    default long insert(Plan plan, long operatorId) {
+        // 默认实现故意失败（同 bumpVersion）：测试里的只读替身不必实现写入口，
+        // 但生产实现漏掉它时必须当场炸，而不是悄悄返回 0 被当成「建好了」。
+        throw new UnsupportedOperationException("该实现未支持计划创建：" + getClass().getName());
+    }
+
+    /**
      * 结构代次自增（依赖图变更后调用）。
      *
      * <p>只做一件事：把 {@code plan_version} 加一。它不参与任务级的乐观锁，
