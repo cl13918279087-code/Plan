@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildDependencyPath, drawDependencies, MIN_GAP, type DependencyPath } from './DependencyLayer'
 import type { Canvas2D } from './draw'
+import { PALETTE } from '@/utils/color'
 
 /**
  * 依赖线渲染验证（T-S3-06，验收：跨行跨列路径无重叠错位）。
@@ -200,5 +201,80 @@ describe('依赖层绘制', () => {
 
     expect(dashCalls).toBe(0)
     expect(texts).toHaveLength(0)
+  })
+})
+
+describe('关键依赖连线（4.13.3，S-30a2）', () => {
+  /** 记录每次 stroke/fill 当时的颜色与线宽（属性在调用时读取，事后看 ctx 分不出来）。 */
+  function styleContext(): {
+    ctx: Canvas2D
+    strokes: Array<{ color: string; width: number }>
+    fills: string[]
+  } {
+    const strokes: Array<{ color: string; width: number }> = []
+    const fills: string[] = []
+    const ctx = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      font: '',
+      textBaseline: 'middle',
+      save() { /* 忽略 */ },
+      restore() { /* 忽略 */ },
+      beginPath() { /* 忽略 */ },
+      closePath() { /* 忽略 */ },
+      moveTo() { /* 忽略 */ },
+      lineTo() { /* 忽略 */ },
+      stroke() { strokes.push({ color: String(ctx.strokeStyle), width: Number(ctx.lineWidth) }) },
+      fill() { fills.push(String(ctx.fillStyle)) },
+      fillRect() { /* 忽略 */ },
+      clearRect() { /* 忽略 */ },
+      fillText() { /* 忽略 */ },
+      strokeRect() { /* 忽略 */ },
+      measureText(t: string) { return { width: t.length * 6 } },
+      setLineDash() { /* 忽略 */ },
+      translate() { /* 忽略 */ },
+      setTransform() { /* 忽略 */ },
+      arc() { /* 忽略 */ },
+    }
+    return { ctx: ctx as unknown as Canvas2D, strokes, fills }
+  }
+
+  const normal = buildDependencyPath(
+    { x: 0, width: 100, y: 14 }, { x: 200, width: 100, y: 42 }, ROW_HEIGHT)
+  const critical: DependencyPath = {
+    ...buildDependencyPath(
+      { x: 0, width: 100, y: 42 }, { x: 200, width: 100, y: 70 }, ROW_HEIGHT),
+    critical: true,
+  }
+
+  it('关键线用关键色且线宽 2，箭头同色；普通线仍是灰细', () => {
+    const { ctx, strokes, fills } = styleContext()
+
+    drawDependencies(ctx, [normal, critical], { width: 800, height: 400, scrollTop: 0, offsetX: 0 })
+
+    expect(strokes).toContainEqual({ color: PALETTE.dependency, width: 1 })
+    expect(strokes).toContainEqual({ color: PALETTE.dependencyCritical, width: 2 })
+    // 两条依赖各一个箭头：一灰一红，数量相同
+    expect(fills.filter((c) => c === PALETTE.dependency)).toHaveLength(1)
+    expect(fills.filter((c) => c === PALETTE.dependencyCritical)).toHaveLength(1)
+  })
+
+  it('停用优先于关键：虚线灰线画，不出现红色描边', () => {
+    const { ctx, strokes } = styleContext()
+    const both: DependencyPath = { ...critical, inactive: true }
+
+    drawDependencies(ctx, [both], { width: 800, height: 400, scrollTop: 0, offsetX: 0 })
+
+    expect(strokes.every((s) => s.color === PALETTE.dependency)).toBe(true)
+    expect(strokes.some((s) => s.width === 2)).toBe(false)
+  })
+
+  it('全是普通线时只 stroke 一次（性能与旧输出不变）', () => {
+    const { ctx, strokes } = styleContext()
+
+    drawDependencies(ctx, [normal, normal], { width: 800, height: 400, scrollTop: 0, offsetX: 0 })
+
+    expect(strokes).toHaveLength(1)
   })
 })

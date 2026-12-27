@@ -42,6 +42,8 @@ export const PALETTE = {
   today: '#b3261e',
   /** 依赖线。 */
   dependency: '#8a93a5',
+  /** 关键路径上的依赖线（4.13.3）：与关键任务条同色系，线宽加倍，只在两端都关键时使用。 */
+  dependencyCritical: '#d93025',
   /** 选中框。 */
   selection: '#f0a020',
   /** 悬停高亮。 */

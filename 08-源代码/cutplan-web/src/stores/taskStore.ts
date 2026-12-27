@@ -26,6 +26,14 @@ export const useTaskStore = defineStore('task', () => {
   const conflictPks = ref(new Set<number>())
   /** 依赖：前置 pk → 后继 pk 列表（依赖线按它画）。 */
   const dependencies = ref(new Map<number, number[]>())
+  /**
+   * 关键依赖边集合（4.13.3，S-30a2）：键 `前置pk→后继pk`。
+   *
+   * <p>与 dependencies 分开存：后者是纯几何（每条依赖都画线），
+   * 前者是视觉标记。窗口是全量覆盖的，每次 setDependencies 整体重建，
+   * 否则上一次视窗的关键边会粘在新视窗的线上。
+   */
+  const criticalDependencies = ref(new Set<string>())
   /** 全部已加载任务的主键顺序（按 WBS）。 */
   const orderedPks = ref<number[]>([])
 
@@ -220,6 +228,7 @@ export const useTaskStore = defineStore('task', () => {
    */
   function setDependencies(list: GanttDependencyVO[]): void {
     const map = new Map<number, number[]>()
+    const critical = new Set<string>()
     for (const dependency of list) {
       const bucket = map.get(dependency.predecessorId)
       if (bucket) {
@@ -227,8 +236,17 @@ export const useTaskStore = defineStore('task', () => {
       } else {
         map.set(dependency.predecessorId, [dependency.successorId])
       }
+      if (dependency.isCritical === true) {
+        critical.add(depKey(dependency.predecessorId, dependency.successorId))
+      }
     }
     dependencies.value = map
+    criticalDependencies.value = critical
+  }
+
+  /** 某条依赖是否关键（缺省非关键）。 */
+  function isCriticalDep(predecessorPk: number, successorPk: number): boolean {
+    return criticalDependencies.value.has(depKey(predecessorPk, successorPk))
   }
 
   /**
@@ -276,6 +294,7 @@ export const useTaskStore = defineStore('task', () => {
     dirtyIds.value = new Set()
     conflictPks.value = new Set()
     dependencies.value = new Map()
+    criticalDependencies.value = new Set()
     orderedPks.value = []
     filterPredicate.value = null
     pageSize.value = 0
@@ -283,11 +302,16 @@ export const useTaskStore = defineStore('task', () => {
   }
 
   return {
-    byId, childrenIndex, collapsed, dirtyIds, conflictPks, dependencies, orderedPks,
+    byId, childrenIndex, collapsed, dirtyIds, conflictPks, dependencies, criticalDependencies, orderedPks,
     flatRows, rawRows, filteredRows, filteredCount, pageCount, page,
     total,
     setFilter, setPageSize, setPage,
     get, merge, rebuildIndex, loadPlan, loadGantt, loadChildren, toggle, markDirty, clearDirty,
-    setConflicts, setDependencies, reset,
+    setConflicts, setDependencies, isCriticalDep, reset,
   }
 })
+
+/** 依赖边键：前置→后继（单向，FS-only）。 */
+export function depKey(predecessorPk: number, successorPk: number): string {
+  return `${predecessorPk}→${successorPk}`
+}

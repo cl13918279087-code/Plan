@@ -174,6 +174,42 @@ describe('甘特视窗取数', () => {
     expect(store.dependencies.size).toBe(2)
   })
 
+  it('关键依赖边按窗口整体重建，旧关键边不残留；reset 清空', async () => {
+    const store = useTaskStore()
+    api.fetchGantt.mockResolvedValue(windowVO({
+      dependencies: [
+        { depId: 1, predecessorId: 1001, successorId: 1002, depType: 'FS', lagMinutes: 0,
+          isCritical: true },
+        { depId: 2, predecessorId: 1001, successorId: 1003, depType: 'FS', lagMinutes: 0 },
+      ],
+    }))
+
+    await store.loadGantt(1, '2026-12-20T00:00:00Z', '2026-12-21T00:00:00Z')
+    expect(store.isCriticalDep(1001, 1002)).toBe(true)
+    expect(store.isCriticalDep(1001, 1003)).toBe(false)
+    // 方向敏感：反过来不算
+    expect(store.isCriticalDep(1002, 1001)).toBe(false)
+
+    api.fetchGantt.mockResolvedValue(windowVO({
+      dependencies: [
+        { depId: 2, predecessorId: 1001, successorId: 1003, depType: 'FS', lagMinutes: 0 },
+      ],
+    }))
+    await store.loadGantt(1, '2026-12-20T00:00:00Z', '2026-12-21T00:00:00Z')
+    expect(store.isCriticalDep(1001, 1002)).toBe(false)
+    expect(store.criticalDependencies.size).toBe(0)
+
+    api.fetchGantt.mockResolvedValue(windowVO({
+      dependencies: [
+        { depId: 1, predecessorId: 1001, successorId: 1002, depType: 'FS', lagMinutes: 0,
+          isCritical: true },
+      ],
+    }))
+    await store.loadGantt(1, '2026-12-20T00:00:00Z', '2026-12-21T00:00:00Z')
+    store.reset()
+    expect(store.criticalDependencies.size).toBe(0)
+  })
+
   it('请求参数带上视窗与分页', async () => {
     const store = useTaskStore()
     api.fetchGantt.mockResolvedValue(windowVO())

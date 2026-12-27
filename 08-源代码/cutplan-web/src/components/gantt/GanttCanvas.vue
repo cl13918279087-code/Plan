@@ -419,7 +419,9 @@ function buildPaths(): DependencyPath[] {
         props.rowHeight)
       // 前置已停用（4.23）：线改虚线并标「前置已停用」——只看箭头看不出它不再约束后继
       const inactive = taskStore.get(predecessorPk)?.active === false
-      paths.push({ ...path, fromPk: predecessorPk, toPk: successorPk, inactive })
+      // 关键依赖（4.13.3，S-30a2）：两端都在关键路径上时线标红加粗；停用优先
+      const critical = taskStore.isCriticalDep(predecessorPk, successorPk)
+      paths.push({ ...path, fromPk: predecessorPk, toPk: successorPk, inactive, critical })
     }
   }
   return paths

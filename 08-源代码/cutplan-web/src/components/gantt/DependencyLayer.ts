@@ -48,6 +48,13 @@ export interface DependencyPath {
    * <p>缺省/undefined 视为活动——所有旧调用与旧断言输出不变。
    */
   inactive?: boolean
+  /**
+   * 关键依赖（4.13.3）：两端都在关键路径上，线用关键色且加粗。
+   *
+   * <p>缺省/undefined 视为非关键——旧调用与旧断言输出不变。
+   * 与 inactive 同时为真时停用优先（虚线灰线 + 标注，说明它已不再约束后继）。
+   */
+  critical?: boolean
 }
 
 /** 路径端点：一个任务条在某一行里的位置。 */
@@ -161,16 +168,42 @@ export interface DependenciesParams {
  */
 export function drawDependencies(ctx: Canvas2D, paths: DependencyPath[],
                                  params: DependenciesParams): void {
-  const { width, height, scrollTop, offsetX } = params
+  const { width, height } = params
   ctx.clearRect(0, 0, width, height)
-  ctx.strokeStyle = PALETTE.dependency
-  ctx.lineWidth = 1
 
-  // 活动前置的线照旧一条路径批量描边（一次 stroke，性能与旧输出都不变）
-  const activePaths = paths.filter((p) => p.inactive !== true)
+  // 四类分开：停用（虚线，优先级最高）> 关键（红粗）> 普通（灰细）
   const inactivePaths = paths.filter((p) => p.inactive === true)
+  const activePaths = paths.filter((p) => p.inactive !== true)
+  const criticalPaths = activePaths.filter((p) => p.critical === true)
+  const normalPaths = activePaths.filter((p) => p.critical !== true)
+
+  // 活动前置的线按类批量描边（每类一次 stroke，同旧输出）
+  strokeBatch(ctx, normalPaths, params, PALETTE.dependency, 1)
+  strokeBatch(ctx, criticalPaths, params, PALETTE.dependencyCritical, 2)
+
+  // 前置已停用（4.23）：虚线单独画——每条的虚线样式一样，但必须各自 stroke 才能换 dash
+  if (inactivePaths.length > 0) {
+    drawInactivePaths(ctx, inactivePaths, params)
+  }
+
+  // 箭头单独画：填充三角与描边折线不是同一个操作；关键线箭头与线同色
+  const normalArrowPaths = paths.filter(
+    (p) => !(p.inactive !== true && p.critical === true))
+  fillArrows(ctx, normalArrowPaths, params, PALETTE.dependency)
+  fillArrows(ctx, criticalPaths, params, PALETTE.dependencyCritical)
+}
+
+/** 同一颜色与线宽的一批折线一次 stroke。 */
+function strokeBatch(ctx: Canvas2D, paths: DependencyPath[], params: DependenciesParams,
+                     color: string, lineWidth: number): void {
+  if (paths.length === 0) {
+    return
+  }
+  const { scrollTop, offsetX } = params
+  ctx.strokeStyle = color
+  ctx.lineWidth = lineWidth
   ctx.beginPath()
-  for (const path of activePaths) {
+  for (const path of paths) {
     const points = path.points
     if (points.length === 0) {
       continue
@@ -181,14 +214,16 @@ export function drawDependencies(ctx: Canvas2D, paths: DependencyPath[],
     }
   }
   ctx.stroke()
+}
 
-  // 前置已停用（4.23）：虚线单独画——每条的虚线样式一样，但必须各自 stroke 才能换 dash
-  if (inactivePaths.length > 0) {
-    drawInactivePaths(ctx, inactivePaths, params)
+/** 一批路径的箭头（同一填充色）。 */
+function fillArrows(ctx: Canvas2D, paths: DependencyPath[], params: DependenciesParams,
+                    color: string): void {
+  if (paths.length === 0) {
+    return
   }
-
-  // 箭头单独画：填充三角与描边折线不是同一个操作
-  ctx.fillStyle = PALETTE.dependency
+  const { scrollTop, offsetX } = params
+  ctx.fillStyle = color
   for (const path of paths) {
     const points = path.points
     if (points.length < 2) {
@@ -204,6 +239,9 @@ function drawInactivePaths(ctx: Canvas2D, paths: DependencyPath[],
                            params: DependenciesParams): void {
   const { scrollTop, offsetX } = params
   ctx.save()
+  // 只有停用线时上面两类批量描边会跳过，颜色必须在这里自己设，不能靠前一步残留
+  ctx.strokeStyle = PALETTE.dependency
+  ctx.lineWidth = 1
   ctx.setLineDash?.([4, 3])
   for (const path of paths) {
     const points = path.points
