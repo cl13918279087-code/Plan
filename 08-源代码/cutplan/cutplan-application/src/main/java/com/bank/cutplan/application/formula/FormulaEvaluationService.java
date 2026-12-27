@@ -81,30 +81,89 @@ public class FormulaEvaluationService {
         List<Task> tasks = taskRepository.findByPlan(planId).stream()
             .filter(task -> !task.isDeleted())
             .toList();
+        Batch batch = new Batch();
+        batch.children = childrenOf(tasks);
+        batch.columns = columns;
+        batch.ordered = ordered;
+        batch.asts = asts;
+        batch.planId = planId;
+        batch.signature = signature;
+        batch.useCache = useCache;
+        // 摘要任务上存在 AGGREGATE 列时，父行的值取决于子任务（子任务一改父行就变），
+        // 而缓存键只看本行版本 → 摘要行绕过缓存，宁可重算也不吐旧数字
+        batch.hasAggregate = columns.stream().anyMatch(FormulaColumn::aggregatesOnSummary);
+        for (Task task : tasks) {
+            batch.resolve(task);
+        }
         List<FormulaRow> rows = new ArrayList<>(tasks.size());
         int failedCells = 0;
         for (Task task : tasks) {
-            String cacheKey = planId + ":" + task.id() + ":" + task.version() + ":" + signature;
-            Map<String, BigDecimal> cached = useCache ? cache.get(cacheKey) : null;
-            if (cached != null) {
-                // 只有整行无失败才进缓存，所以命中缓存的行走这里必然 failures 为空
-                rows.add(new FormulaRow(task.id(), task.taskId().value(), cached,
-                    countMissing(columns, cached), Map.of()));
-                failedCells += countMissing(columns, cached);
-                continue;
-            }
-            CellResult result = evaluateRow(task, columns, ordered, asts);
+            CellResult result = batch.computed.get(task.id());
+            // 缓存命中行只有值没有失败表；缺列数按签名口径从值表数出来，不能当 0
+            int failed = result.failures().isEmpty()
+                ? countMissing(columns, result.values()) : result.failed();
             rows.add(new FormulaRow(task.id(), task.taskId().value(), result.values(),
-                result.failed(), result.failures()));
-            failedCells += result.failed();
-            // 有失败格的行不进缓存：缓存只存值，命中后拿不到失败原因，
-            // 会把「计算失败 + 原因」静默退化成「空值」（4.20）。失败行重算代价有界。
-            if (useCache && result.failed() == 0) {
-                cache.put(cacheKey, result.values());
-            }
+                failed, result.failures()));
+            failedCells += failed;
         }
         return new FormulaEvaluationResult(columns.stream().map(FormulaColumnView::of).toList(),
             rows, failedCells);
+    }
+
+    /** 一批求值的上下文 + 自下而上求值（摘要任务的 AGGREGATE 列要读直接子任务的结果）。 */
+    private final class Batch {
+
+        private Map<Long, List<Task>> children;
+        private final Map<Long, CellResult> computed = new HashMap<>();
+        private List<FormulaColumn> columns;
+        private List<String> ordered;
+        private Map<String, FormulaAst> asts;
+        private long planId;
+        private String signature;
+        private boolean useCache;
+        private boolean hasAggregate;
+
+        private CellResult resolve(Task task) {
+            CellResult done = computed.get(task.id());
+            if (done != null) {
+                return done;
+            }
+            List<Task> kids = children.getOrDefault(task.id(), List.of());
+            for (Task kid : kids) {
+                resolve(kid);
+            }
+            boolean cacheable = useCache && !(task.isSummary() && hasAggregate);
+            String cacheKey = planId + ":" + task.id() + ":" + task.version() + ":" + signature;
+            Map<String, BigDecimal> cached = cacheable ? cache.get(cacheKey) : null;
+            CellResult result;
+            if (cached != null) {
+                // 只有整行无失败才进缓存，命中行的 failures 必为空
+                result = new CellResult(cached, Map.of());
+            } else {
+                List<CellResult> kidResults = new ArrayList<>(kids.size());
+                for (Task kid : kids) {
+                    kidResults.add(computed.get(kid.id()));
+                }
+                result = evaluateRow(task, columns, ordered, asts, kidResults);
+                // 有失败格的行不进缓存：缓存只存值，命中后拿不到失败原因，
+                // 会把「计算失败 + 原因」静默退化成「空值」（4.20）。失败行重算代价有界。
+                if (cacheable && result.failed() == 0) {
+                    cache.put(cacheKey, result.values());
+                }
+            }
+            computed.put(task.id(), result);
+            return result;
+        }
+    }
+
+    private static Map<Long, List<Task>> childrenOf(List<Task> tasks) {
+        Map<Long, List<Task>> children = new HashMap<>();
+        for (Task task : tasks) {
+            if (task.parentId() != null) {
+                children.computeIfAbsent(task.parentId(), key -> new ArrayList<>()).add(task);
+            }
+        }
+        return children;
     }
 
     private Map<String, FormulaAst> parse(List<FormulaColumn> columns) {
@@ -116,12 +175,16 @@ public class FormulaEvaluationService {
     }
 
     private CellResult evaluateRow(Task task, List<FormulaColumn> columns, List<String> ordered,
-                                   Map<String, FormulaAst> asts) {
+                                   Map<String, FormulaAst> asts, List<CellResult> kidResults) {
         Map<String, BigDecimal> values = new HashMap<>();
         Map<String, String> failures = new LinkedHashMap<>();
         Map<String, FormulaColumn> byKey = index(columns);
         for (String key : ordered) {
             FormulaColumn column = byKey.get(key);
+            if (task.isSummary() && column.aggregatesOnSummary()) {
+                evaluateAggregate(column, kidResults, values, failures);
+                continue;
+            }
             try {
                 BigDecimal value = evaluator.evaluate(asts.get(key),
                     contextOf(task, values));
@@ -133,6 +196,49 @@ public class FormulaEvaluationService {
             }
         }
         return new CellResult(Map.copyOf(values), failures);
+    }
+
+    /**
+     * 摘要任务按子任务聚合：直接子任务在该列上的值 → 按列配置的聚合方式汇总。
+     *
+     * <p>任一子任务该列失败就把父格标失败，不汇总剩下几条：少算一条的合计
+     * 看起来完全正常，是最典型的「照假数字决策」。
+     */
+    private static void evaluateAggregate(FormulaColumn column, List<CellResult> kidResults,
+                                          Map<String, BigDecimal> values,
+                                          Map<String, String> failures) {
+        String key = column.fieldKey();
+        List<BigDecimal> samples = new ArrayList<>();
+        String firstReason = null;
+        int failed = 0;
+        for (CellResult kid : kidResults) {
+            String reason = kid.failures().get(key);
+            if (reason != null) {
+                failed++;
+                if (firstReason == null) {
+                    firstReason = reason;
+                }
+                continue;
+            }
+            BigDecimal kidValue = kid.values().get(key);
+            if (kidValue == null) {
+                // 无值且无失败说明数据本身缺列：当 0 参与合计会得出偏小的假总额
+                failures.put(key, "子任务缺少列值：" + key);
+                return;
+            }
+            samples.add(kidValue);
+        }
+        if (failed > 0) {
+            failures.put(key, "子任务计算失败 " + failed + " 个：" + firstReason);
+            return;
+        }
+        FormulaAggregator.Summary summary = FormulaAggregator.summarize(
+            column.summaryAggregation(), samples, 0, column.decimals());
+        if (summary.value() == null) {
+            failures.put(key, "摘要任务没有可聚合的子任务值");
+            return;
+        }
+        values.put(key, summary.value());
     }
 
     /**

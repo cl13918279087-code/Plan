@@ -1,8 +1,10 @@
 package com.bank.cutplan.application.formula;
 
+import com.bank.cutplan.formula.domain.model.AggregationFunction;
 import com.bank.cutplan.formula.domain.model.FormulaAst;
 import com.bank.cutplan.formula.domain.model.FormulaBaseField;
 import com.bank.cutplan.formula.domain.model.FormulaColumn;
+import com.bank.cutplan.formula.domain.model.SummaryRule;
 import com.bank.cutplan.formula.domain.repository.FormulaColumnRepository;
 import com.bank.cutplan.formula.domain.service.FormulaColumnGraph;
 import com.bank.cutplan.formula.domain.service.FormulaParser;
@@ -116,7 +118,18 @@ public class FormulaColumnService {
             if (expression == null || expression.isBlank()) {
                 throw new BusinessException(ErrorCode.E30502, "空表达式");
             }
+            // 摘要取值规则与聚合方式：非法值一律 E10001，不静默回落成 SELF/SUM
+            SummaryRule.parse(command.summaryRule());
+            parseAggregation(command.summaryAggregation());
         }
+    }
+
+    /** 聚合方式解析：null/空白按缺省 SUM，非法值抛 E10001。 */
+    private static AggregationFunction parseAggregation(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return AggregationFunction.SUM;
+        }
+        return AggregationFunction.parse(raw);
     }
 
     private Map<String, FormulaAst> parseAll(List<FormulaColumnCommand> commands) {
@@ -152,7 +165,9 @@ public class FormulaColumnService {
         for (int i = 0; i < commands.size(); i++) {
             FormulaColumnCommand command = commands.get(i);
             columns.add(new FormulaColumn(null, planId, command.fieldKey(), command.fieldName(),
-                command.expression(), command.decimals(), i, 1));
+                command.expression(), command.decimals(), i, 1,
+                SummaryRule.parse(command.summaryRule()),
+                parseAggregation(command.summaryAggregation())));
         }
         return columns;
     }

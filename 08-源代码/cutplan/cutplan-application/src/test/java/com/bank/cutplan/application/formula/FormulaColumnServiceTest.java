@@ -8,7 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.bank.cutplan.formula.domain.model.AggregationFunction;
 import com.bank.cutplan.formula.domain.model.FormulaColumn;
+import com.bank.cutplan.formula.domain.model.SummaryRule;
 import com.bank.cutplan.formula.domain.repository.FormulaColumnRepository;
 import com.bank.cutplan.plan.domain.Plan;
 import com.bank.cutplan.plan.domain.PlanStatus;
@@ -176,6 +178,40 @@ class FormulaColumnServiceTest {
         assertTrue(result.columns().isEmpty());
     }
 
+    @Test
+    @DisplayName("摘要取值规则逐列保存：AGGREGATE 列透出规则与聚合方式，未填的列回落 SELF+SUM")
+    void savesSummaryRulePerColumn() {
+        service.save(PLAN_ID, List.of(
+            new FormulaColumnCommand("agg", "聚合列", "1+1", 2, "aggregate", "avg"),
+            command("own", "自身列", "2+2", 0)), OPERATOR);
+
+        List<FormulaColumnView> views = service.list(PLAN_ID);
+
+        assertThat(views.get(0).summaryRule()).isEqualTo(SummaryRule.AGGREGATE);
+        assertThat(views.get(0).summaryAggregation()).isEqualTo(AggregationFunction.AVG);
+        assertThat(views.get(1).summaryRule()).isEqualTo(SummaryRule.SELF);
+        assertThat(views.get(1).summaryAggregation()).isEqualTo(AggregationFunction.SUM);
+    }
+
+    @Test
+    @DisplayName("摘要取值规则非法值报 E10001，不静默回落成 SELF")
+    void rejectsInvalidSummaryRule() {
+        assertThatThrownBy(() -> service.save(PLAN_ID, List.of(
+            new FormulaColumnCommand("agg", "聚合列", "1+1", 0, "SUM", null)), OPERATOR))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E10001);
+        assertThat(repository.findFormulaColumns(PLAN_ID)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("摘要聚合方式非法值报 E10001，不静默回落成 SUM")
+    void rejectsInvalidSummaryAggregation() {
+        assertThatThrownBy(() -> service.save(PLAN_ID, List.of(
+            new FormulaColumnCommand("agg", "聚合列", "1+1", 0, "AGGREGATE", "MEDIAN")), OPERATOR))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E10001);
+    }
+
     private static FormulaColumnCommand command(String key, String name, String expr, int decimals) {
         return new FormulaColumnCommand(key, name, expr, decimals);
     }
@@ -206,7 +242,8 @@ class FormulaColumnServiceTest {
                 int version = old == null ? 1 : old.formulaVersion();
                 next.put(columns.get(i).fieldKey(), new FormulaColumn(id, planId,
                     columns.get(i).fieldKey(), columns.get(i).fieldName(),
-                    columns.get(i).formulaExpr(), columns.get(i).decimals(), i, version));
+                    columns.get(i).formulaExpr(), columns.get(i).decimals(), i, version,
+                    columns.get(i).summaryRule(), columns.get(i).summaryAggregation()));
             }
             store.clear();
             store.putAll(next);

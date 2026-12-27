@@ -14,9 +14,25 @@ package com.bank.cutplan.formula.domain.model;
  * @param decimals       结果小数位，0~2
  * @param sortNo         展示顺序，0 起连续
  * @param formulaVersion 表达式版本，表达式变更时自增，用于结果缓存失效
+ * @param summaryRule    摘要任务取值规则（缺省 SELF）
+ * @param summaryAggregation 摘要任务聚合方式（summaryRule=AGGREGATE 时生效，缺省 SUM）
  */
 public record FormulaColumn(Long id, long planId, String fieldKey, String fieldName,
-                            String formulaExpr, int decimals, int sortNo, int formulaVersion) {
+                            String formulaExpr, int decimals, int sortNo, int formulaVersion,
+                            SummaryRule summaryRule,
+                            AggregationFunction summaryAggregation) {
+
+    /** 紧凑构造：规则与聚合方式为空时回落缺省（存量快照/旧行读回）。 */
+    public FormulaColumn {
+        summaryRule = SummaryRule.orDefault(summaryRule);
+        summaryAggregation = summaryAggregation == null
+            ? AggregationFunction.SUM : summaryAggregation;
+    }
+
+    /** 摘要任务上是否对子任务聚合。 */
+    public boolean aggregatesOnSummary() {
+        return summaryRule == SummaryRule.AGGREGATE;
+    }
 
     /** 列键最大长度，与 {@code meta_custom_field.field_key varchar(50)} 一致。 */
     public static final int MAX_KEY_LENGTH = 50;

@@ -100,6 +100,32 @@ class FormulaColumnControllerTest {
     }
 
     @Test
+    @DisplayName("保存：摘要取值规则逐列透传；未传的列保持 null 由应用层回落 SELF")
+    void passesSummaryRuleThrough() throws Exception {
+        when(columnService.save(eq(7L), anyList(), eq(5001L))).thenReturn(
+            new FormulaColumnSaveResult(List.of(view(1L, "agg", 2)), null));
+
+        mockMvc.perform(put("/api/v1/plans/7/formula-columns")
+                .header("X-User-Id", "5001")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"columns\":["
+                    + "{\"fieldKey\":\"agg\",\"fieldName\":\"A\",\"expression\":\"1+1\","
+                    + "\"decimals\":2,\"summaryRule\":\"AGGREGATE\","
+                    + "\"summaryAggregation\":\"MAX\"},"
+                    + "{\"fieldKey\":\"own\",\"fieldName\":\"B\",\"expression\":\"2+2\"}]}"))
+            .andExpect(status().isOk());
+
+        ArgumentCaptor<List<FormulaColumnCommand>> captor = ArgumentCaptor.forClass(List.class);
+        verify(columnService).save(eq(7L), captor.capture(), eq(5001L));
+        List<FormulaColumnCommand> sent = captor.getValue();
+        org.assertj.core.api.Assertions.assertThat(sent.get(0).summaryRule())
+            .isEqualTo("AGGREGATE");
+        org.assertj.core.api.Assertions.assertThat(sent.get(0).summaryAggregation())
+            .isEqualTo("MAX");
+        org.assertj.core.api.Assertions.assertThat(sent.get(1).summaryRule()).isNull();
+    }
+
+    @Test
     @DisplayName("A-18 保存：不带身份头按 0 传下去，由应用层决定拒还是拒")
     void savesWithZeroOperatorWhenHeaderMissing() throws Exception {
         when(columnService.save(eq(7L), anyList(), eq(0L)))

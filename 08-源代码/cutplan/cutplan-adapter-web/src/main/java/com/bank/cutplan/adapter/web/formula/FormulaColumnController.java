@@ -128,11 +128,12 @@ public class FormulaColumnController {
     }
 
         /** 单列配置。 */
-        public record Item(String fieldKey, String fieldName, String expression, Integer decimals) {
+        public record Item(String fieldKey, String fieldName, String expression, Integer decimals,
+                           String summaryRule, String summaryAggregation) {
 
             FormulaColumnCommand toCommand() {
                 return new FormulaColumnCommand(fieldKey, fieldName, expression,
-                    decimals == null ? 0 : decimals);
+                    decimals == null ? 0 : decimals, summaryRule, summaryAggregation);
             }
         }
     }

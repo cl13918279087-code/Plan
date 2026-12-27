@@ -1,6 +1,8 @@
 package com.bank.cutplan.infrastructure.formula.persistence;
 
+import com.bank.cutplan.formula.domain.model.AggregationFunction;
 import com.bank.cutplan.formula.domain.model.FormulaColumn;
+import com.bank.cutplan.formula.domain.model.SummaryRule;
 import com.bank.cutplan.formula.domain.repository.FormulaColumnRepository;
 import com.bank.cutplan.infrastructure.formula.persistence.FormulaColumnMapper.FormulaColumnRow;
 import java.util.ArrayList;
@@ -74,10 +76,22 @@ public class MyBatisFormulaColumnRepository implements FormulaColumnRepository {
         return findFormulaColumns(planId);
     }
 
+    /**
+     * 列签名是否变化（表达式/小数位/摘要取值规则/聚合方式）。
+     *
+     * <p>摘要规则也进签名：规则从 SELF 改 AGGREGATE，列值整列都会变，
+     * 不 +1 版本会让缓存继续吐旧口径的数字。
+     */
     private static boolean expressionChanged(FormulaColumnRow old, FormulaColumn column) {
         int oldDecimals = old.getDecimals() == null ? 0 : old.getDecimals();
+        String oldRule = old.getSummaryRule() == null ? SummaryRule.DEFAULT.name()
+            : old.getSummaryRule();
+        String oldAgg = old.getSummaryAggregation() == null ? AggregationFunction.SUM.name()
+            : old.getSummaryAggregation();
         return !old.getFormulaExpr().equals(column.formulaExpr())
-            || oldDecimals != column.decimals();
+            || oldDecimals != column.decimals()
+            || !oldRule.equals(column.summaryRule().name())
+            || !oldAgg.equals(column.summaryAggregation().name());
     }
 
     private static FormulaColumnRow toRow(long planId, FormulaColumn column, int sortNo) {
@@ -90,6 +104,8 @@ public class MyBatisFormulaColumnRepository implements FormulaColumnRepository {
         row.setDecimals(column.decimals());
         row.setSortNo(sortNo);
         row.setFormulaVersion(column.formulaVersion());
+        row.setSummaryRule(SummaryRule.orDefault(column.summaryRule()).name());
+        row.setSummaryAggregation(column.summaryAggregation().name());
         return row;
     }
 
@@ -98,6 +114,10 @@ public class MyBatisFormulaColumnRepository implements FormulaColumnRepository {
             row.getFieldName(), row.getFormulaExpr(),
             row.getDecimals() == null ? 0 : row.getDecimals(),
             row.getSortNo() == null ? 0 : row.getSortNo(),
-            row.getFormulaVersion() == null ? 1 : row.getFormulaVersion());
+            row.getFormulaVersion() == null ? 1 : row.getFormulaVersion(),
+            row.getSummaryRule() == null ? SummaryRule.DEFAULT
+                : SummaryRule.parse(row.getSummaryRule()),
+            row.getSummaryAggregation() == null ? AggregationFunction.SUM
+                : AggregationFunction.parse(row.getSummaryAggregation()));
     }
 }

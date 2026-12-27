@@ -2,7 +2,9 @@ package com.bank.cutplan.infrastructure.formula.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.bank.cutplan.formula.domain.model.AggregationFunction;
 import com.bank.cutplan.formula.domain.model.FormulaColumn;
+import com.bank.cutplan.formula.domain.model.SummaryRule;
 import com.bank.cutplan.infrastructure.support.PostgresTestSupport;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -79,7 +81,7 @@ class FormulaColumnRepositoryIT {
 
     private static FormulaColumn column(String key, String name, String expr, int decimals,
                                         int sortNo) {
-        return new FormulaColumn(null, PLAN_ID, key, name, expr, decimals, sortNo, 1);
+        return new FormulaColumn(null, PLAN_ID, key, name, expr, decimals, sortNo, 1, null, null);
     }
 
     @Test
@@ -103,7 +105,7 @@ class FormulaColumnRepositoryIT {
         FormulaColumn before = repo.findFormulaColumns(PLAN_ID).get(0);
 
         repo.replaceFormulaColumns(PLAN_ID, List.of(
-            new FormulaColumn(null, PLAN_ID, "total", "新标题", "a+b", 0, 1, 1)), OPERATOR);
+            new FormulaColumn(null, PLAN_ID, "total", "新标题", "a+b", 0, 1, 1, null, null)), OPERATOR);
         FormulaColumn after = repo.findFormulaColumns(PLAN_ID).get(0);
 
         assertThat(after.id()).isEqualTo(before.id());
@@ -117,12 +119,12 @@ class FormulaColumnRepositoryIT {
         repo.replaceFormulaColumns(PLAN_ID, List.of(column("total", "合计", "a+b", 0, 1)), OPERATOR);
 
         repo.replaceFormulaColumns(PLAN_ID, List.of(
-            new FormulaColumn(null, PLAN_ID, "total", "合计", "a-b", 0, 1, 1)), OPERATOR);
+            new FormulaColumn(null, PLAN_ID, "total", "合计", "a-b", 0, 1, 1, null, null)), OPERATOR);
         assertThat(repo.findFormulaColumns(PLAN_ID).get(0).formulaVersion()).isEqualTo(2);
 
         // 只改小数位也算「表达式语义变了」（DDL 限制 decimals 0..2）
         repo.replaceFormulaColumns(PLAN_ID, List.of(
-            new FormulaColumn(null, PLAN_ID, "total", "合计", "a-b", 2, 1, 2)), OPERATOR);
+            new FormulaColumn(null, PLAN_ID, "total", "合计", "a-b", 2, 1, 2, null, null)), OPERATOR);
         assertThat(repo.findFormulaColumns(PLAN_ID).get(0).formulaVersion()).isEqualTo(3);
     }
 
@@ -156,6 +158,48 @@ class FormulaColumnRepositoryIT {
         repo.replaceFormulaColumns(PLAN_ID, List.of(), OPERATOR);
 
         assertThat(repo.findFormulaColumns(PLAN_ID)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("摘要取值规则往返：AGGREGATE/AVG 落库后读回一致，改规则推版本")
+    void roundTripsSummaryRuleAndBumpsVersionOnRuleChange() {
+        FormulaColumn aggregate = new FormulaColumn(null, PLAN_ID, "total", "合计", "a+b", 2, 1,
+            1, SummaryRule.AGGREGATE, AggregationFunction.AVG);
+
+        repo.replaceFormulaColumns(PLAN_ID, List.of(aggregate), OPERATOR);
+        FormulaColumn saved = repo.findFormulaColumns(PLAN_ID).get(0);
+        assertThat(saved.summaryRule()).isEqualTo(SummaryRule.AGGREGATE);
+        assertThat(saved.summaryAggregation()).isEqualTo(AggregationFunction.AVG);
+        assertThat(saved.formulaVersion()).isEqualTo(1);
+
+        // 只把规则改回 SELF：表达式没变，但整列结果口径变了，必须 +1 让缓存失效
+        FormulaColumn self = new FormulaColumn(null, PLAN_ID, "total", "合计", "a+b", 2, 1,
+            1, SummaryRule.SELF, AggregationFunction.AVG);
+        repo.replaceFormulaColumns(PLAN_ID, List.of(self), OPERATOR);
+
+        FormulaColumn after = repo.findFormulaColumns(PLAN_ID).get(0);
+        assertThat(after.summaryRule()).isEqualTo(SummaryRule.SELF);
+        assertThat(after.formulaVersion()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("迁移缺省值：旧行未写规则时读成 SELF + SUM")
+    void legacyRowDefaultsToSelf() throws Exception {
+        try (Connection c = DriverManager.getConnection(PostgresTestSupport.url(),
+            PostgresTestSupport.username(), PostgresTestSupport.password());
+             Statement st = c.createStatement()) {
+            st.execute("INSERT INTO meta_custom_field (plan_id, field_key, field_name,"
+                + " field_type, field_scope, formula_expr, decimals, sort_no,"
+                + " formula_version, created_by, updated_by)"
+                + " VALUES (" + PLAN_ID + ", 'legacy', '存量', 'FORMULA', 'PLAN', 'a+b', 1, 1,"
+                + " 3, 0, 0)");
+        }
+
+        FormulaColumn legacy = repo.findFormulaColumns(PLAN_ID).get(0);
+
+        assertThat(legacy.summaryRule()).isEqualTo(SummaryRule.SELF);
+        assertThat(legacy.summaryAggregation()).isEqualTo(AggregationFunction.SUM);
+        assertThat(legacy.formulaVersion()).isEqualTo(3);
     }
 
     @Test

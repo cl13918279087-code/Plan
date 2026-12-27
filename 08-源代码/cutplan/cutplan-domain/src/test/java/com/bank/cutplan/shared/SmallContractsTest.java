@@ -106,7 +106,7 @@ class SmallContractsTest {
     @Test
     @DisplayName("跨层 DTO 可构造且带全字段：公式列 / 出箱消息 / 导出结果 / 计划摘要")
     void transportRecords() {
-        FormulaColumn column = new FormulaColumn(1L, 9L, "total", "合计", "sum(a,b)", 2, 3, 7);
+        FormulaColumn column = new FormulaColumn(1L, 9L, "total", "合计", "sum(a,b)", 2, 3, 7, null, null);
         assertThat(column.fieldKey()).isEqualTo("total");
         assertThat(column.formulaVersion()).isEqualTo(7);
 

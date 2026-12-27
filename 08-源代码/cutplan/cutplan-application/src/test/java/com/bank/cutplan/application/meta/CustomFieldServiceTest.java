@@ -62,7 +62,7 @@ class CustomFieldServiceTest {
     }
 
     private static FormulaColumn formula(String key, String expr) {
-        return new FormulaColumn(null, PLAN_ID, key, "公式-" + key, expr, 0, 0, 1);
+        return new FormulaColumn(null, PLAN_ID, key, "公式-" + key, expr, 0, 0, 1, null, null);
     }
 
     // ------------------------------------------------------------ 新建
