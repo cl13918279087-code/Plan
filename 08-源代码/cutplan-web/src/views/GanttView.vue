@@ -19,6 +19,8 @@ import CustomFieldPanel from '@/components/common/CustomFieldPanel.vue'
 import ReportPanel from '@/components/common/ReportPanel.vue'
 import FilterToolbar from '@/components/common/FilterToolbar.vue'
 import TaskGroupHeaders from '@/components/tree/TaskGroupHeaders.vue'
+import GanttLegend from '@/components/gantt/GanttLegend.vue'
+import { loadLegendVisible, saveLegendVisible } from '@/utils/ganttLegend'
 import { useGanttStore } from '@/stores/ganttStore'
 import { useTaskStore } from '@/stores/taskStore'
 import type { DragCommand } from '@/components/gantt/useDrag'
@@ -98,6 +100,13 @@ async function exportPdf(): Promise<void> {
 }
 const { columns: formulaColumns, values: formulaValues, failures: formulaFailures,
   load: loadFormulaValues } = useFormulaValues()
+
+// 甘特图例（S-30a3）：开关存 localStorage，存不下也照常切换界面
+const legendVisible = ref(loadLegendVisible())
+function toggleLegend(): void {
+  legendVisible.value = !legendVisible.value
+  saveLegendVisible(legendVisible.value)
+}
 const treeList = ref<InstanceType<typeof VirtualList> | null>(null)
 /** 任务树量到的公式列布局（S-19c2c）：汇总行按它定位，与树列对齐 */
 const treeColumnLayout = ref<TreeColumnLayout | null>(null)
@@ -477,9 +486,13 @@ function onConflictCancel(): void {
         @click="showCustomFields = true">自定义字段</button>
       <button class="secondary" data-test="open-calendar" @click="openCalendar">日历视图</button>
       <button class="secondary" data-test="open-timeline" @click="openTimeline">时间线</button>
+      <button class="secondary" data-test="toggle-legend" @click="toggleLegend">
+        {{ legendVisible ? '隐藏图例' : '显示图例' }}</button>
       <span v-if="pdfExportTip" data-test="pdf-export-tip"
         :class="pdfExportFailed ? 'error' : 'ok'">{{ pdfExportTip }}</span>
     </div>
+
+    <GanttLegend :visible="legendVisible" @close="toggleLegend" />
 
     <TaskGroupHeaders :plan-id="planId" />
 
