@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { fetchChildren, fetchGantt, fetchPlanTasks } from '@/api/task'
+import { fetchChildren, fetchGantt, fetchPlanTaskPage, fetchPlanTasks } from '@/api/task'
 import { attachOrphans, residualFilter } from '@/utils/taskServerFilter'
 import type { GanttDependencyVO, TaskVO } from '@/types'
 
@@ -94,10 +94,29 @@ export const useTaskStore = defineStore('task', () => {
 
   /** 当前页码条数上限（工具条展示「第 x / y 页」用）。 */
   const pageCount = computed<number>(() =>
-    (pageSize.value > 0 ? Math.max(1, Math.ceil(filteredRows.value.length / pageSize.value)) : 1))
+    (pageSize.value > 0 ? Math.max(1, Math.ceil(hitCount.value / pageSize.value)) : 1))
+
+  /**
+   * 服务端分页态（S-30b3）：本批行只是服务端**一页**，命中总数由服务端给。
+   *
+   * <p>null = 本地态（全量已载，命中数由本地投影算）。数字 = 服务端态。
+   * 不能拿本地行数冒充命中数：分页时手里只有一页，算出来永远是「命中 ≤ 每页条数」。
+   */
+  const serverTotal = ref<number | null>(null)
+
+  /** 命中条数（分页前）：服务端态取服务端 total，本地态取本地投影行数。 */
+  const hitCount = computed<number>(() =>
+    serverTotal.value !== null ? serverTotal.value : filteredRows.value.length)
+
+  /** 是否服务端分页（本地不能再切页，否则切出来的是「一页里的一小块」）。 */
+  const serverPaged = computed<boolean>(() => serverTotal.value !== null && pageSize.value > 0)
 
   /** 当前展开状态下的可见行顺序（派生；已套用筛选与分页）。 */
   const flatRows = computed<number[]>(() => {
+    if (serverPaged.value) {
+      // 行已经是服务端切好的一页，本地再 slice 会把行切掉且越翻越空
+      return filteredRows.value
+    }
     if (pageSize.value <= 0) {
       return filteredRows.value
     }
@@ -107,8 +126,18 @@ export const useTaskStore = defineStore('task', () => {
     return filteredRows.value.slice(from, from + pageSize.value)
   })
 
-  /** 过滤后总条数（分页前）。 */
-  const filteredCount = computed<number>(() => filteredRows.value.length)
+  /** 过滤后总条数（分页前）。
+   *
+   * <p>服务端态且没有本地残余条件（关键词/非法数字）时取服务端 total；
+   * 有残余条件时只能数本页——关键词仍在本地滤波，服务端 total 不包含它，
+   * 拿 total 当「命中」会把没通过关键词的行也算进去。此为本页内口径（已知缺口，见切片文档（S-30b3）。
+   */
+  const filteredCount = computed<number>(() => {
+    if (serverTotal.value !== null && filterPredicate.value === null) {
+      return serverTotal.value
+    }
+    return filteredRows.value.length
+  })
 
   /** 设置筛选谓词；条件变了页码必须回到第一页。 */
   function setFilter(pred: ((task: TaskVO) => boolean) | null): void {
@@ -116,7 +145,14 @@ export const useTaskStore = defineStore('task', () => {
     page.value = 0
   }
 
-  /** 设置每页条数（0 = 不分页）。 */
+  /** 当前服务端筛选条件（不带 page/size；翻页时拼上）。 */
+  let serverPageParams: Record<string, string> = {}
+
+  /** 设置每页条数（0 = 不分页）。
+   *
+   * <p>服务端态下每页条数变了必须重取（否则手里那页的条数和新页宽对不上，页码也算错）——
+   * 由控制器把 size 算进参数指纹触发 loadPlanServer，不在这里自发请求（避免一次改动两个请求）。
+   */
   function setPageSize(size: number): void {
     pageSize.value = size > 0 ? Math.floor(size) : 0
     page.value = 0
@@ -127,11 +163,51 @@ export const useTaskStore = defineStore('task', () => {
     if (!Number.isFinite(next)) {
       return
     }
-    page.value = Math.min(Math.max(0, Math.floor(next)), pageCount.value - 1)
+    const target = serverPaged.value
+      ? Math.min(Math.max(0, Math.floor(next)), Math.max(0, pageCount.value - 1))
+      : Math.min(Math.max(0, Math.floor(next)), pageCount.value - 1)
+    if (serverPaged.value) {
+      if (target === page.value) {
+        return
+      }
+      page.value = target
+      void requestServerPage(target)
+      return
+    }
+    page.value = target
   }
 
-  /** 任务总数（派生）。 */
-  const total = computed(() => byId.value.size)
+  /**
+   * 服务端取一页（S-30b3）。
+   *
+   * <p>只换行，不动 `pageSize`（否则会回头再触发一次重取，翻页打成死循环）。
+   * 晚到响应丢弃：快速连点翻页时后发先至会把旧页盖回来。
+   */
+  async function requestServerPage(target: number): Promise<void> {
+    if (currentPlanId === null || pageSize.value <= 0) {
+      return
+    }
+    serverSeq += 1
+    const mine = serverSeq
+    const resp = await fetchPlanTaskPage(currentPlanId, {
+      ...serverPageParams,
+      page: String(target + 1),
+      size: String(pageSize.value),
+    })
+    if (mine !== serverSeq) {
+      return
+    }
+    const rows = attachOrphans(resp.items)
+    byId.value = new Map(rows.map((t) => [t.taskPk, t]))
+    orderedPks.value = rows.map((t) => t.taskPk)
+    rebuildIndex()
+    serverTotal.value = resp.total
+    page.value = target
+  }
+
+  /** 任务总数（派生）：服务端态取服务端 total（手里只有一页，数本页会永远 ≤ 页宽）。 */
+  const total = computed(() =>
+    (serverTotal.value !== null ? serverTotal.value : byId.value.size))
 
   /** 按主键取任务。 */
   function get(pk: number): TaskVO | undefined {
@@ -167,11 +243,17 @@ export const useTaskStore = defineStore('task', () => {
     childrenIndex.value = index
   }
 
+  /** 当前计划 id（服务端翻页要重复带上）。 */
+  let currentPlanId: number | null = null
+
   /** 加载整棵计划（一次性取全，供甘特与表格使用）。 */
   async function loadPlan(planId: number): Promise<void> {
+    currentPlanId = planId
     const tasks = await fetchPlanTasks(planId)
     byId.value = new Map(tasks.map((t) => [t.taskPk, t]))
     orderedPks.value = tasks.map((t) => t.taskPk)
+    serverTotal.value = null
+    serverPageParams = {}
     rebuildIndex()
   }
 
@@ -182,19 +264,38 @@ export const useTaskStore = defineStore('task', () => {
    * 晚到的响应必须丢弃（条件改得快时后发先至会把旧结果盖回去）。
    */
   let serverSeq = 0
+  /**
+   * 服务端筛选取数（S-30b）：带 params 只拿**一页扁平行**。
+   *
+   * <p>三条硬约束：父缺的行挂虚拟根（否则一行不显示）；关键词/非法数字留在本地残余过滤；
+   * 晚到的响应必须丢弃（条件改得快时后发先至会把旧结果盖回去）。
+   *
+   * <p>`extra`（S-30b3）：「仅看链路」这类本地谓词，与残余过滤 and 合成同一个谓词，
+   * 服务端态下不能被直接跳过（否则勾着里程碑再看链路，链路失效也不报错）。
+   * 翻页重取时沿用同一次 loadPlanServer 的谓词。
+   */
   async function loadPlanServer(planId: number, params: Record<string, string>,
-                                kw = '', ownerId = '', stageId = ''): Promise<void> {
+                                kw = '', ownerId = '', stageId = '',
+                                extra: ((t: TaskVO) => boolean) | null = null): Promise<void> {
+    currentPlanId = planId
     serverSeq += 1
     const mine = serverSeq
-    const tasks = await fetchPlanTasks(planId, params)
+    const size = pageSize.value
+    const pageParam: Record<string, string> = size > 0 ? { page: '1', size: String(size) } : {}
+    const resp = await fetchPlanTaskPage(planId, { ...params, ...pageParam })
     if (mine !== serverSeq) {
       return
     }
-    const rows = attachOrphans(tasks)
+    const rows = attachOrphans(resp.items)
     byId.value = new Map(rows.map((t) => [t.taskPk, t]))
     orderedPks.value = rows.map((t) => t.taskPk)
     rebuildIndex()
-    filterPredicate.value = residualFilter(kw, ownerId, stageId)
+    const residual = residualFilter(kw, ownerId, stageId)
+    filterPredicate.value = extra === null
+      ? residual
+      : (t: TaskVO) => extra(t) && (residual === null || residual(t))
+    serverTotal.value = resp.total
+    serverPageParams = { ...params }
     page.value = 0
   }
 
@@ -323,12 +424,16 @@ export const useTaskStore = defineStore('task', () => {
     filterPredicate.value = null
     pageSize.value = 0
     page.value = 0
+    serverTotal.value = null
+    serverPageParams = {}
+    currentPlanId = null
+    serverSeq += 1
   }
 
   return {
     byId, childrenIndex, collapsed, dirtyIds, conflictPks, dependencies, criticalDependencies, orderedPks,
     flatRows, rawRows, filteredRows, filteredCount, pageCount, page,
-    total,
+    total, serverTotal, hitCount, serverPaged,
     setFilter, setPageSize, setPage,
     get, merge, rebuildIndex, loadPlan, loadPlanServer, loadGantt, loadChildren, toggle,
     markDirty, clearDirty,

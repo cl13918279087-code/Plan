@@ -11,7 +11,7 @@ import type { GanttTaskVO, GanttWindowVO } from '@/types'
  * 现场分不出来。这里把它钉死。
  */
 
-const api = vi.hoisted(() => ({ fetchGantt: vi.fn(), fetchPlanTasks: vi.fn() }))
+const api = vi.hoisted(() => ({ fetchGantt: vi.fn(), fetchPlanTasks: vi.fn(), fetchPlanTaskPage: vi.fn() }))
 
 vi.mock('@/api/task', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/task')>()
@@ -19,6 +19,7 @@ vi.mock('@/api/task', async (importOriginal) => {
     ...actual,
     fetchGantt: api.fetchGantt,
     fetchPlanTasks: api.fetchPlanTasks,
+    fetchPlanTaskPage: api.fetchPlanTaskPage,
   }
 })
 
@@ -230,11 +231,11 @@ describe('服务端筛选取数 loadPlanServer', () => {
 
   it('父不在本页的行挂虚拟根后仍可见（否则筛选看起来「筛没了」）', async () => {
     const store = useTaskStore()
-    api.fetchPlanTasks.mockResolvedValue([row(10, 9), row(11, 10), row(12, null)])
+    api.fetchPlanTaskPage.mockResolvedValue({ total: 3, items: [row(10, 9), row(11, 10), row(12, null)] })
 
     await store.loadPlanServer(1, { milestone: 'true' })
 
-    expect(api.fetchPlanTasks).toHaveBeenCalledWith(1, { milestone: 'true' })
+    expect(api.fetchPlanTaskPage).toHaveBeenCalledWith(1, { milestone: 'true' })
     expect(store.get(10)?.parentPk).toBe(0)
     expect(store.get(11)?.parentPk).toBe(10)
     expect(store.flatRows).toContain(10)
@@ -244,12 +245,12 @@ describe('服务端筛选取数 loadPlanServer', () => {
   it('后发先至的旧响应被丢弃，不覆盖新条件的结果', async () => {
     const store = useTaskStore()
     let resolveFirst: (v: unknown) => void = () => {}
-    api.fetchPlanTasks.mockImplementationOnce(() => new Promise((r) => { resolveFirst = r }))
-    api.fetchPlanTasks.mockResolvedValueOnce([row(21, null)])
+    api.fetchPlanTaskPage.mockImplementationOnce(() => new Promise((r) => { resolveFirst = r }))
+    api.fetchPlanTaskPage.mockResolvedValueOnce({ total: 1, items: [row(21, null)] })
 
     const first = store.loadPlanServer(1, { critical: 'true' })
     await store.loadPlanServer(1, { milestone: 'true' })
-    resolveFirst([row(99, null)])
+    resolveFirst({ total: 1, items: [row(99, null)] })
     await first
 
     expect(store.get(21)).toBeTruthy()
@@ -258,11 +259,99 @@ describe('服务端筛选取数 loadPlanServer', () => {
 
   it('关键词仍在本地残余过滤（服务端没有 keyword 参数）', async () => {
     const store = useTaskStore()
-    api.fetchPlanTasks.mockResolvedValue([row(31, null, '上线验收'), row(32, null, '需求评审')])
+    api.fetchPlanTaskPage.mockResolvedValue({ total: 2, items: [row(31, null, '上线验收'), row(32, null, '需求评审')] })
 
     await store.loadPlanServer(1, { milestone: 'true' }, '验收')
 
     expect(store.flatRows).toEqual([31])
     expect(store.page).toBe(0)
+  })
+})
+
+/** 服务端分页（S-30b3）：手里只有一页，页码/总数必须走服务端，不能本地再切。 */
+describe('服务端分页 setPage / serverTotal', () => {
+  function row(pk: number) {
+    return { ...taskVO({ taskPk: pk, parentPk: null, wbsCode: `${pk}` }) }
+  }
+
+  function pageOf(from: number, n: number) {
+    const items = []
+    for (let i = 0; i < n; i += 1) {
+      items.push(row(from + i))
+    }
+    return items
+  }
+
+  it('带页宽取数：请求拼 page/size，总数取服务端值，本地不再切片', async () => {
+    const store = useTaskStore()
+    store.setPageSize(50)
+    api.fetchPlanTaskPage.mockResolvedValue({ total: 120, items: pageOf(1, 50) })
+
+    await store.loadPlanServer(1, { milestone: 'true' })
+
+    expect(api.fetchPlanTaskPage).toHaveBeenCalledWith(1, { milestone: 'true', page: '1', size: '50' })
+    expect(store.total).toBe(120)
+    expect(store.filteredCount).toBe(120)
+    // 本地若再按 50 切，会以为只有 1 页；服务端总数下应是 3 页
+    expect(store.pageCount).toBe(3)
+    expect(store.flatRows.length).toBe(50)
+  })
+
+  it('翻页重新请求服务端并换行，不重复带残留过滤', async () => {
+    const store = useTaskStore()
+    store.setPageSize(50)
+    api.fetchPlanTaskPage.mockResolvedValueOnce({ total: 120, items: pageOf(1, 50) })
+    await store.loadPlanServer(1, { milestone: 'true' })
+    api.fetchPlanTaskPage.mockResolvedValueOnce({ total: 120, items: pageOf(51, 50) })
+
+    store.setPage(1)
+    await vi.waitFor(() => expect(store.get(51)).toBeTruthy())
+
+    expect(api.fetchPlanTaskPage).toHaveBeenLastCalledWith(1, { milestone: 'true', page: '2', size: '50' })
+    expect(store.page).toBe(1)
+    expect(store.flatRows).toContain(51)
+    expect(store.flatRows).not.toContain(1)
+  })
+
+  it('页码越界收敛到服务端最后一页（不能翻出空白页）', async () => {
+    const store = useTaskStore()
+    store.setPageSize(50)
+    api.fetchPlanTaskPage.mockResolvedValue({ total: 120, items: pageOf(101, 20) })
+    await store.loadPlanServer(1, { critical: 'true' })
+
+    store.setPage(99)
+    await vi.waitFor(() => expect(store.page).toBe(2))
+
+    expect(api.fetchPlanTaskPage).toHaveBeenLastCalledWith(1, { critical: 'true', page: '3', size: '50' })
+  })
+
+  it('有本地残余条件时「命中」只数本页，总条数仍是服务端值', async () => {
+    const store = useTaskStore()
+    store.setPageSize(50)
+    api.fetchPlanTaskPage.mockResolvedValue({
+      total: 120,
+      items: [{ ...row(1), name: '上线验收' }, { ...row(2), name: '需求评审' }],
+    })
+
+    await store.loadPlanServer(1, { milestone: 'true' }, '验收')
+
+    expect(store.filteredCount).toBe(1)
+    expect(store.total).toBe(120)
+  })
+})
+
+describe('服务端态下的本地谓词合成（S-30b3 链路）', () => {
+  it('extra 与残余过滤 and 合成，且不吞掉「仅看链路」', async () => {
+    const store = useTaskStore()
+    const rows = [
+      { ...taskVO({ taskPk: 41, parentPk: null, name: '上线验收', wbsCode: '41' }) },
+      { ...taskVO({ taskPk: 42, parentPk: null, name: '上线验收', wbsCode: '42' }) },
+    ]
+    api.fetchPlanTaskPage.mockResolvedValue({ total: 2, items: rows })
+    const chain = new Set<number>([41])
+
+    await store.loadPlanServer(1, { milestone: 'true' }, '验收', '', '', (t) => chain.has(t.taskPk))
+
+    expect(store.flatRows).toEqual([41])
   })
 })

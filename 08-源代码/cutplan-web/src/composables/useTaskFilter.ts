@@ -233,12 +233,16 @@ export function useTaskFilter(planId: number): TaskFilterController {
       const empty = isEmptyFilter(state)
       if (needsServerQuery(state)) {
         const params = toServerParams(state)
-        const key = `${JSON.stringify(params)}|${state.keyword}|${state.ownerId}|${state.stageId}`
+        // 页宽要先进 store：loadPlanServer 立刻读它拼 page/size，晚了就按旧页宽取一页
+        store.setPageSize(state.pageSize)
+        // 链路也算进指纹：「仅看链路」在服务端态下是本地谓词，链路变了要重取重合成
+        const chainKey = chain ? [...chain].sort((a, b) => a - b).join(',') : ''
+        const key = `${JSON.stringify(params)}|${state.keyword}|${state.ownerId}|${state.stageId}|${state.pageSize}|${chainKey}`
         if (key !== lastServerKey) {
           lastServerKey = key
-          void store.loadPlanServer(planId, params, state.keyword, state.ownerId, state.stageId)
+          const extra = chain ? (t: TaskVO) => chain.has(t.taskPk) : null
+          void store.loadPlanServer(planId, params, state.keyword, state.ownerId, state.stageId, extra)
         }
-        store.setPageSize(state.pageSize)
         return
       }
       if (lastServerKey !== '') {

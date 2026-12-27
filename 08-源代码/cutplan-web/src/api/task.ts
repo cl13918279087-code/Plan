@@ -57,13 +57,29 @@ export async function fetchTaskGroups(planId: number,
  */
 export async function fetchPlanTasks(planId: number,
                                      params?: Record<string, string>): Promise<TaskVO[]> {
+  const body = await fetchPlanTaskPage(planId, params)
+  // 后端包了一层对象；这里直接吞成数组，调用方按列表用，免得每处都写 .items
+  return body.items
+}
+
+/** 服务端列表一页（S-30b3）：`total` 是**筛选后的全量命中数**（不受分页影响），
+ *  `items` 只是当前页。分页由服务端切时总数只能取它，不能取本地行数。 */
+export interface TaskPageBody {
+  total: number
+  items: TaskVO[]
+}
+
+export async function fetchPlanTaskPage(planId: number,
+                                        params?: Record<string, string>): Promise<TaskPageBody> {
   const body = await request<TaskListBody>({
     url: `/plans/${planId}/tasks`,
     method: 'GET',
     params: params ?? {},
   })
-  // 后端包了一层对象；这里直接吞成数组，调用方按列表用，免得每处都写 .items
-  return body?.items ?? []
+  const items = body?.items ?? []
+  // total 缺失（旧后端）时退回本页条数，至少不显示 NaN / undefined
+  const total = typeof body?.total === 'number' ? body.total : items.length
+  return { total, items }
 }
 
 /** A-03：部分更新任务字段（PATCH 语义，null 表示不改）。 */

@@ -355,13 +355,21 @@ describe('服务端筛选切换（S-30b）', () => {
 
     ctl.state.milestoneOnly = true
     await nextTick()
-    expect(server).toHaveBeenCalledWith(91, { milestone: 'true' }, '', '', '')
+    expect(server).toHaveBeenCalledWith(91, { milestone: 'true' }, '', '', '', null)
 
-    // 条件没变时再次触发（如改每页条数）不重复请求
+    // 页宽属于服务端参数（S-30b3）：改了必须重取一页，且页宽先落到 store 再取数
     const times = server.mock.calls.length
+    const sizeCall = vi.spyOn(store, 'setPageSize')
     ctl.state.pageSize = 50
     await nextTick()
-    expect(server.mock.calls.length).toBe(times)
+    expect(server.mock.calls.length).toBe(times + 1)
+    expect(sizeCall).toHaveBeenCalledWith(50)
+    expect(sizeCall.mock.invocationCallOrder[0])
+      .toBeLessThan(server.mock.invocationCallOrder[times])
+
+    // 条件与页宽都没变时不重复请求
+    await nextTick()
+    expect(server.mock.calls.length).toBe(times + 1)
 
     ctl.state.milestoneOnly = false
     await nextTick()
