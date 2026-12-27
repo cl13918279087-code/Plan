@@ -92,8 +92,9 @@ class TaskQueryPerformanceIT {
             st.execute("DELETE FROM plan_calendar");
             st.execute("DELETE FROM plan_member");
             st.execute("DELETE FROM plan");
-            st.execute("DELETE FROM dependency");
-            st.execute("DELETE FROM audit_log");
+            // 不删 audit_log：该表有 append-only 规则，有人写过审计后 DELETE 会直接报错
+            // （单跑本类碰不到，全量 verify 时前面的 IT 已写入审计才暴露）；
+            // dependency 由 TRUNCATE task CASCADE 一并清空，也不得重复删。
             st.execute("INSERT INTO plan (id, plan_code, plan_name, batch_no,"
                 + " cutover_start, cutover_finish, calendar_id, status, created_by, updated_by)"
                 + " VALUES (1, 'P-PERF', '10 万行性能计划', 'B-1',"
