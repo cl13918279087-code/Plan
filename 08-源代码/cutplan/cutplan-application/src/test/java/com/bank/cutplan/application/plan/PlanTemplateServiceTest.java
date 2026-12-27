@@ -329,6 +329,11 @@ class PlanTemplateServiceTest {
         public List<PlanMember> listByPlan(long planId) {
             return all.stream().filter(m -> m.planId() == planId).toList();
         }
+
+        @Override
+        public long insert(PlanMember member, long operatorId) {
+            throw new UnsupportedOperationException("计划模板服务不写成员");
+        }
     }
 
     private static final class FakeFieldRepo implements CustomFieldRepository {

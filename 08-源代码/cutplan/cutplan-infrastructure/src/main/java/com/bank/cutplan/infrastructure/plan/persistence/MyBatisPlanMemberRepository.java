@@ -3,6 +3,9 @@ package com.bank.cutplan.infrastructure.plan.persistence;
 import com.bank.cutplan.plan.domain.PlanMember;
 import com.bank.cutplan.plan.domain.PlanRole;
 import com.bank.cutplan.plan.domain.repository.PlanMemberRepository;
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
+import java.util.Objects;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -47,5 +50,26 @@ public class MyBatisPlanMemberRepository implements PlanMemberRepository {
             members.add(m);
         }
         return members;
+    }
+
+    @Override
+    public long insert(PlanMember member, long operatorId) {
+        Objects.requireNonNull(member, "member");
+        if (member.planId() == null) {
+            throw new BusinessException(ErrorCode.E10001, "成员必须挂在计划上");
+        }
+        PlanMemberMapper.MemberInsertRow row = new PlanMemberMapper.MemberInsertRow();
+        row.planId = member.planId();
+        row.userId = member.userId();
+        row.role = member.role().name();
+        row.dataScope = member.dataScope();
+        int affected = mapper.insert(row, operatorId);
+        if (affected != 1 || row.id == null) {
+            // 插入未生效或未回填主键：此时新计划成员表缺行且调用方拿不到身份，必须当场报错
+            throw new IllegalStateException("成员创建未生效：affected=" + affected
+                + ", id=" + row.id);
+        }
+        member.restoreIdentity(row.id);
+        return row.id;
     }
 }

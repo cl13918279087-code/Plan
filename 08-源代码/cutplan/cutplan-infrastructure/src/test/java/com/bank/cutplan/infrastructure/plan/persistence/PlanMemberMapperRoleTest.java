@@ -24,6 +24,11 @@ class PlanMemberMapperRoleTest {
         public java.util.List<MemberRow> listByPlan(long planId) {
             return java.util.List.of();
         }
+
+        @Override
+        public int insert(MemberInsertRow row, long operatorId) {
+            throw new UnsupportedOperationException("角色还原测试不写库");
+        }
     };
 
     @Test

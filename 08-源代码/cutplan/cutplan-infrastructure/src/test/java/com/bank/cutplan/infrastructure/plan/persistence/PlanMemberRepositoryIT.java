@@ -150,6 +150,11 @@ class PlanMemberRepositoryIT {
             public List<MemberRow> listByPlan(long planId) {
                 return List.of(ok, dirty);
             }
+
+            @Override
+            public int insert(MemberInsertRow row, long operatorId) {
+                throw new UnsupportedOperationException("列表测试不写库");
+            }
         };
 
         List<PlanMember> list = new MyBatisPlanMemberRepository(fake).listByPlan(PLAN_A);

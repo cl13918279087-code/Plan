@@ -259,5 +259,10 @@ class ExportServiceTest {
             long planId) {
             return java.util.List.of();
         }
+
+        @Override
+        public long insert(com.bank.cutplan.plan.domain.PlanMember member, long operatorId) {
+            throw new UnsupportedOperationException("导出假仓储不写成员");
+        }
     }
 }
