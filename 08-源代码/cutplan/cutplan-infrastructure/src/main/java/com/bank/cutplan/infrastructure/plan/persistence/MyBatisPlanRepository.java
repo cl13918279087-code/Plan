@@ -46,6 +46,16 @@ public class MyBatisPlanRepository implements PlanRepository {
     }
 
     @Override
+    public int updateCalendarId(Long planPk, Long calendarId, long operatorId) {
+        // 入参不全不拼 SQL：calendar_id 列 NOT NULL，空值下去只会被数据库报成 500。
+        Objects.requireNonNull(calendarId, "calendarId");
+        if (planPk == null) {
+            return 0;
+        }
+        return mapper.updateCalendarId(planPk, calendarId, operatorId);
+    }
+
+    @Override
     public int bumpVersion(Long planPk, long operatorId) {
         if (planPk == null) {
             return 0;

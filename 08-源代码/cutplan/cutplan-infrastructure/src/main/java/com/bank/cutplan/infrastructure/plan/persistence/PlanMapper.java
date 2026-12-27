@@ -42,6 +42,18 @@ public interface PlanMapper {
     int bumpVersion(@Param("id") Long id, @Param("operatorId") long operatorId);
 
     /**
+     * 回写计划默认日历（S-20b3b2a：实例化「插 plan 占位 → 插日历 → 回写」第三跳）。
+     *
+     * <p>只改 {@code calendar_id}：不动 {@code plan_version}（日历挂接不改变依赖图，
+     * 拓扑序缓存无须失效），也不碰状态与窗口。已软删的行不更新，返回 0 由调用方报 E20002。
+     */
+    @Update("UPDATE plan SET calendar_id = #{calendarId},"
+        + " updated_at = now(), updated_by = #{operatorId}"
+        + " WHERE id = #{id} AND deleted_at IS NULL")
+    int updateCalendarId(@Param("id") Long id, @Param("calendarId") Long calendarId,
+                         @Param("operatorId") long operatorId);
+
+    /**
      * 插入一行计划（S-20b3a）。
      *
      * <p>{@code status} 由调用方固定为 {@code DRAFT}、{@code plan_version} 写 0、

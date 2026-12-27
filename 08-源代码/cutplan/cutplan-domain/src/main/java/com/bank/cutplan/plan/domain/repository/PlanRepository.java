@@ -33,6 +33,27 @@ public interface PlanRepository {
     }
 
     /**
+     * 回写计划默认日历（S-20b3b2a：套用模板实例化「插 plan 占位 → 插日历 → 回写」的第三跳）。
+     *
+     * <p>为什么需要它：{@code plan.calendar_id} 是 NOT NULL 且<b>无外键</b>，而
+     * {@code plan_calendar.plan_id} 有外键指向 {@code plan}——两者互为前置。落库顺序只能是
+     * 「先用占位值插 plan 换主键 → 在新主键下插日历 → 回写真实 calendar_id」。
+     *
+     * <p>只改 {@code calendar_id}，不动 {@code plan_version}：日历挂接不改变依赖图，
+     * 拓扑序缓存无须失效；也不改状态。
+     *
+     * @param planPk     计划主键
+     * @param calendarId 新日历主键（非空；列上有 NOT NULL 约束）
+     * @param operatorId 操作人
+     * @return 影响行数；0 表示计划不存在或已软删（调用方应报 E20002，不得当成功）
+     */
+    default int updateCalendarId(Long planPk, Long calendarId, long operatorId) {
+        // 默认实现故意失败（同 insert/bumpVersion）：只读替身不必实现写入口，
+        // 但生产实现漏掉它时必须当场炸，而不是返回 0 被理解成「计划已删除」。
+        throw new UnsupportedOperationException("该实现未支持回写计划日历：" + getClass().getName());
+    }
+
+    /**
      * 结构代次自增（依赖图变更后调用）。
      *
      * <p>只做一件事：把 {@code plan_version} 加一。它不参与任务级的乐观锁，
