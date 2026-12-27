@@ -83,7 +83,71 @@
     ORDER BY level ASC, sort_no ASC
   </select>
 
-  <!-- 批量取（重算应用前做版本校验）：一次 IN 查询代替 N 次 findById -->
+  <!-- 列表页筛选条件（S-06，4.17.1）：只写 AND 片段，WHERE 的 plan_id 与软删由外层统一带上。
+       布尔项一律三态（null 不限）：写成 <if test="f.milestone"> 会把 false 与 null 混成
+       「不筛」，于是「只看非里程碑」永远返回全部——这类错在页面上不报错，只是数字不对。 -->
+  <sql id="pageFilter">
+    <if test="f.statuses != null and f.statuses.size() > 0">
+      AND status IN
+      <foreach item="st" collection="f.statuses" open="(" separator="," close=")">#{st}</foreach>
+    </if>
+    <if test="f.ownerId != null">
+      AND owner_id = #{f.ownerId}
+    </if>
+    <if test="f.stageId != null">
+      AND stage_id = #{f.stageId}
+    </if>
+    <if test="f.milestone != null">
+      <choose>
+        <when test="f.milestone">AND is_milestone = true</when>
+        <otherwise>AND is_milestone = false</otherwise>
+      </choose>
+    </if>
+    <if test="f.timeLocked != null">
+      <choose>
+        <when test="f.timeLocked">AND time_locked = true</when>
+        <otherwise>AND time_locked = false</otherwise>
+      </choose>
+    </if>
+    <if test="f.critical != null">
+      <choose>
+        <when test="f.critical">AND is_critical = true</when>
+        <otherwise>AND is_critical = false</otherwise>
+      </choose>
+    </if>
+    <if test="f.planStart != null and f.planStart.from != null">
+      AND plan_start &gt;= #{f.planStart.from}
+    </if>
+    <if test="f.planStart != null and f.planStart.to != null">
+      AND plan_start &lt;= #{f.planStart.to}
+    </if>
+    <if test="f.deadline != null and f.deadline.from != null">
+      AND deadline &gt;= #{f.deadline.from}
+    </if>
+    <if test="f.deadline != null and f.deadline.to != null">
+      AND deadline &lt;= #{f.deadline.to}
+    </if>
+  </sql>
+
+  <!-- 列表页取数（S-06）：ORDER BY 是 application 侧白名单产出的文本，不是用户原文 -->
+  <select id="findPage" resultMap="TaskRowMap">
+    SELECT <include refid="cols"/> FROM task
+    WHERE plan_id = #{planId} <include refid="notDeleted"/>
+    <include refid="pageFilter"/>
+    ORDER BY ${orderBy}
+    <if test="limit &gt; 0">
+      LIMIT #{limit} OFFSET #{offset}
+    </if>
+  </select>
+
+  <!-- 总数与当前页分开取：分组/分页的基数是全部任务，不是本页可见行 -->
+  <select id="countPage" resultType="int">
+    SELECT count(1) FROM task
+    WHERE plan_id = #{planId} <include refid="notDeleted"/>
+    <include refid="pageFilter"/>
+  </select>
+
+  <!-- 按主键批量取（重算应用前做版本校验）：一次 IN 查询代替 N 次 findById -->
   <select id="findByIds" resultMap="TaskRowMap">
     SELECT <include refid="cols"/> FROM task
     WHERE id IN

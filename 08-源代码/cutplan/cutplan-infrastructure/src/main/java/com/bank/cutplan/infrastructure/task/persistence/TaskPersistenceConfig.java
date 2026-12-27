@@ -1,5 +1,6 @@
 package com.bank.cutplan.infrastructure.task.persistence;
 
+import com.bank.cutplan.application.task.TaskQueryPort;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.context.annotation.Bean;
@@ -18,5 +19,11 @@ public class TaskPersistenceConfig {
     @Bean
     public TaskRepository taskRepository(TaskMapper taskMapper) {
         return new MyBatisTaskRepository(taskMapper);
+    }
+
+    /** 列表页筛选/排序/分页端口（S-06，需求 4.17.1~4.17.3）。 */
+    @Bean
+    public TaskQueryPort taskQueryPort(TaskMapper taskMapper) {
+        return new MyBatisTaskQueryPort(taskMapper);
     }
 }

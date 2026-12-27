@@ -89,6 +89,29 @@ public interface TaskMapper {
     /** 按主键批量读关键路径派生字段（S-05，需求 4.13.3）。 */
     List<DerivedRow> findDerivedByPks(@Param("ids") Long[] ids);
 
+    /**
+     * 列表页取数（S-06，需求 4.17.1~4.17.3）：动态筛选 + 白名单排序 + 分页。
+     *
+     * <p>orderBy 是拼好的 ORDER BY 文本（只能由 {@code TaskQueryCriteria.orderBy()} 产生，
+     * 内容仅为枚举列名与 ASC/DESC/NULLS LAST），因此用 ${} 而不是 #{}；
+     * limit=0 表示不分页。
+     *
+     * @param planId  计划主键
+     * @param f       筛选条件（空条件时退化为整计划查询）
+     * @param orderBy ORDER BY 文本（白名单产物）
+     * @param limit   每页条数；0=不分页
+     * @param offset  偏移量
+     */
+    List<TaskRow> findPage(@Param("planId") Long planId,
+                           @Param("f") com.bank.cutplan.application.task.TaskQueryCriteria.Filters f,
+                           @Param("orderBy") String orderBy,
+                           @Param("limit") int limit,
+                           @Param("offset") int offset);
+
+    /** 满足同一筛选条件的任务总数（与分页无关）。 */
+    int countPage(@Param("planId") Long planId,
+                  @Param("f") com.bank.cutplan.application.task.TaskQueryCriteria.Filters f);
+
     List<TaskRow> findSubtree(@Param("planId") Long planId, @Param("prefix") String prefix);
 
     String findWbsCode(@Param("id") Long id);
