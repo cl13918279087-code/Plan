@@ -3,15 +3,18 @@ package com.bank.cutplan.adapter.web.formula;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.bank.cutplan.adapter.web.common.GlobalExceptionHandler;
+import com.bank.cutplan.application.formula.FormulaAggregateService;
 import com.bank.cutplan.application.formula.FormulaColumnCommand;
 import com.bank.cutplan.application.formula.FormulaColumnSaveResult;
 import com.bank.cutplan.application.formula.FormulaColumnService;
@@ -19,6 +22,8 @@ import com.bank.cutplan.application.formula.FormulaColumnView;
 import com.bank.cutplan.application.formula.FormulaEvaluationResult;
 import com.bank.cutplan.application.formula.FormulaEvaluationService;
 import com.bank.cutplan.application.formula.FormulaRow;
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -43,14 +48,17 @@ class FormulaColumnControllerTest {
 
     private FormulaColumnService columnService;
     private FormulaEvaluationService evaluationService;
+    private FormulaAggregateService aggregateService;
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         columnService = mock(FormulaColumnService.class);
         evaluationService = mock(FormulaEvaluationService.class);
+        aggregateService = mock(FormulaAggregateService.class);
         mockMvc = MockMvcBuilders
-            .standaloneSetup(new FormulaColumnController(columnService, evaluationService))
+            .standaloneSetup(new FormulaColumnController(columnService, evaluationService,
+                aggregateService))
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
     }
@@ -190,6 +198,40 @@ class FormulaColumnControllerTest {
             .andExpect(jsonPath("$.data.rows[1].failures.c_a")
                 .value("公式引用了不存在的字段：plan_start"))
             .andExpect(jsonPath("$.data.rows[1].failures.c_b").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("汇总行：范围/聚合方式原样透传，响应带基数与失败数")
+    void returnsSummaryWithCardinality() throws Exception {
+        when(aggregateService.summarize(eq(7L), eq("ALL"), isNull(), eq(Map.of("c_a", "SUM"))))
+            .thenReturn(new FormulaAggregateService.AggregateResult("ALL", 2,
+                List.of(new FormulaAggregateService.ColumnSummary("c_a", "列A", "SUM",
+                    new BigDecimal("11.00"), 1, 1, 2))));
+
+        mockMvc.perform(post("/api/v1/plans/7/formula-columns/summary")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"scope\":\"ALL\",\"aggregations\":{\"c_a\":\"SUM\"}}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.scope").value("ALL"))
+            .andExpect(jsonPath("$.data.totalRows").value(2))
+            .andExpect(jsonPath("$.data.columns[0].fieldKey").value("c_a"))
+            .andExpect(jsonPath("$.data.columns[0].value").value(11.00))
+            .andExpect(jsonPath("$.data.columns[0].counted").value(1))
+            .andExpect(jsonPath("$.data.columns[0].failed").value(1))
+            .andExpect(jsonPath("$.data.columns[0].total").value(2));
+    }
+
+    @Test
+    @DisplayName("汇总行：未显式给范围时 400 + E10001，不默认全部")
+    void rejectsSummaryWithoutScope() throws Exception {
+        when(aggregateService.summarize(eq(7L), isNull(), isNull(), isNull()))
+            .thenThrow(new BusinessException(ErrorCode.E10001, "聚合范围必须显式指定"));
+
+        mockMvc.perform(post("/api/v1/plans/7/formula-columns/summary")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E10001"));
     }
 
     private static FormulaEvaluationResult result() {

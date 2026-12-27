@@ -171,7 +171,8 @@ class WebResidualBranchTest {
         when(columnService.save(anyLong(), any(), anyLong()))
             .thenReturn(new FormulaColumnSaveResult(List.of(), null));
         MockMvc mvc = mvc(new FormulaColumnController(columnService,
-            mock(com.bank.cutplan.application.formula.FormulaEvaluationService.class)));
+            mock(com.bank.cutplan.application.formula.FormulaEvaluationService.class),
+            mock(com.bank.cutplan.application.formula.FormulaAggregateService.class)));
 
         mvc.perform(put("/api/v1/plans/1024/formula-columns")
                 .header("X-User-Id", "abc")

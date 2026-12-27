@@ -2,6 +2,7 @@ package com.bank.cutplan.adapter.web.formula;
 
 import com.bank.cutplan.adapter.web.common.ApiResponse;
 import com.bank.cutplan.adapter.web.common.TraceIdFilter;
+import com.bank.cutplan.application.formula.FormulaAggregateService;
 import com.bank.cutplan.application.formula.FormulaColumnCommand;
 import com.bank.cutplan.application.formula.FormulaColumnSaveResult;
 import com.bank.cutplan.application.formula.FormulaColumnService;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -40,11 +42,14 @@ public class FormulaColumnController {
 
     private final FormulaColumnService columnService;
     private final FormulaEvaluationService evaluationService;
+    private final FormulaAggregateService aggregateService;
 
     public FormulaColumnController(FormulaColumnService columnService,
-                                   FormulaEvaluationService evaluationService) {
+                                   FormulaEvaluationService evaluationService,
+                                   FormulaAggregateService aggregateService) {
         this.columnService = columnService;
         this.evaluationService = evaluationService;
+        this.aggregateService = aggregateService;
     }
 
     /** A-18：查询公式列配置。 */
@@ -88,6 +93,23 @@ public class FormulaColumnController {
             columns.size() > keep), TraceIdFilter.current());
     }
 
+    /**
+     * 汇总行（4.20）：按显式范围对公式列聚合，回传基数与失败数。
+     *
+     * @param planId  计划
+     * @param request 范围 + 可见任务 + 每列聚合方式
+     * @return 汇总行
+     */
+    @PostMapping("/summary")
+    public ApiResponse<SummaryResponse> summary(@PathVariable long planId,
+                                                @RequestBody SummaryRequest request) {
+        FormulaAggregateService.AggregateResult result = aggregateService.summarize(
+            planId, request.scope(), request.visibleTaskPks(), request.aggregations());
+        List<SummaryItem> items = result.columns().stream().map(SummaryItem::of).toList();
+        return ApiResponse.ok(new SummaryResponse(result.scope(), result.totalRows(), items),
+            TraceIdFilter.current());
+    }
+
     private static long parseUser(String userId) {
         if (userId == null || userId.isBlank()) {
             return 0L;
@@ -128,6 +150,28 @@ public class FormulaColumnController {
     public ValuesResponse {
         columns = columns == null ? List.of() : List.copyOf(columns);
         rows = rows == null ? List.of() : List.copyOf(rows);
+    }
+    }
+
+    /** 汇总行请求体。{@code scope} 必填，不做默认。 */
+    public record SummaryRequest(String scope, List<Long> visibleTaskPks,
+                                 Map<String, String> aggregations) {
+    }
+
+    /** 单列汇总。 */
+    public record SummaryItem(String fieldKey, String fieldName, String function, BigDecimal value,
+                              int counted, int failed, int total) {
+
+        static SummaryItem of(FormulaAggregateService.ColumnSummary summary) {
+            return new SummaryItem(summary.fieldKey(), summary.fieldName(), summary.function(),
+                summary.value(), summary.counted(), summary.failed(), summary.total());
+        }
+    }
+
+    /** 汇总行响应。 */
+    public record SummaryResponse(String scope, int totalRows, List<SummaryItem> columns) {
+    public SummaryResponse {
+        columns = columns == null ? List.of() : List.copyOf(columns);
     }
     }
 

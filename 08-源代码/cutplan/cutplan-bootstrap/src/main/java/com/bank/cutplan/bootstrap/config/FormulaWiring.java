@@ -1,5 +1,6 @@
 package com.bank.cutplan.bootstrap.config;
 
+import com.bank.cutplan.application.formula.FormulaAggregateService;
 import com.bank.cutplan.application.formula.FormulaColumnService;
 import com.bank.cutplan.application.formula.FormulaEvaluationService;
 import com.bank.cutplan.application.formula.FormulaValueCache;
@@ -45,5 +46,11 @@ public class FormulaWiring {
         FormulaColumnRepository repository, TaskRepository taskRepository,
         FormulaValueCache cache) {
         return new FormulaEvaluationService(repository, taskRepository, cache);
+    }
+
+    @Bean
+    public FormulaAggregateService formulaAggregateService(
+        FormulaEvaluationService evaluationService) {
+        return new FormulaAggregateService(evaluationService);
     }
 }

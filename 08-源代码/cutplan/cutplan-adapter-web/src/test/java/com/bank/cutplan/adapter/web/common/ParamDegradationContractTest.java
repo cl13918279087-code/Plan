@@ -221,7 +221,8 @@ class ParamDegradationContractTest {
         when(columnService.save(eq(1024L), any(), eq(0L)))
             .thenReturn(new FormulaColumnSaveResult(List.of(), null));
 
-        mvc(new FormulaColumnController(columnService, mock(FormulaEvaluationService.class)))
+        mvc(new FormulaColumnController(columnService, mock(FormulaEvaluationService.class),
+            mock(com.bank.cutplan.application.formula.FormulaAggregateService.class)))
             .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                 .put("/api/v1/plans/1024/formula-columns")
                 .header("X-User-Id", "   ")
