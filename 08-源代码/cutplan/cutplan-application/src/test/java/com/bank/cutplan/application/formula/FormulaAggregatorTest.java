@@ -127,6 +127,13 @@ class FormulaAggregatorTest {
     }
 
     @Test
+    @DisplayName("失败行数为负是调用方算错：直接抛 IllegalArgumentException，不静默截断")
+    void rejectsNegativeFailedCount() {
+        assertThrows(IllegalArgumentException.class,
+            () -> FormulaAggregator.summarize(AggregationFunction.SUM, List.of(), -1, 2));
+    }
+
+    @Test
     @DisplayName("解析聚合方式：大小写不敏感，空/未知抛 E10001")
     void parsesFunctionNames() {
         assertEquals(AggregationFunction.AVG, AggregationFunction.parse(" avg "));
