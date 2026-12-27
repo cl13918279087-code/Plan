@@ -54,10 +54,18 @@ class DependencyCommandServiceTest {
     private CountingPlanRepo planRepo;
     private Plan plan;
     private long nextPk = 1000;
+    private int saves;
 
     @BeforeEach
     void setUp() {
-        taskRepo = new InMemoryTaskRepository();
+        saves = 0;
+        taskRepo = new InMemoryTaskRepository() {
+            @Override
+            public Long save(Task task) {
+                saves++;
+                return super.save(task);
+            }
+        };
         depRepo = new FakeDependencyRepository();
         auditLog = new RecordingAuditLog();
         Map<Long, Plan> plans = new HashMap<>();
@@ -351,6 +359,75 @@ class DependencyCommandServiceTest {
     }
 
     // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("S-13e2：给 MANUAL 后继加前置 —— 来源退回 SCHEDULED、MSO 约束清成 ASAP 并落库")
+    void addPredecessorNormalizesManualSuccessor() {
+        Long a = newTask(PLAN_ID);
+        Long b = manualTask(PLAN_ID);
+        int baseline = saves;
+
+        service.add(b, new AddDependencyCommand(a, 0), OPERATOR);
+
+        Task after = taskRepo.findById(b).orElseThrow();
+        assertThat(after.timeSource()).isEqualTo(TimeSource.SCHEDULED);
+        assertThat(after.timeSourceBy()).isNull();
+        assertThat(after.timeSourceAt()).isNull();
+        assertThat(after.constraintType()).isEqualTo(ConstraintType.ASAP);
+        assertThat(after.constraintDate()).isNull();
+        // 内存替身存的是同一个对象引用，不 save 也「看起来」改了 —— 用写入次数钉住真的落了库
+        assertThat(saves - baseline).isEqualTo(1);
+        assertThat(auditLog.entries.get(0).afterData())
+            .containsEntry("successorTimeSource", "scheduled");
+    }
+
+    @Test
+    @DisplayName("S-13e2：本就是推算的后继不动 —— 不白写一行，审计不多嘴")
+    void addPredecessorLeavesScheduledSuccessorUntouched() {
+        Long a = newTask(PLAN_ID);
+        Long b = newTask(PLAN_ID);
+        Task before = taskRepo.findById(b).orElseThrow();
+        before.changeConstraint(ConstraintType.SNET, T0);
+        int baseline = saves;
+
+        service.add(b, new AddDependencyCommand(a, 0), OPERATOR);
+
+        Task after = taskRepo.findById(b).orElseThrow();
+        assertThat(after.timeSource()).isEqualTo(TimeSource.SCHEDULED);
+        assertThat(after.constraintType()).isEqualTo(ConstraintType.SNET);
+        assertThat(after.constraintDate()).isEqualTo(T0);
+        assertThat(saves - baseline).isZero();
+        assertThat(auditLog.entries.get(0).afterData())
+            .doesNotContainKey("successorTimeSource");
+    }
+
+    @Test
+    @DisplayName("S-13e2：MANUAL 但约束不是 MSO（脏数据）—— 只归一来源，不碰别的约束")
+    void addPredecessorKeepsNonMsoConstraint() {
+        Long a = newTask(PLAN_ID);
+        Long b = newTask(PLAN_ID);
+        Task dirty = taskRepo.findById(b).orElseThrow();
+        dirty.changeConstraint(ConstraintType.SNET, T0);
+        dirty.markManualTime(OPERATOR);
+
+        service.add(b, new AddDependencyCommand(a, 0), OPERATOR);
+
+        Task after = taskRepo.findById(b).orElseThrow();
+        assertThat(after.timeSource()).isEqualTo(TimeSource.SCHEDULED);
+        assertThat(after.constraintType()).isEqualTo(ConstraintType.SNET);
+        assertThat(after.constraintDate()).isEqualTo(T0);
+    }
+
+    // ------------------------------------------------------------------
+
+    /** 造一个「人工指定时间」的后继：MSO 约束钉在 T0 + 来源 MANUAL + 留痕操作人。 */
+    private Long manualTask(Long planId) {
+        Long pk = newTask(planId);
+        Task task = taskRepo.findById(pk).orElseThrow();
+        task.changeConstraint(ConstraintType.MSO, T0);
+        task.markManualTime(OPERATOR);
+        return pk;
+    }
 
     private Long newTask(Long planId) {
         Task task = Task.create(planId, TaskId.of(String.format("%06d", nextPk)), "任务" + nextPk,

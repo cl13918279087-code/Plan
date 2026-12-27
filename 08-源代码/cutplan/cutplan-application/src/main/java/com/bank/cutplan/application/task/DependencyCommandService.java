@@ -9,9 +9,11 @@ import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.shared.audit.AuditAction;
 import com.bank.cutplan.shared.audit.AuditEntry;
 import com.bank.cutplan.shared.audit.AuditLogRepository;
+import com.bank.cutplan.task.domain.model.ConstraintType;
 import com.bank.cutplan.task.domain.model.Dependency;
 import com.bank.cutplan.task.domain.model.DepType;
 import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.TimeSource;
 import com.bank.cutplan.task.domain.repository.DependencyRepository;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
 import java.util.ArrayList;
@@ -101,8 +103,10 @@ public class DependencyCommandService {
         assertAcyclic(planId, predecessorPk, successorPk);
 
         depRepo.save(dep);
+        boolean sourceNormalized = normalizeSuccessorSource(successor);
         bumpPlanVersion(plan, operatorId);
-        writeAudit(planId, predecessorPk, successorPk, cmd.lagMinutes(), operatorId);
+        writeAudit(planId, predecessorPk, successorPk, cmd.lagMinutes(), operatorId,
+            sourceNormalized);
 
         return new DependencyAdded(planId, predecessorPk, successorPk, cmd.lagMinutes());
     }
@@ -157,6 +161,28 @@ public class DependencyCommandService {
             .ensureAcyclic(predecessorPk, successorPk);
     }
 
+    /**
+     * 给「人工指定时间」的后继加前置后，来源标记不能再是 MANUAL（决策 ②：有前置必为推算）。
+     *
+     * <p>不清 MSO 约束的后果不是报错而是重算 E30413 冲突：约束钉着人工那一刻，
+     * 按前置推算的结果必然与它不同，用户看到的是「加了个前置反而冲突了」。
+     * 时间值本身不在这里改（由重算按前置推算覆盖），本方法只管来源与约束；
+     * {@code timeLocked} 不动：锁定是「重算跳过」的独立语义，与来源无关。
+     *
+     * @return 是否发生了归一（审计据此留痕）
+     */
+    private boolean normalizeSuccessorSource(Task successor) {
+        if (successor.timeSource() != TimeSource.MANUAL) {
+            return false;
+        }
+        if (successor.constraintType() == ConstraintType.MSO) {
+            successor.changeConstraint(ConstraintType.ASAP, null);
+        }
+        successor.markScheduledTime();
+        taskRepo.save(successor);
+        return true;
+    }
+
     private Task loadTask(Long taskPk) {
         if (taskPk == null) {
             throw new BusinessException(ErrorCode.E30222);
@@ -185,12 +211,15 @@ public class DependencyCommandService {
 
     /** 审计与业务同事务：业务回滚了审计也该回滚，否则日志里留下一次没发生的操作。 */
     private void writeAudit(Long planId, Long predecessorPk, Long successorPk,
-                            int lagMinutes, long operatorId) {
+                            int lagMinutes, long operatorId, boolean sourceNormalized) {
         Map<String, Object> after = new LinkedHashMap<>();
         after.put("predecessorPk", predecessorPk);
         after.put("successorPk", successorPk);
         after.put("depType", DepType.FS);
         after.put("lagMinutes", lagMinutes);
+        if (sourceNormalized) {
+            after.put("successorTimeSource", "scheduled");
+        }
         auditLog.write(new AuditEntry(planId, AuditAction.TASK_CHANGE, TARGET_DEPENDENCY,
             predecessorPk + "->" + successorPk, Map.of(), after, operatorId,
             AuditEntry.RESULT_SUCCESS));
