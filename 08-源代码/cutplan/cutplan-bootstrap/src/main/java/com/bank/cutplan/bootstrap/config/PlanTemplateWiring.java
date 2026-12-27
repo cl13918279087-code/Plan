@@ -1,5 +1,6 @@
 package com.bank.cutplan.bootstrap.config;
 
+import com.bank.cutplan.application.plan.PlanTemplateInstantiationService;
 import com.bank.cutplan.application.plan.PlanTemplateService;
 import com.bank.cutplan.application.plan.TemplateSources;
 import com.bank.cutplan.meta.domain.repository.CustomFieldRepository;
@@ -42,5 +43,14 @@ public class PlanTemplateWiring {
                                                    PlanTemplateRepository templateRepository,
                                                    TemplateStructureCodec codec) {
         return new PlanTemplateService(templateSources, templateRepository, codec);
+    }
+
+    /** S-20b3b2b1：模板实例化第一段（计划 + 默认日历落库 + 任务时间窗推算）。 */
+    @Bean
+    public PlanTemplateInstantiationService planTemplateInstantiationService(
+        PlanTemplateRepository templateRepository, TemplateStructureCodec codec,
+        PlanRepository planRepository, PlanCalendarRepository calendarRepository) {
+        return new PlanTemplateInstantiationService(templateRepository, codec, planRepository,
+            calendarRepository);
     }
 }
