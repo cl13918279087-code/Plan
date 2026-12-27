@@ -106,4 +106,33 @@ describe('FormulaSummaryRow', () => {
     expect(wrapper.find('[data-test="summary-value-amount"]').text()).toBe('99.00')
     expect(wrapper.find('[data-test="formula-summary-total"]').text()).toContain('1')
   })
+  it('拿到树列布局时按列绝对定位（left/width 来自树），连不上布局就回退自适应', async () => {
+    const wrapper = mount(FormulaSummaryRow, {
+      props: {
+        planId: 9,
+        columns,
+        visibleTaskPks: [1, 2, 3],
+        columnLayout: {
+          treeWidth: 340,
+          columns: [
+            { key: 'amount', left: 180, width: 72 },
+            { key: 'flag', left: 258, width: 72 },
+          ],
+        },
+      },
+    })
+    await flushPromises()
+    const cells = wrapper.find('[data-test="summary-cells"]')
+    expect(cells.classes()).toContain('cells--aligned')
+    expect(cells.attributes('style')).toContain('width: 340px')
+    const amount = wrapper.find('[data-test="summary-cell-amount"]')
+    expect(amount.attributes('style')).toContain('left: 180px')
+    expect(amount.attributes('style')).toContain('width: 72px')
+    expect(wrapper.find('[data-test="summary-cell-flag"]').attributes('style')).toContain('left: 258px')
+
+    // 布局还没量到（空列）：不许用 left=0 把格子叠在一起，回到 flex 排列
+    const plain = await mountRow()
+    expect(plain.find('[data-test="summary-cells"]').classes()).not.toContain('cells--aligned')
+    expect(plain.find('[data-test="summary-cell-amount"]').attributes('style')).toBeUndefined()
+  })
 })

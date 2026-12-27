@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import VirtualList from '@/components/common/VirtualList.vue'
 import TreeNode from './TreeNode.vue'
 import { useTaskStore } from '@/stores/taskStore'
 import { useEditLock } from '@/composables/useEditLock'
 import type { FormulaColumnVO } from '@/api/formula'
+import { measureFormulaColumns, type TreeColumnLayout } from '@/utils/treeColumnLayout'
 
 /**
  * 任务树（T-S3-02）。
@@ -38,6 +39,27 @@ const props = withDefaults(defineProps<{
 
 const taskStore = useTaskStore()
 const loadingPks = ref(new Set<number>())
+
+const emit = defineEmits<{ (e: 'layout-change', layout: TreeColumnLayout): void }>()
+
+/**
+ * 公式列列宽广播（S-19c2c）：汇总行在树上方单独成行，必须按树里量到的
+ * 列位置画格子，否则列名和数字对不上。
+ */
+const root = ref<HTMLElement | null>(null)
+let lastLayout = ''
+
+function refreshLayout(): void {
+  const layout = measureFormulaColumns(root.value)
+  const serialized = JSON.stringify(layout)
+  if (serialized === lastLayout) {
+    return
+  }
+  lastLayout = serialized
+  emit('layout-change', layout)
+}
+
+let resizeObserver: ResizeObserver | undefined
 
 /**
  * 行级编辑锁提示（T-S3-10）。
@@ -128,15 +150,30 @@ function onVisibleChange(range: { startIndex: number; endIndex: number }): void 
 watch(() => taskStore.flatRows.length, () => pollLocks())
 
 pollTimer = setInterval(pollLocks, LOCK_POLL_MS)
+onMounted(() => {
+  void nextTick(refreshLayout)
+  if (typeof ResizeObserver !== 'undefined' && root.value) {
+    resizeObserver = new ResizeObserver(() => refreshLayout())
+    resizeObserver.observe(root.value)
+  }
+})
+
+// 列增减/行重载都会改变格子位置：等 DOM 更新后再量
+watch(
+  [() => props.formulaColumns.length, () => taskStore.flatRows.length],
+  () => void nextTick(refreshLayout),
+)
+
 onBeforeUnmount(() => {
   if (pollTimer !== undefined) {
     clearInterval(pollTimer)
   }
+  resizeObserver?.disconnect()
 })
 </script>
 
 <template>
-  <div class="task-tree">
+  <div ref="root" class="task-tree">
     <VirtualList :item-count="taskStore.flatRows.length" :row-height="rowHeight"
                  @visible-change="onVisibleChange">
       <template #default="{ index }">

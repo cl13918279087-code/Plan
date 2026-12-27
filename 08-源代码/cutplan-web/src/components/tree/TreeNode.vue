@@ -179,10 +179,14 @@ const cells = computed(() => {
   font-size: 12px;
 }
 
-/* 公式格：固定最小宽度 + 右对齐，数字列左对齐读起来永远对不上位 */
+/* 公式格：固定宽度（不只是 min-width）+ 右对齐。
+   宽度随内容变时，同一列在不同行长不一样，「列」就不存在了，
+   汇总行也就无从对齐（S-19c2c：72px 与 utils/treeColumnLayout 的兜底宽一致）。 */
 .tree-node__formula {
-  flex: 0 0 auto;
-  min-width: 64px;
+  flex: 0 0 72px;
+  width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   text-align: right;
   color: #1f3864;
   font-family: "SF Mono", Menlo, Consolas, monospace;

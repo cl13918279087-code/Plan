@@ -194,4 +194,49 @@ describe('任务树虚拟滚动', () => {
     expect(rows[1].find('[data-test="inactive-badge"]').text()).toBe('停用')
     expect(rows[0].find('[data-test="inactive-badge"]').exists()).toBe(false)
   })
+  it('量到公式列后广播 layout-change；宽为 0（未布局）时只广播空列', async () => {
+    setActivePinia(createPinia())
+    const store = useTaskStore()
+    const tasks = makeTasks(2)
+    store.merge(tasks)
+    store.orderedPks = tasks.map((t) => t.taskPk)
+    store.rebuildIndex()
+
+    const rect = (left: number, width: number) => () =>
+      ({ left, width, top: 0, height: 32, right: left + width, bottom: 32, x: left, y: 0, toJSON: () => ({}) }) as DOMRect
+    const columns = [
+      { id: 1, fieldKey: 'amount', fieldName: '金额', expression: '{progress}', decimals: 2, sortNo: 1, formulaVersion: 1 },
+    ]
+
+    // 未布局：jsdom 默认 rect 全 0 → 广播的是「没有列」，汇总行据此回退自适应排列
+    const blank = mount(TaskTree, { props: { planId: 1, formulaColumns: columns } })
+    await blank.vm.$nextTick()
+    const blankEvents = blank.emitted('layout-change')
+    expect(blankEvents![blankEvents!.length - 1][0]).toEqual({ treeWidth: 0, columns: [] })
+
+    // 有布局：树容器宽 340，两个公式格重左侧量到 180/252
+    const original = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.classList.contains('task-tree')) {
+        return rect(0, 340)()
+      }
+      if ((this as HTMLElement).dataset?.test === 'formula-amount') {
+        return rect(180, 72)()
+      }
+      return original.call(this)
+    }
+    try {
+      const wrapper = mount(TaskTree, { props: { planId: 1, formulaColumns: columns } })
+      await wrapper.vm.$nextTick()
+      await wrapper.vm.$nextTick()
+      const events = wrapper.emitted('layout-change')
+      expect(events).toBeTruthy()
+      expect(events![events!.length - 1][0]).toEqual({
+        treeWidth: 340,
+        columns: [{ key: 'amount', left: 180, width: 72 }],
+      })
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = original
+    }
+  })
 })

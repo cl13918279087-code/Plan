@@ -13,6 +13,7 @@ import BaselinePanel from '@/components/common/BaselinePanel.vue'
 import BaselineDiffPanel from '@/components/gantt/BaselineDiffPanel.vue'
 import FormulaPanel from '@/components/common/FormulaPanel.vue'
 import FormulaSummaryRow from '@/components/common/FormulaSummaryRow.vue'
+import type { TreeColumnLayout } from '@/utils/treeColumnLayout'
 import CustomFieldPanel from '@/components/common/CustomFieldPanel.vue'
 import ReportPanel from '@/components/common/ReportPanel.vue'
 import FilterToolbar from '@/components/common/FilterToolbar.vue'
@@ -45,6 +46,8 @@ const taskStore = useTaskStore()
 const { columns: formulaColumns, values: formulaValues, failures: formulaFailures,
   load: loadFormulaValues } = useFormulaValues()
 const treeList = ref<InstanceType<typeof VirtualList> | null>(null)
+/** 任务树量到的公式列布局（S-19c2c）：汇总行按它定位，与树列对齐 */
+const treeColumnLayout = ref<TreeColumnLayout | null>(null)
 const loading = ref(false)
 const error = ref('')
 
@@ -425,6 +428,7 @@ function onConflictCancel(): void {
       :plan-id="planId"
       :columns="visibleFormulaColumns"
       :visible-task-pks="taskStore.flatRows"
+      :column-layout="treeColumnLayout"
     />
 
     <p v-if="banner" class="banner" data-test="reschedule-banner">{{ banner }}</p>
@@ -440,6 +444,7 @@ function onConflictCancel(): void {
           :formula-columns="visibleFormulaColumns"
           :formula-values="formulaValues"
           :formula-failures="formulaFailures"
+          @layout-change="treeColumnLayout = $event"
         />
       </aside>
       <div class="gantt-layout__body">

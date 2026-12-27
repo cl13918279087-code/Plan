@@ -15,12 +15,18 @@ import {
   type SummaryScope,
 } from '@/api/formula'
 import { projectSummary } from '@/utils/formulaView'
+import { alignSummarySpans, type TreeColumnLayout } from '@/utils/treeColumnLayout'
 
 const props = defineProps<{
   planId: number
   columns: FormulaColumnVO[]
   /** 当前筛选/展开后的可见任务（VISIBLE 范围用） */
   visibleTaskPks: number[]
+  /**
+   * 任务树量到的公式列布局（S-19c2c）。
+   * 未传/未量到时汇总格回到自适应排列（不报错、不错位，只是不对齐树列）。
+   */
+  columnLayout?: TreeColumnLayout | null
 }>()
 
 const scope = ref<SummaryScope>('ALL')
@@ -31,6 +37,18 @@ const error = ref('')
 let seq = 0
 
 const cells = computed(() => projectSummary(summary.value, props.columns))
+
+/**
+ * 按树列布局定位后的格子（null = 还没量到，走原来的 inline 排列）。
+ * 只算有布局的行：列宽变了但还没重新量时马上回退，不让新旧坐标混用。
+ */
+const spans = computed(() =>
+  alignSummarySpans(props.columnLayout, cells.value.map((c) => c.key)))
+
+const positionedStyle = computed(() => {
+  const width = props.columnLayout?.treeWidth ?? 0
+  return width > 0 ? { width: `${width}px` } : {}
+})
 
 /** 每列按配置里的聚合方式提交；未配置的列交给后端默认（SUM）。 */
 const aggregations = computed<Record<string, 'SUM' | 'AVG' | 'MIN' | 'MAX' | 'COUNT'>>(() => {
@@ -94,17 +112,26 @@ watch(() => props.visibleTaskPks.length, () => {
 
 <template>
   <div v-if="columns.length > 0" class="summary-row" data-test="formula-summary">
-    <span class="summary-row__label">汇总行</span>
-    <span class="scope">
-      <button class="secondary" data-test="summary-scope-all"
-        :class="{ active: scope === 'ALL' }" @click="scope = 'ALL'">全计划</button>
-      <button class="secondary" data-test="summary-scope-visible"
-        :class="{ active: scope === 'VISIBLE' }" @click="scope = 'VISIBLE'">当前筛选</button>
-    </span>
-    <span v-if="loading" class="muted">汇总中…</span>
-    <span v-else-if="error" class="error" data-test="formula-summary-error">{{ error }}</span>
-    <span v-else class="cells">
-      <span v-for="cell in cells" :key="cell.key" class="cell"
+    <div class="summary-row__head">
+      <span class="summary-row__label">汇总行</span>
+      <span class="scope">
+        <button class="secondary" data-test="summary-scope-all"
+          :class="{ active: scope === 'ALL' }" @click="scope = 'ALL'">全计划</button>
+        <button class="secondary" data-test="summary-scope-visible"
+          :class="{ active: scope === 'VISIBLE' }" @click="scope = 'VISIBLE'">当前筛选</button>
+      </span>
+      <span v-if="loading" class="muted">汇总中…</span>
+      <span v-else-if="error" class="error" data-test="formula-summary-error">{{ error }}</span>
+      <span v-else-if="summary" class="muted">
+        <span data-test="formula-summary-total">共 {{ summary.totalRows }} 行</span>
+      </span>
+    </div>
+    <div v-if="!loading && !error && cells.length > 0" class="cells"
+      :class="{ 'cells--aligned': spans !== null }" :style="positionedStyle" data-test="summary-cells">
+      <span v-for="(cell, index) in cells" :key="cell.key"
+        class="cell"
+        :class="{ 'cell--positioned': spans !== null }"
+        :style="spans !== null ? { left: `${spans[index].left}px`, width: `${spans[index].width}px` } : {}"
         :data-test="`summary-cell-${cell.key}`">
         <span class="cell__value" :data-test="`summary-value-${cell.key}`">
           {{ cell.text === '' ? '—' : cell.text }}
@@ -113,29 +140,50 @@ watch(() => props.visibleTaskPks.length, () => {
         <span v-if="cell.failed > 0" class="cell__failed"
           :data-test="`summary-failed-${cell.key}`">失败 {{ cell.failed }}</span>
       </span>
-      <span v-if="summary" class="muted" data-test="formula-summary-total">
-        共 {{ summary.totalRows }} 行
-      </span>
-    </span>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .summary-row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
+  flex-direction: column;
+  gap: 4px;
   border-top: 1px solid #eee;
   background: #fafbfd;
   font-size: 12px;
 }
+.summary-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 0;
+}
 .summary-row__label { font-weight: 600; }
 .scope { display: flex; gap: 4px; }
 .scope .active { background: #2d5cff; color: #fff; }
-.cells { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+/* 未量到列布局：保持原来的自适应排列 */
+.cells { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 0 8px 6px; }
+/* 已量到：与任务树同宽同原点，格子按树里量到的 left/width 绝对定位 */
+.cells--aligned {
+  position: relative;
+  display: block;
+  height: 40px;
+  padding: 0;
+  margin-bottom: 6px;
+}
 .cell { display: inline-flex; gap: 4px; align-items: baseline; }
+.cell--positioned {
+  position: absolute;
+  top: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: right;
+}
 .cell__value { font-weight: 600; }
 .cell__meta { color: #888; }
 .cell__failed { color: #c0392b; }
