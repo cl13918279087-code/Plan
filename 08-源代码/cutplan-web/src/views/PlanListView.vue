@@ -29,6 +29,11 @@ async function open(planId: number): Promise<void> {
   await router.push({ name: 'gantt', params: { planId: String(planId) } })
 }
 
+/** 套用模板建计划（S-20c2）：向导独立成页，建完直接进新计划的甘特。 */
+function fromTemplate(): void {
+  void router.push({ name: 'template-wizard' })
+}
+
 /**
  * 后端给的是 ISO 8601 UTC（`2027-01-04T12:00:00Z`），直接摆到表里像技术字段，
  * 用户要的是「什么时候割接」。统一按本地时区显示到分钟。
@@ -51,6 +56,9 @@ function roleText(role?: string): string {
 <template>
   <section>
     <h2>计划列表</h2>
+    <p>
+      <button @click="fromTemplate">从模板建计划</button>
+    </p>
     <p v-if="loading" class="muted">加载中…</p>
     <p v-else-if="error" class="error">{{ error }}</p>
     <template v-else>

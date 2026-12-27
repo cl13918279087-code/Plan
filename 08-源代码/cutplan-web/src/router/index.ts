@@ -14,6 +14,12 @@ const routes: RouteRecordRaw[] = [
     component: PlanListView,
   },
   {
+    // 套用模板建计划向导（S-20c2）：独立路由，成功后由向导自己跳 gantt
+    path: '/plans/from-template',
+    name: 'template-wizard',
+    component: () => import('@/views/TemplateWizardView.vue'),
+  },
+  {
     path: '/plans/:planId/gantt',
     name: 'gantt',
     component: () => import('@/views/GanttView.vue'),
