@@ -292,6 +292,7 @@ function layoutTasks(): LayoutTask[] {
       isMilestone: task?.isMilestone ?? false,
       progress: task?.progress ?? 0,
       timeLocked: task?.timeLocked ?? false,
+      isCritical: task?.isCritical === true,
       hasConflict: taskStore.conflictPks.has(pk),
     }
   })

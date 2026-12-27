@@ -46,6 +46,10 @@ export interface TaskVO {
    * 前端此前没声明；日历视图要用它画「截止红框」。
    */
   deadline?: string | null
+  /** 关键路径标记（4.13.3，S-30a）：仅甘特视窗下发，`loadGantt` 合并回填；任务列表接口不带此字段。 */
+  isCritical?: boolean
+  /** 总时差（分钟，S-30a）：null 表示尚未计算，负值表示不可行（不混入关键路径）。 */
+  totalFloatMinutes?: number | null
 }
 
 /** 计划。 */
@@ -92,6 +96,10 @@ export interface GanttTaskVO {
   version: number
   /** 是否活动（4.23）：与 TaskVO 同源，停用任务条置灰。 */
   active?: boolean
+  /** 关键路径标红（4.13.3，S-30a）：只认落库值；缺省按非关键处理。 */
+  isCritical?: boolean
+  /** 总时差（分钟）：null/缺省表示尚未计算。 */
+  totalFloatMinutes?: number | null
 }
 
 /** 视窗内的一条依赖。 */
@@ -101,6 +109,8 @@ export interface GanttDependencyVO {
   successorId: number
   depType: string
   lagMinutes: number
+  /** 关键依赖（4.13.3，S-30a）：两端都在关键路径上时为 true；缺省按非关键处理。 */
+  isCritical?: boolean
 }
 
 /** 重算预览（A-10）。 */

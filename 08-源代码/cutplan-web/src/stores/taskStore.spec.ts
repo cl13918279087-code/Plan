@@ -104,6 +104,47 @@ describe('甘特视窗取数', () => {
     expect(task?.version).toBe(4)
   })
 
+  it('关键标记与总时差随视窗回填；视图未下发时按非关键（不能留旧值）', async () => {
+    const store = useTaskStore()
+    store.merge([{
+      taskPk: 1001,
+      taskId: '000001',
+      parentPk: null,
+      wbsCode: '1',
+      level: 1,
+      isSummary: false,
+      name: '任务 1',
+      stageId: null,
+      systemId: null,
+      planStart: '2026-12-20T00:00:00Z',
+      planFinish: '2026-12-20T01:00:00Z',
+      durationMinutes: 60,
+      calendarId: null,
+      isMilestone: false,
+      timeLocked: false,
+      constraintType: 'ASAP',
+      constraintDate: null,
+      status: 'NOT_STARTED',
+      progress: 0,
+      ownerId: 1001,
+      executorIds: [],
+      version: 3,
+    }])
+    api.fetchGantt.mockResolvedValue(windowVO({
+      tasks: [taskVO({ isCritical: true, totalFloatMinutes: 0, version: 4 })],
+    }))
+
+    await store.loadGantt(1, '2026-12-20T00:00:00Z', '2026-12-21T00:00:00Z')
+    expect(store.get(1001)?.isCritical).toBe(true)
+    expect(store.get(1001)?.totalFloatMinutes).toBe(0)
+
+    // 第二轮视窗未带这两个字段（旧服务端/未重算）→ 必须清成非关键，不能沿用旧 true
+    api.fetchGantt.mockResolvedValue(windowVO({ tasks: [taskVO({ version: 5 })] }))
+    await store.loadGantt(1, '2026-12-20T00:00:00Z', '2026-12-21T00:00:00Z')
+    expect(store.get(1001)?.isCritical).toBe(false)
+    expect(store.get(1001)?.totalFloatMinutes).toBeNull()
+  })
+
   it('视窗里有、树里没有的任务不入树：行模型归任务树管', async () => {
     const store = useTaskStore()
     api.fetchGantt.mockResolvedValue(windowVO({ tasks: [taskVO()] }))

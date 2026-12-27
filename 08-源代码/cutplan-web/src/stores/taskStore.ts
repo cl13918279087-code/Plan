@@ -259,6 +259,10 @@ export const useTaskStore = defineStore('task', () => {
         progress: task.progress,
         status: task.status,
         version: task.version,
+        // 关键路径标红（4.13.3，S-30a）：窗口是这两个派生字段的唯一来源。
+        // 服务端尚未下发（旧版本）时按非关键处理，不能留着树里旧值误导颜色。
+        isCritical: task.isCritical === true,
+        totalFloatMinutes: task.totalFloatMinutes ?? null,
       })
     }
     setDependencies(window.dependencies)

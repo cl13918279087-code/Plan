@@ -131,13 +131,16 @@ function drawChainRing(ctx: Canvas2D, x: number, y: number, w: number, h: number
   ctx.strokeRect(x, y, w, h)
 }
 
-/** 条的状态判定：里程碑 > 锁定 > 汇总 > 普通。 */
+/** 条的状态判定：里程碑 > 锁定 > 关键 > 汇总 > 普通。 */
 export function stateOf(bar: BarLayout): BarState {
   if (bar.isMilestone) {
     return 'milestone'
   }
   if (bar.timeLocked) {
     return 'locked'
+  }
+  if (bar.isCritical === true) {
+    return 'critical'
   }
   if (bar.isSummary) {
     return 'summary'

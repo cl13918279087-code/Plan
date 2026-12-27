@@ -171,6 +171,47 @@ describe('任务条六种视觉状态', () => {
     })).toBe('normal')
   })
 
+  it('关键路径任务：主色换关键红、宽度不变；优先级 里程碑 > 锁定 > 关键 > 汇总', () => {
+    const { ops } = render(bar({ isCritical: true }))
+    const fills = ops.filter((o) => o.op === 'fillRect')
+    expect(fills.length).toBe(1)
+    expect(fills[0].fillStyle).toBe(PALETTE.barCritical)
+    expect(fills[0].fillStyle).not.toBe(PALETTE.bar)
+    expect(fills[0].fillStyle).not.toBe(PALETTE.barMilestone)
+    expect(fills[0].args[2]).toBe(12)
+
+    // 进度覆盖在关键色之上，仍可分辨
+    const progressed = render(bar({ isCritical: true, progress: 50 }))
+    const pf = progressed.ops.filter((o) => o.op === 'fillRect')
+    expect(pf[0].fillStyle).toBe(PALETTE.barCritical)
+    expect(pf[1].fillStyle).toBe(PALETTE.barProgress)
+
+    // 关键 + 汇总：关键优先（摘要被标关键时也得看得出）
+    expect(stateOf({
+      pk: 1, x: 0, y: 0, width: 10, rowIndex: 0, start: 0, finish: 1,
+      isSummary: true, isMilestone: false, progress: 0, timeLocked: false,
+      isCritical: true, hasConflict: false,
+    })).toBe('critical')
+    // 锁定优先于关键：锁定是「不能动」的操作语义
+    expect(stateOf({
+      pk: 1, x: 0, y: 0, width: 10, rowIndex: 0, start: 0, finish: 1,
+      isSummary: false, isMilestone: false, progress: 0, timeLocked: true,
+      isCritical: true, hasConflict: false,
+    })).toBe('locked')
+    // 里程碑优先于关键（菱形仍是里程碑红）
+    expect(stateOf({
+      pk: 1, x: 0, y: 0, width: 10, rowIndex: 0, start: 0, finish: 1,
+      isSummary: false, isMilestone: true, progress: 0, timeLocked: false,
+      isCritical: true, hasConflict: false,
+    })).toBe('milestone')
+  })
+
+  it('isCritical 缺省（旧数据/未重算）按普通条画，不误标红', () => {
+    const { ops } = render(bar({}))
+    const fills = ops.filter((o) => o.op === 'fillRect')
+    expect(fills[0].fillStyle).toBe(PALETTE.bar)
+  })
+
   it('只画可见区间：区间外的条不出现在绘制序列里', () => {
     const tasks: LayoutTask[] = []
     for (let i = 0; i < 100; i++) {

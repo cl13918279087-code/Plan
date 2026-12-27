@@ -28,6 +28,8 @@ export const PALETTE = {
   barLocked: '#c98a1b',
   /** 里程碑。 */
   barMilestone: '#b3261e',
+  /** 关键路径任务条（4.13.3）：比里程碑红更亮、比冲突角标深，一眼分出「在关键路径上」与「坏了」。 */
+  barCritical: '#d93025',
   /** 冲突角标。 */
   conflict: '#b3261e',
   /** 网格。 */
@@ -59,13 +61,14 @@ export const PALETTE = {
 } as const
 
 /** 任务条的视觉状态。 */
-export type BarState = 'normal' | 'summary' | 'milestone' | 'locked'
+export type BarState = 'normal' | 'summary' | 'milestone' | 'locked' | 'critical'
 
 /**
  * 条的主色。
  *
- * <p>优先级：里程碑 > 锁定 > 汇总 > 普通。
- * 里程碑与锁定都是「这条不是普通条」的强信号，应该盖过汇总。
+ * <p>优先级：里程碑 > 锁定 > 关键 > 汇总 > 普通。
+ * 里程碑与锁定都是「这条不是普通条」的强信号，应该盖过关键与汇总；
+ * 锁定优先于关键：锁定是「不能动」的操作语义，关键只说明它在最长路径上。
  */
 export function barFill(state: BarState): string {
   switch (state) {
@@ -73,6 +76,8 @@ export function barFill(state: BarState): string {
       return PALETTE.barMilestone
     case 'locked':
       return PALETTE.barLocked
+    case 'critical':
+      return PALETTE.barCritical
     case 'summary':
       return PALETTE.barSummary
     case 'normal':

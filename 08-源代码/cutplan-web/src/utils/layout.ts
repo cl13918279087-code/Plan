@@ -20,6 +20,8 @@ export interface LayoutTask {
   /** 进度 0~100。 */
   progress: number
   timeLocked: boolean
+  /** 是否关键路径任务（4.13.3）：缺省 false，旧调用输出不变。 */
+  isCritical?: boolean
   /** 是否有未处理的冲突（锁定节点被上游挤掉等）：画红色角标。 */
   hasConflict: boolean
 }
@@ -40,6 +42,8 @@ export interface BarLayout {
   isMilestone: boolean
   progress: number
   timeLocked: boolean
+  /** 是否关键路径任务（4.13.3）：画关键色；缺省按非关键。 */
+  isCritical?: boolean
   hasConflict: boolean
 }
 
@@ -110,6 +114,7 @@ export function computeLayout(input: LayoutInput): LayoutResult {
       isMilestone: task.isMilestone,
       progress: task.progress,
       timeLocked: task.timeLocked,
+      isCritical: task.isCritical === true,
       hasConflict: task.hasConflict,
     }
     bars.push(bar)
