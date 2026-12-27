@@ -11,6 +11,7 @@ import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.plan.domain.repository.PlanTemplateRepository;
 import com.bank.cutplan.task.domain.repository.DependencyRepository;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
+import com.bank.cutplan.task.domain.service.TaskIdGenerator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -45,12 +46,14 @@ public class PlanTemplateWiring {
         return new PlanTemplateService(templateSources, templateRepository, codec);
     }
 
-    /** S-20b3b2b1：模板实例化第一段（计划 + 默认日历落库 + 任务时间窗推算）。 */
+    /** S-20b3b2b1：模板实例化第一段（计划 + 默认日历落库 + 任务时间窗推算）；
+     * S-20b3b2b2 增任务树落库所需的仓储与取号器（TaskIdGenerator 由 TaskWiring 提供）。 */
     @Bean
     public PlanTemplateInstantiationService planTemplateInstantiationService(
         PlanTemplateRepository templateRepository, TemplateStructureCodec codec,
-        PlanRepository planRepository, PlanCalendarRepository calendarRepository) {
+        PlanRepository planRepository, PlanCalendarRepository calendarRepository,
+        TaskRepository taskRepository, TaskIdGenerator taskIdGenerator) {
         return new PlanTemplateInstantiationService(templateRepository, codec, planRepository,
-            calendarRepository);
+            calendarRepository, taskRepository, taskIdGenerator);
     }
 }

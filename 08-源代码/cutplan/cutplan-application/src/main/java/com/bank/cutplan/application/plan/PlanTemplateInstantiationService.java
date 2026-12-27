@@ -5,6 +5,7 @@ import com.bank.cutplan.plan.domain.PlanCalendar;
 import com.bank.cutplan.plan.domain.PlanTemplate;
 import com.bank.cutplan.plan.domain.TemplateStructure;
 import com.bank.cutplan.plan.domain.TemplateStructureCodec;
+import com.bank.cutplan.plan.domain.TemplateTaskPlan;
 import com.bank.cutplan.plan.domain.TemplateWindowProjector;
 import com.bank.cutplan.plan.domain.WorkPeriod;
 import com.bank.cutplan.plan.domain.repository.PlanCalendarRepository;
@@ -13,8 +14,18 @@ import com.bank.cutplan.plan.domain.repository.PlanTemplateRepository;
 import com.bank.cutplan.schedule.domain.service.CalendarCalculator;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.task.domain.model.ChangeCause;
+import com.bank.cutplan.task.domain.model.Duration;
+import com.bank.cutplan.task.domain.model.DurationUnit;
+import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.model.TaskId;
 import com.bank.cutplan.task.domain.model.TimeRange;
+import com.bank.cutplan.task.domain.model.WbsCode;
+import com.bank.cutplan.task.domain.repository.TaskRepository;
+import com.bank.cutplan.task.domain.service.TaskIdGenerator;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -52,16 +63,22 @@ public class PlanTemplateInstantiationService {
     private final TemplateStructureCodec codec;
     private final PlanRepository planRepository;
     private final PlanCalendarRepository calendarRepository;
+    private final TaskRepository taskRepository;
+    private final TaskIdGenerator idGenerator;
 
     public PlanTemplateInstantiationService(PlanTemplateRepository templateRepository,
                                             TemplateStructureCodec codec,
                                             PlanRepository planRepository,
-                                            PlanCalendarRepository calendarRepository) {
+                                            PlanCalendarRepository calendarRepository,
+                                            TaskRepository taskRepository,
+                                            TaskIdGenerator idGenerator) {
         this.templateRepository = Objects.requireNonNull(templateRepository, "templateRepository");
         this.codec = Objects.requireNonNull(codec, "codec");
         this.planRepository = Objects.requireNonNull(planRepository, "planRepository");
         this.calendarRepository = Objects.requireNonNull(calendarRepository,
             "calendarRepository");
+        this.taskRepository = Objects.requireNonNull(taskRepository, "taskRepository");
+        this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
     }
 
     /**
@@ -108,7 +125,83 @@ public class PlanTemplateInstantiationService {
         Map<String, TimeRange> windows = TemplateWindowProjector.project(structure,
             window.start(), CalendarCalculator.of(calendar), calendarId);
         return new InstantiatedPlan(planPk, calendarId, template.templateKey(),
-            template.version(), windows);
+            template.version(), windows, structure);
+    }
+
+    /**
+     * 实例化第二段：把模板任务树落成新计划的任务行（需求 4.22，S-20b3b2b2）。
+     *
+     * <p>落库口径（写下来防以后被当缺陷改掉）：
+     * <ul>
+     *   <li><b>逐条重新取号</b>：模板的 {@code ref} 是来源计划的主键，绝不能当新任务的
+     *       {@code task_id}；每条任务走 {@link TaskIdGenerator#next}（DB 序列，回滚不回退）。</li>
+     *   <li><b>顺序即会话</b>：按 {@link TemplateTaskPlan} 的父先于子前序逐个插入，
+     *       父插入后立刻拿到新主键供子引用；插入顺序由规划决定，不依赖模板原序。</li>
+     *   <li><b>时间只来自新窗口</b>：{@code planTime} 取 {@link InstantiatedPlan#windows()}
+     *       里推算好的新建窗口，不读来源计划的任何绝对时点；成因记 {@code IMPORT}
+     *       （模板套用属导入语义，不是人工拖拽，也不能乱记为 MANUAL 污染撤销栈）。</li>
+     *   <li><b>工期只给叶子</b>：汇总任务的工期由子任务聚合（I-6，{@code changeDuration} 会拒），
+     *       故汇总不写工期、只在有子时打完 summary；里程碑工期恒 0（I-7）。</li>
+     *   <li><b>绑定新计划的默认日历</b>：{@code calendar_id} 取实例化第一段建好的日历，
+     *       不留 null（否则后续排程找不到日历）。</li>
+     * </ul>
+     *
+     * <p>不落：依赖边、成员、自定义字段定义、约束/锁定/实际时间（骨架里没有，分属后续切片）。
+     *
+     * @param created    实例化第一段产物（新计划主键、日历主键、骨架快照、时间窗）
+     * @param operatorId 操作人（取号记账用）
+     * @return {@code 模板 ref → 新任务主键}（供后续切片落依赖边使用）
+     * @throws BusinessException 取号耗尽 {@code E30102}；层级超深 {@code E30202}
+     */
+    @Transactional
+    public Map<String, Long> materializeTasks(InstantiatedPlan created, long operatorId) {
+        Objects.requireNonNull(created, "created");
+        List<TemplateTaskPlan.Node> nodes = TemplateTaskPlan.of(created.structure());
+        Map<String, Long> pkByRef = new LinkedHashMap<>();
+        for (TemplateTaskPlan.Node node : nodes) {
+            Long parentPk = parentPkOf(pkByRef, node);
+            TaskId taskId = idGenerator.next(created.planPk(), operatorId);
+            Task task = Task.create(created.planPk(), taskId, node.name(), parentPk,
+                WbsCode.of(node.wbsCode()), node.sortNo());
+            if (node.milestone()) {
+                task.markMilestone(true);
+            } else if (!node.summary() && node.durationMinutes() > 0) {
+                task.changeDuration(Duration.ofMinutes(node.durationMinutes()),
+                    DurationUnit.MINUTE);
+            }
+            if (node.summary()) {
+                task.markSummary(true);
+            }
+            task.changeCalendar(created.calendarId());
+            task.applySchedule(windowOf(created, node.ref()), ChangeCause.IMPORT);
+            Long pk = taskRepository.save(task);
+            pkByRef.put(node.ref(), pk);
+        }
+        return Collections.unmodifiableMap(pkByRef);
+    }
+
+    private static Long parentPkOf(Map<String, Long> pkByRef, TemplateTaskPlan.Node node) {
+        if (node.parentRef() == null) {
+            return null;
+        }
+        Long parentPk = pkByRef.get(node.parentRef());
+        if (parentPk == null) {
+            // 可达性说明：规划保证父先于子，父节点必定已插入并回填主键。
+            // 走到这里说明规划顺序被改坏（例如改成按模板原序）——那会让子任务静默变顶级，
+            // 所以宁可当场炸也不能留下无主的父子关系。
+            throw new IllegalStateException("父任务尚未落库，无法确定 parent_id：" + node.ref());
+        }
+        return parentPk;
+    }
+
+    private static TimeRange windowOf(InstantiatedPlan created, String ref) {
+        TimeRange window = created.windows().get(ref);
+        if (window == null) {
+            // 可达性说明：windows 由 TemplateWindowProjector 对同一份 structure.tasks
+            // 逐条推算得出，键集合与 ref 集合恒等；缺键只可能是推算被截断或键被改写。
+            throw new IllegalStateException("模板任务缺少推算好的时间窗：" + ref);
+        }
+        return window;
     }
 
     /**

@@ -14,7 +14,12 @@ import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.plan.domain.repository.PlanTemplateRepository;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TimeRange;
+import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
+import com.bank.cutplan.task.domain.repository.TaskIdSequenceRepository;
+import com.bank.cutplan.task.domain.repository.TaskIdVoidRepository;
+import com.bank.cutplan.task.domain.service.TaskIdGenerator;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -42,6 +47,8 @@ class PlanTemplateInstantiationServiceTest {
     private FakePlanRepo planRepo;
     private FakeCalendarRepo calendarRepo;
     private FakeCodec codec;
+    private InMemoryTaskRepository taskRepo;
+    private Seq sequence;
     private PlanTemplateInstantiationService service;
 
     @BeforeEach
@@ -50,8 +57,152 @@ class PlanTemplateInstantiationServiceTest {
         planRepo = new FakePlanRepo();
         calendarRepo = new FakeCalendarRepo();
         codec = new FakeCodec();
+        taskRepo = new InMemoryTaskRepository();
+        sequence = new Seq();
         service = new PlanTemplateInstantiationService(templateRepo, codec, planRepo,
-            calendarRepo);
+            calendarRepo, taskRepo,
+            new TaskIdGenerator(sequence, voidRepo(), taskRepo));
+    }
+
+    private static TaskIdVoidRepository voidRepo() {
+        return new TaskIdVoidRepository() {
+            @Override
+            public boolean exists(String taskId) {
+                return false;
+            }
+
+            @Override
+            public void insert(String taskId, Long planId, Long operatorId, String reason) {
+                throw new UnsupportedOperationException();
+            }
+        };
+    }
+
+    @Test
+    @DisplayName("任务树落库：父先于子、parent_id 连到新主键、WBS/sortNo 重算、时间只取新窗口")
+    void materializesTaskTreeInParentFirstOrder() {
+        TemplateStructure s = structureWithChildren();
+        templateRepo.seed(KEY, 2, s);
+        InstantiatedPlan created = service.instantiate(KEY, "REL-T1", "带任务树", "B7",
+            TimeRange.of(T0, T1), 11L);
+
+        Map<String, Long> pks = service.materializeTasks(created, 11L);
+
+        List<Task> rows = taskRepo.findByPlan(created.planPk());
+        assertThat(rows).hasSize(4);
+        assertThat(pks).containsOnlyKeys("A", "A1", "A2", "M");
+        Task parent = taskRepo.findById(pks.get("A")).orElseThrow();
+        Task child1 = taskRepo.findById(pks.get("A1")).orElseThrow();
+        Task child2 = taskRepo.findById(pks.get("A2")).orElseThrow();
+        Task milestone = taskRepo.findById(pks.get("M")).orElseThrow();
+        assertThat(parent.parentId()).isNull();
+        assertThat(child1.parentId()).isEqualTo(parent.id());
+        assertThat(child2.parentId()).isEqualTo(parent.id());
+        assertThat(parent.wbsCode().value()).isEqualTo("1");
+        assertThat(child1.wbsCode().value()).isEqualTo("1.1");
+        assertThat(child2.wbsCode().value()).isEqualTo("1.2");
+        assertThat(milestone.wbsCode().value()).isEqualTo("2");
+        assertThat(rows).extracting(Task::taskId).extracting(t -> t.value())
+            .doesNotContain("A", "A1", "A2", "M");
+        assertThat(parent.calendarId()).isEqualTo(created.calendarId());
+    }
+
+    @Test
+    @DisplayName("落库细节：有子即汇总且不写工期、叶子工期取模板、里程碑零长、时间取新窗口")
+    void materializesSummaryLeafAndMilestoneAttributes() {
+        TemplateStructure s = structureWithChildren();
+        templateRepo.seed(KEY, 2, s);
+        InstantiatedPlan created = service.instantiate(KEY, "REL-T2", "带任务树", "B8",
+            TimeRange.of(T0, T1), 12L);
+
+        Map<String, Long> pks = service.materializeTasks(created, 12L);
+
+        Task parent = taskRepo.findById(pks.get("A")).orElseThrow();
+        Task leaf = taskRepo.findById(pks.get("A1")).orElseThrow();
+        Task milestone = taskRepo.findById(pks.get("M")).orElseThrow();
+        assertThat(parent.isSummary()).isTrue();
+        assertThat(parent.duration().minutes()).isZero();
+        assertThat(leaf.isSummary()).isFalse();
+        assertThat(leaf.duration().minutes()).isEqualTo(60);
+        assertThat(leaf.planTime()).isEqualTo(created.windows().get("A1"));
+        assertThat(milestone.isMilestone()).isTrue();
+        assertThat(milestone.planTime().isMilestone()).isTrue();
+    }
+
+    @Test
+    @DisplayName("取号耗尽（序列超上限）：E30102 冒出，不落任何任务行")
+    void rejectsWhenTaskIdSequenceExhausted() {
+        TemplateStructure s = structureWithCalendar();
+        templateRepo.seed(KEY, 1, s);
+        InstantiatedPlan created = service.instantiate(KEY, "REL-T3", "x", "B9",
+            TimeRange.of(T0, T1), 13L);
+        sequence.next = TaskIdGenerator.MAX_SEQ + 1;
+
+        assertThatThrownBy(() -> service.materializeTasks(created, 13L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30102);
+        assertThat(taskRepo.findByPlan(created.planPk())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("时间窗缺键：当场 IllegalStateException（不把未推算的任务静默落为未排期）")
+    void failsWhenWindowMissingForRef() {
+        InstantiatedPlan broken = new InstantiatedPlan(7001L, 8001L, KEY, 1,
+            Map.of(), structureWithChildren());
+
+        assertThatThrownBy(() -> service.materializeTasks(broken, 14L))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("缺少推算好的时间窗");
+    }
+
+    private static final class Seq implements TaskIdSequenceRepository {
+
+        private long next = 100000;
+
+        @Override
+        public long nextValue() {
+            return next++;
+        }
+
+        @Override
+        public long currentValue() {
+            return next - 1;
+        }
+
+        @Override
+        public void advanceTo(long value) {
+            next = Math.max(next, value + 1);
+        }
+
+        @Override
+        public void resetTo(long value) {
+            next = value + 1;
+        }
+    }
+
+    private static TemplateStructure structureWithChildren() {
+        TemplateStructure s = structureWithCalendar();
+        s.tasks = new ArrayList<>();
+        s.tasks.add(treeTask("A", null, 1, 120, false));
+        s.tasks.add(treeTask("A1", "A", 1, 60, false));
+        s.tasks.add(treeTask("A2", "A", 2, 60, false));
+        s.tasks.add(treeTask("M", null, 2, 0, true));
+        s.dependencies = new ArrayList<>();
+        s.validate();
+        return s;
+    }
+
+    private static TemplateStructure.TemplateTask treeTask(String ref, String parentRef, int sortNo,
+                                                           int minutes, boolean milestone) {
+        TemplateStructure.TemplateTask t = new TemplateStructure.TemplateTask();
+        t.ref = ref;
+        t.parentRef = parentRef;
+        t.name = "任务" + ref;
+        t.durationMinutes = minutes;
+        t.milestone = milestone;
+        t.sortNo = sortNo;
+        return t;
     }
 
     @Test

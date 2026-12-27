@@ -1,5 +1,6 @@
 package com.bank.cutplan.application.plan;
 
+import com.bank.cutplan.plan.domain.TemplateStructure;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import java.util.Map;
 import java.util.Objects;
@@ -16,12 +17,17 @@ import java.util.Objects;
  * @param templateKey     来源模板标识
  * @param templateVersion 实际读到并据以实例化的模板版本（快照口径，供审计/展示）
  * @param windows         模板任务 {@code ref → 新窗口下的计划时间窗}
+ * @param structure       本次据以实例化的骨架快照（S-20b3b2b2 增）：任务树落库要读任务名/
+ *                        工期/里程碑/父子关系，带着它就不用再按版本回查模板重解析一遍
+ *                        （回查期间模板可能又被换成新版本或被软删）
  */
 public record InstantiatedPlan(long planPk, long calendarId, String templateKey,
-                               int templateVersion, Map<String, TimeRange> windows) {
+                               int templateVersion, Map<String, TimeRange> windows,
+                               TemplateStructure structure) {
 
     public InstantiatedPlan {
         Objects.requireNonNull(templateKey, "templateKey");
         windows = Map.copyOf(Objects.requireNonNull(windows, "windows"));
+        Objects.requireNonNull(structure, "structure");
     }
 }
