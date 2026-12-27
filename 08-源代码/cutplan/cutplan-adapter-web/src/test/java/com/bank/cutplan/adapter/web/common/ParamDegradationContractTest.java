@@ -30,6 +30,7 @@ import com.bank.cutplan.application.schedule.BaselineService;
 import com.bank.cutplan.application.task.DependencyCommandService;
 import com.bank.cutplan.application.task.EditLockService;
 import com.bank.cutplan.application.task.TaskCommandService;
+import com.bank.cutplan.application.task.TaskPageQueryService;
 import com.bank.cutplan.application.task.TaskQueryService;
 import com.bank.cutplan.application.task.TaskStructureService;
 import com.bank.cutplan.io.domain.model.ExportJob;
@@ -208,7 +209,8 @@ class ParamDegradationContractTest {
             .thenReturn(new TaskQueryService.TaskList(0, List.of()));
 
         mvc(new TaskController(mock(TaskCommandService.class), queryService,
-            mock(TaskStructureService.class), new PlanEventBus()))
+            mock(TaskStructureService.class), new PlanEventBus(),
+            mock(TaskPageQueryService.class)))
             .perform(get("/api/v1/plans/1024/tasks"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.total").value(0));

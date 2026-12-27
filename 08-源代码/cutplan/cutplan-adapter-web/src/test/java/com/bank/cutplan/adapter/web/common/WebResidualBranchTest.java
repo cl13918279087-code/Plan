@@ -30,6 +30,7 @@ import com.bank.cutplan.application.io.ImportService;
 import com.bank.cutplan.application.schedule.BaselineService;
 import com.bank.cutplan.application.task.DependencyCommandService;
 import com.bank.cutplan.application.task.TaskCommandService;
+import com.bank.cutplan.application.task.TaskPageQueryService;
 import com.bank.cutplan.application.task.TaskQueryService;
 import com.bank.cutplan.application.task.TaskStructureService;
 import com.bank.cutplan.io.domain.model.ImportStrategy;
@@ -71,7 +72,8 @@ class WebResidualBranchTest {
         when(structureService.move(any(), any(), any())).thenReturn(
             new TaskStructureService.TaskMoved(9L, "1.1", 3));
         when(queryService.planIdOf(9L)).thenReturn(1024L);
-        MockMvc mvc = mvc(new TaskController(commandService, queryService, structureService, bus));
+        MockMvc mvc = mvc(new TaskController(commandService, queryService, structureService, bus,
+            mock(TaskPageQueryService.class)));
 
         mvc.perform(post("/api/v1/plans/1024/tasks")
                 .contentType(MediaType.APPLICATION_JSON)

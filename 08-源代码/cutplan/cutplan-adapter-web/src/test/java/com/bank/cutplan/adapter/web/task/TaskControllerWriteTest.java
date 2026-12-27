@@ -18,6 +18,7 @@ import com.bank.cutplan.adapter.web.ws.PlanEventBus;
 import com.bank.cutplan.application.task.ActualTimeCommand;
 import com.bank.cutplan.application.task.CreateTaskCommand;
 import com.bank.cutplan.application.task.TaskCommandService;
+import com.bank.cutplan.application.task.TaskPageQueryService;
 import com.bank.cutplan.application.task.TaskQueryService;
 import com.bank.cutplan.application.task.TaskStructureService;
 import java.time.Clock;
@@ -57,7 +58,8 @@ class TaskControllerWriteTest {
         structureService = mock(TaskStructureService.class);
         bus = new PlanEventBus(Clock.fixed(Instant.parse("2026-12-18T10:00:00Z"), ZoneOffset.UTC));
         mockMvc = MockMvcBuilders
-            .standaloneSetup(new TaskController(commandService, queryService, structureService, bus))
+            .standaloneSetup(new TaskController(commandService, queryService, structureService, bus,
+                mock(TaskPageQueryService.class)))
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
     }

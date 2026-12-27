@@ -1,0 +1,192 @@
+package com.bank.cutplan.adapter.web.task;
+
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
+import com.bank.cutplan.task.domain.query.TaskQueryCriteria;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * 列表接口查询参数 → {@link TaskQueryCriteria}（需求 V2.0 · 4.17.1~4.17.3，切片 S-06c）。
+ *
+ * <p>为什么用 {@code Map<String,String>} 收参再自己解析：这个端点要接 12 个可选参数，
+ * 写成 12 个 {@code @RequestParam} 既超 checkstyle 参数上限，又让「没传」和「传了空串」
+ * 分不清——而「一个参数都没传」必须是旧的全量行为。Map 收参后这个判断只有一处。
+ *
+ * <p>任何解析失败一律 E10001 并点名参数：静默忽略会把用户设的筛选当成没设，
+ * 页面照样出数据，只是多了一半行——这种错没人会报。
+ */
+final class TaskListQueryParser {
+
+    /** 认识的参数名（其余忽略，交给 Spring 的其他用途或前端缓存参数）。 */
+    static final List<String> KNOWN = List.of("status", "ownerId", "stageId", "milestone",
+        "timeLocked", "critical", "startFrom", "startTo", "deadlineFrom", "deadlineTo",
+        "sort", "page", "size");
+
+    private TaskListQueryParser() {
+    }
+
+    /** 是否有任一已知参数：没有则走旧的全量响应（兼容旧客户端）。 */
+    static boolean hasAny(Map<String, String> params) {
+        if (params == null || params.isEmpty()) {
+            return false;
+        }
+        for (String key : KNOWN) {
+            String v = params.get(key);
+            if (v != null && !v.isBlank()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 解析全部筛选/排序/分页参数。
+     *
+     * @param params 查询参数（可含无关键，忽略）
+     * @return 条件对象；调用前应已确认 {@link #hasAny} 为 true
+     */
+    static TaskQueryCriteria parse(Map<String, String> params) {
+        TaskQueryCriteria.Filters filters = new TaskQueryCriteria.Filters(
+            statuses(params.get("status")),
+            parseLong("ownerId", params.get("ownerId")),
+            parseLong("stageId", params.get("stageId")),
+            parseBool("milestone", params.get("milestone")),
+            parseBool("timeLocked", params.get("timeLocked")),
+            parseBool("critical", params.get("critical")),
+            new TaskQueryCriteria.Range(parseInstant("startFrom", params.get("startFrom")),
+                parseInstant("startTo", params.get("startTo"))),
+            new TaskQueryCriteria.Range(parseInstant("deadlineFrom", params.get("deadlineFrom")),
+                parseInstant("deadlineTo", params.get("deadlineTo"))));
+        return new TaskQueryCriteria(filters, sort(params.get("sort")), page(params));
+    }
+
+    /** 状态多选：逗号分隔，空白项丢弃；全空等同不限。 */
+    private static List<String> statuses(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        for (String part : raw.split(",")) {
+            String s = part.trim();
+            if (!s.isEmpty()) {
+                out.add(s);
+            }
+        }
+        return out;
+    }
+
+    private static Long parseLong(String name, String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(raw.trim());
+        } catch (NumberFormatException ex) {
+            throw bad(name, raw);
+        }
+    }
+
+    /** 布尔三态：null/空=不限，只有明确的 true/false 才收紧（不把 "1"/"yes" 猜测成 true）。 */
+    private static Boolean parseBool(String name, String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String v = raw.trim().toLowerCase(Locale.ROOT);
+        if ("true".equals(v)) {
+            return Boolean.TRUE;
+        }
+        if ("false".equals(v)) {
+            return Boolean.FALSE;
+        }
+        throw bad(name, raw);
+    }
+
+    /** 时间：接受 ISO 瞬时（带 Z）或带偏移的时间；不带时区的一律拒绝（时区歧义宁可报错）。 */
+    private static Instant parseInstant(String name, String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String v = raw.trim();
+        try {
+            return Instant.parse(v);
+        } catch (DateTimeParseException ignored) {
+            // 再试带偏移的写法（前端常发 +08:00）
+        }
+        try {
+            return OffsetDateTime.parse(v).toInstant();
+        } catch (DateTimeParseException ex) {
+            throw bad(name, raw);
+        }
+    }
+
+    /**
+     * 排序：{@code sort=start:desc,duration:asc}；只写字段名默认升序。
+     * 字段名走 {@link TaskQueryCriteria.Field} 白名单，未知即 E10001（不静默退回 WBS 序）。
+     */
+    private static List<TaskQueryCriteria.SortSpec> sort(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        List<TaskQueryCriteria.SortSpec> out = new ArrayList<>();
+        for (String part : raw.split(",")) {
+            String item = part.trim();
+            if (item.isEmpty()) {
+                continue;
+            }
+            String[] kv = item.split(":", -1);
+            if (kv.length > 2) {
+                throw bad("sort", raw);
+            }
+            TaskQueryCriteria.Field field = field(kv[0].trim());
+            boolean desc = kv.length == 2 && direction(kv[1].trim());
+            if (kv.length == 2 && !desc && !"asc".equalsIgnoreCase(kv[1].trim())) {
+                throw bad("sort", raw);
+            }
+            out.add(new TaskQueryCriteria.SortSpec(field, desc));
+        }
+        return out;
+    }
+
+    private static boolean direction(String v) {
+        return "desc".equalsIgnoreCase(v);
+    }
+
+    private static TaskQueryCriteria.Field field(String name) {
+        try {
+            return TaskQueryCriteria.Field.valueOf(name.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw bad("sort", name);
+        }
+    }
+
+    /** 分页：只传 page 不传 size 视为不分页（size 是分页开关，避免「以为分了页」。 */
+    private static TaskQueryCriteria.Page page(Map<String, String> params) {
+        Integer p = parseInt("page", params.get("page"));
+        Integer s = parseInt("size", params.get("size"));
+        if (s == null || s <= 0) {
+            return TaskQueryCriteria.Page.unpaged();
+        }
+        return new TaskQueryCriteria.Page(p == null ? 1 : p, s);
+    }
+
+    private static Integer parseInt(String name, String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(raw.trim());
+        } catch (NumberFormatException ex) {
+            throw bad(name, raw);
+        }
+    }
+
+    private static BusinessException bad(String name, String value) {
+        return new BusinessException(ErrorCode.E10001, "参数 " + name + " 不合法：" + value);
+    }
+}

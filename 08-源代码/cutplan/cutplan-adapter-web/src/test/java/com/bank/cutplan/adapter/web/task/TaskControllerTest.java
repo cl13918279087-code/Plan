@@ -2,8 +2,13 @@ package com.bank.cutplan.adapter.web.task;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -11,12 +16,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.bank.cutplan.adapter.web.common.GlobalExceptionHandler;
 import com.bank.cutplan.application.task.TaskCommandService;
+import com.bank.cutplan.application.task.TaskPageQueryService;
 import com.bank.cutplan.application.task.TaskQueryService;
 import com.bank.cutplan.application.task.TaskStructureService;
+import com.bank.cutplan.task.domain.query.TaskQueryCriteria;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -36,6 +45,7 @@ class TaskControllerTest {
     private TaskCommandService commandService;
     private TaskQueryService queryService;
     private TaskStructureService structureService;
+    private TaskPageQueryService pageQueryService;
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -43,9 +53,10 @@ class TaskControllerTest {
         commandService = mock(TaskCommandService.class);
         queryService = mock(TaskQueryService.class);
         structureService = mock(TaskStructureService.class);
+        pageQueryService = mock(TaskPageQueryService.class);
         mockMvc = MockMvcBuilders
             .standaloneSetup(new TaskController(commandService, queryService, structureService,
-                new com.bank.cutplan.adapter.web.ws.PlanEventBus()))
+                new com.bank.cutplan.adapter.web.ws.PlanEventBus(), pageQueryService))
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
     }
@@ -71,5 +82,104 @@ class TaskControllerTest {
             .andExpect(status().isOk());
 
         verify(queryService).children(eq(1L), eq(42L));
+    }
+
+    @Test
+    @DisplayName("S-06c 列表无参：走旧全量查询、page/size 为 null（旧客户端形状不变）")
+    void listWithoutParamsKeepsLegacyShape() throws Exception {
+        when(queryService.list(1L)).thenReturn(new TaskQueryService.TaskList(0, List.of()));
+
+        mockMvc.perform(get("/api/v1/plans/1/tasks"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.total").value(0))
+            .andExpect(jsonPath("$.data.items").isArray())
+            .andExpect(jsonPath("$.data.page").isEmpty())
+            .andExpect(jsonPath("$.data.size").isEmpty());
+
+        verifyNoInteractions(pageQueryService);
+    }
+
+    @Test
+    @DisplayName("S-06c 列表带参：筛选/排序/分页原样进条件对象，响应带 page/size")
+    void listWithParamsBuildsCriteria() throws Exception {
+        when(pageQueryService.page(eq(1L), any()))
+            .thenReturn(new TaskPageQueryService.TaskPage(42, 1, 20, List.of()));
+        ArgumentCaptor<TaskQueryCriteria> cap = ArgumentCaptor.forClass(TaskQueryCriteria.class);
+
+        mockMvc.perform(get("/api/v1/plans/1/tasks")
+                .param("status", "IN_PROGRESS, DONE")
+                .param("ownerId", "7")
+                .param("stageId", "3")
+                .param("milestone", "true")
+                .param("timeLocked", "false")
+                .param("critical", "TRUE")
+                .param("startFrom", "2026-01-01T00:00:00Z")
+                .param("startTo", "2026-01-31T23:59:59+08:00")
+                .param("deadlineFrom", "2026-02-01T00:00:00Z")
+                .param("deadlineTo", "2026-02-28T00:00:00Z")
+                .param("sort", "start:desc,duration")
+                .param("page", "2")
+                .param("size", "20"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.total").value(42))
+            .andExpect(jsonPath("$.data.page").value(1))
+            .andExpect(jsonPath("$.data.size").value(20));
+
+        verify(pageQueryService).page(eq(1L), cap.capture());
+        TaskQueryCriteria c = cap.getValue();
+        assertEquals(List.of("IN_PROGRESS", "DONE"), c.filters().statuses());
+        assertEquals(7L, c.filters().ownerId());
+        assertEquals(3L, c.filters().stageId());
+        assertTrue(c.filters().milestone());
+        assertFalse(c.filters().timeLocked());
+        assertTrue(c.filters().critical());
+        assertEquals(Instant.parse("2026-01-01T00:00:00Z"), c.filters().planStart().from());
+        assertEquals(Instant.parse("2026-01-31T15:59:59Z"), c.filters().planStart().to());
+        assertEquals(Instant.parse("2026-02-01T00:00:00Z"), c.filters().deadline().from());
+        assertEquals(2, c.sort().size());
+        assertEquals(TaskQueryCriteria.Field.START, c.sort().get(0).field());
+        assertTrue(c.sort().get(0).desc());
+        assertEquals(TaskQueryCriteria.Field.DURATION, c.sort().get(1).field());
+        assertFalse(c.sort().get(1).desc());
+        assertEquals(2, c.page().page());
+        assertEquals(20, c.page().size());
+        verifyNoInteractions(queryService);
+    }
+
+    @Test
+    @DisplayName("S-06c 只传 page 不传 size：视为不分页（page/size 回 null）")
+    void pageWithoutSizeIsUnpaged() throws Exception {
+        when(pageQueryService.page(eq(1L), any()))
+            .thenReturn(new TaskPageQueryService.TaskPage(0, null, null, List.of()));
+        ArgumentCaptor<TaskQueryCriteria> cap = ArgumentCaptor.forClass(TaskQueryCriteria.class);
+
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("page", "3"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.page").isEmpty());
+
+        verify(pageQueryService).page(eq(1L), cap.capture());
+        assertFalse(cap.getValue().paged());
+        assertNull(cap.getValue().filters().ownerId());
+    }
+
+    @Test
+    @DisplayName("S-06c 非法参数一律 400 E10001（排序字段/布尔/时间/数字），不静默忽略")
+    void invalidParamsRejected() throws Exception {
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("sort", "password:asc"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E10001"));
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("sort", "start:sideways"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E10001"));
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("milestone", "1"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E10001"));
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("startFrom", "2026-01-01 10:00"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E10001"));
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("size", "many"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E10001"));
+        verifyNoInteractions(pageQueryService);
     }
 }

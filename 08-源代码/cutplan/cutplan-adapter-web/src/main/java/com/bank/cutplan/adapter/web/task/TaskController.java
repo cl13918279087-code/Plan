@@ -8,11 +8,13 @@ import com.bank.cutplan.application.task.ActualTimeCommand;
 import com.bank.cutplan.application.task.CreateTaskCommand;
 import com.bank.cutplan.application.task.MoveTaskCommand;
 import com.bank.cutplan.application.task.TaskCommandService;
+import com.bank.cutplan.application.task.TaskPageQueryService;
 import com.bank.cutplan.application.task.TaskQueryService;
 import com.bank.cutplan.application.task.TaskStructureService;
 import com.bank.cutplan.application.task.UpdateTaskCommand;
 import com.bank.cutplan.task.domain.model.ConstraintType;
 import com.bank.cutplan.task.domain.model.DurationUnit;
+import com.bank.cutplan.task.domain.query.TaskQueryCriteria;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -22,6 +24,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -51,13 +54,16 @@ public class TaskController {
     private final TaskQueryService queryService;
     private final TaskStructureService structureService;
     private final PlanEventBus eventBus;
+    private final TaskPageQueryService pageQueryService;
 
     public TaskController(TaskCommandService commandService, TaskQueryService queryService,
-                          TaskStructureService structureService, PlanEventBus eventBus) {
+                          TaskStructureService structureService, PlanEventBus eventBus,
+                          TaskPageQueryService pageQueryService) {
         this.commandService = commandService;
         this.queryService = queryService;
         this.structureService = structureService;
         this.eventBus = eventBus;
+        this.pageQueryService = pageQueryService;
     }
 
     /** A-01：取某父节点下的一层子任务；不传 parentPk 取顶级。 */
@@ -69,13 +75,22 @@ public class TaskController {
     }
 
     /**
-     * 列表查询：整棵树的扇平视图，按 WBS 顺序。
+     * 列表查询：整棵树的扇平视图；不传筛选参数时按 WBS 顺序返回全量（旧行为）。
      *
      * <p>甘特取数与导出都走这里：它们要的是一排完整的行，不是一个点一次。
+     * 传了筛选/排序/分页参数则走服务端分页查询（S-06c）；无参时 {@code page/size} 为 null，
+     * {@code total/items} 与旧响应同名字同语义，旧客户端不受影响。
      */
     @GetMapping("/plans/{planId}/tasks")
-    public ApiResponse<TaskQueryService.TaskList> list(@PathVariable Long planId) {
-        return ApiResponse.ok(queryService.list(planId), TraceIdFilter.current());
+    public ApiResponse<TaskPageQueryService.TaskPage> list(@PathVariable Long planId,
+        @RequestParam Map<String, String> params) {
+        if (!TaskListQueryParser.hasAny(params)) {
+            TaskQueryService.TaskList all = queryService.list(planId);
+            return ApiResponse.ok(new TaskPageQueryService.TaskPage(all.total(), null, null,
+                all.items()), TraceIdFilter.current());
+        }
+        TaskQueryCriteria criteria = TaskListQueryParser.parse(params);
+        return ApiResponse.ok(pageQueryService.page(planId, criteria), TraceIdFilter.current());
     }
 
     /** 事件载荷里的 parentPk：空父节点按 0 表示「顶级」；载荷不收 null（PlanEvent 会拒）。 */
