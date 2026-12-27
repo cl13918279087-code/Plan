@@ -109,8 +109,10 @@ describe('甘特视窗取数', () => {
     store.merge([{
       taskPk: 1001,
       taskId: '000001',
+      planId: 1,
       parentPk: null,
       wbsCode: '1',
+      sortNo: 1,
       level: 1,
       isSummary: false,
       name: '任务 1',
