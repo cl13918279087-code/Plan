@@ -171,12 +171,55 @@ class TaskPageQueryServiceTest {
         assertThat(port.calls).isZero();
     }
 
+    @Test
+    @DisplayName("分组：groupBy 按白名单透传，筛选条件照旧生效（小计基数不能变成当前页）")
+    void groupsPassThroughFilters() {
+        TaskQueryCriteria q = new TaskQueryCriteria(
+            TaskQueryCriteria.Filters.ofOwner(7L), null, new TaskQueryCriteria.Page(1, 5));
+
+        java.util.List<com.bank.cutplan.task.domain.query.TaskGroup> out =
+            service.groups(PLAN_ID, q, com.bank.cutplan.task.domain.query.TaskGroup.GroupBy.OWNER);
+
+        assertThat(out).hasSize(1);
+        assertThat(port.lastGroupBy)
+            .isEqualTo(com.bank.cutplan.task.domain.query.TaskGroup.GroupBy.OWNER);
+        assertThat(port.lastQuery).isEqualTo(q);
+    }
+
+    @Test
+    @DisplayName("分组：groupBy 为 null 报 E10001，不静默当「不分组」返回空表")
+    void groupsNullGroupBy() {
+        assertThatThrownBy(() -> service.groups(PLAN_ID, TaskQueryCriteria.unpaged(), null))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E10001);
+        assertThat(port.calls).isZero();
+    }
+
+    @Test
+    @DisplayName("分组：计划不存在报 E20002")
+    void groupsPlanNotFound() {
+        TaskPageQueryService other = new TaskPageQueryService(port, taskRepo,
+            new FakePlanRepository(plan(999L, PlanStatus.DRAFT)), queryService);
+
+        assertThatThrownBy(() -> other.groups(PLAN_ID, TaskQueryCriteria.unpaged(),
+            com.bank.cutplan.task.domain.query.TaskGroup.GroupBy.STAGE))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E20002);
+        assertThat(port.calls).isZero();
+    }
+
     /** 记录型端口替身：记住最后一次条件与调用次数。 */
     private static final class RecordingQueryPort implements TaskQueryPort {
 
         private List<Task> rows = List.of();
         private int count;
         private TaskQueryCriteria lastQuery;
+        private com.bank.cutplan.task.domain.query.TaskGroup.GroupBy lastGroupBy;
+        private final List<com.bank.cutplan.task.domain.query.TaskGroup> groups = List.of(
+            com.bank.cutplan.task.domain.query.TaskGroup.of(
+                com.bank.cutplan.task.domain.query.TaskGroup.GroupBy.OWNER, "7", 2, 120, 180));
         private int calls;
         private final List<TaskQueryCriteria> seen = new ArrayList<>();
 
@@ -192,6 +235,16 @@ class TaskPageQueryServiceTest {
         public int countPage(long planId, TaskQueryCriteria query) {
             calls++;
             return count;
+        }
+
+        @Override
+        public List<com.bank.cutplan.task.domain.query.TaskGroup> groupBy(long planId,
+                TaskQueryCriteria query,
+                com.bank.cutplan.task.domain.query.TaskGroup.GroupBy groupBy) {
+            lastQuery = query;
+            lastGroupBy = groupBy;
+            calls++;
+            return groups;
         }
     }
 

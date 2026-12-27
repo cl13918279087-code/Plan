@@ -9,6 +9,14 @@
   <sql id="notDeleted">AND deleted_at IS NULL</sql>
   <sql id="notDeletedOfT">AND t.deleted_at IS NULL</sql>
 
+    <!-- 分组小计映射（S-06d） -->
+  <resultMap id="GroupRowMap" type="com.bank.cutplan.infrastructure.task.persistence.TaskMapper$GroupRow">
+    <result column="group_key" property="groupKey"/>
+    <result column="cnt" property="cnt"/>
+    <result column="duration_sum" property="durationSum"/>
+    <result column="weighted_sum" property="weightedSum"/>
+  </resultMap>
+
   <resultMap id="TaskRowMap" type="com.bank.cutplan.infrastructure.task.persistence.TaskMapper$TaskRow">
     <id column="id" property="id"/>
     <result column="task_id" property="taskId"/>
@@ -145,6 +153,24 @@
     SELECT count(1) FROM task
     WHERE plan_id = #{planId} <include refid="notDeleted"/>
     <include refid="pageFilter"/>
+  </select>
+
+  <!-- 分组小计（S-06d）：基数与 countPage 一致（筛选后全部任务，不带 LIMIT/OFFSET）；
+       ${groupColumn} 只来自 GroupBy 枚举的列名（stage_id/owner_id/status），用户输入进不来。
+       groupKey 转文本：owner_id 是 bigint、status 是 varchar，统一成文本以免两套映射。
+       weightedSum 是 Σ(工期×进度)，百分比在领域侧除——除零和四舍五入不在 SQL 里做，
+       SQL 返回 null 时 PG 的 round 会报错 
+       （PG 的 round(double precision, int) 未定义），所以这里只求和。 -->
+  <select id="groupPage" resultMap="GroupRowMap">
+    SELECT ${groupColumn}::text AS group_key,
+           count(1) AS cnt,
+           coalesce(sum(duration_minutes), 0) AS duration_sum,
+           coalesce(sum(duration_minutes::bigint * progress), 0) AS weighted_sum
+    FROM task
+    WHERE plan_id = #{planId} <include refid="notDeleted"/>
+    <include refid="pageFilter"/>
+    GROUP BY ${groupColumn}
+    ORDER BY count(1) DESC, group_key ASC NULLS LAST
   </select>
 
   <!-- 按主键批量取（重算应用前做版本校验）：一次 IN 查询代替 N 次 findById -->

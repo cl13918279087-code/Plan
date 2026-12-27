@@ -32,4 +32,15 @@ public interface TaskQueryPort {
      * @return 总数
      */
     int countPage(long planId, TaskQueryCriteria query);
+
+    /**
+     * 按维度分组小计（需求 4.17.3）：基数与 {@link #countPage} 相同——筛选后的全部任务，
+     * 忽略分页/排序。分页的可见行被当成基数会让小计条数与「总数」对不上。
+     *
+     * @param planId  计划主键
+     * @param query   只取其中的 filters
+     * @param groupBy 分组维度（白名单枚举，非用户原文）
+     * @return 分组小计；无任务时为空表
+     */
+    List<TaskGroup> groupBy(long planId, TaskQueryCriteria query, TaskGroup.GroupBy groupBy);
 }

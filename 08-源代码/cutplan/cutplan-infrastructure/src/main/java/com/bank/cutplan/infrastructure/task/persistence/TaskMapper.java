@@ -112,6 +112,15 @@ public interface TaskMapper {
     int countPage(@Param("planId") Long planId,
                   @Param("f") com.bank.cutplan.task.domain.query.TaskQueryCriteria.Filters f);
 
+    /**
+     * 分组小计（S-06d）：一次分组聚合拿回条数/工期和/进度加权分子。
+     *
+     * @param groupColumn 分组列名：只允许白名单枚举产出（stage_id/owner_id/status）
+     */
+    List<GroupRow> groupPage(@Param("planId") Long planId,
+                             @Param("f") com.bank.cutplan.task.domain.query.TaskQueryCriteria.Filters f,
+                             @Param("groupColumn") String groupColumn);
+
     List<TaskRow> findSubtree(@Param("planId") Long planId, @Param("prefix") String prefix);
 
     String findWbsCode(@Param("id") Long id);
@@ -242,5 +251,19 @@ public interface TaskMapper {
         public Long id;
         public Boolean critical;
         public Integer totalFloatMinutes;
+    }
+
+    /**
+     * 分组小计聚合行（S-06d）。
+     *
+     * <p>{@code groupKey} 为字符串承接：三个阶段主键、负责人都能被 PG 隐式转文本；
+     * 未填（stage_id/owner_id 为 null）时分组桶的键就是 null，不会被合并到别组——
+     * 这正是「未分组」桶，页面上必须显示出来，否则小计条数加起来少于总数。
+     */
+    class GroupRow {
+        public String groupKey;
+        public Integer cnt;
+        public Long durationSum;
+        public Long weightedSum;
     }
 }

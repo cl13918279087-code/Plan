@@ -4,6 +4,7 @@ import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.query.TaskGroup;
 import com.bank.cutplan.task.domain.query.TaskQueryCriteria;
 import com.bank.cutplan.task.domain.query.TaskQueryPort;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
@@ -62,6 +63,28 @@ public class TaskPageQueryService {
             items.add(queryService.toNode(t, withChildren.contains(t.id())));
         }
         return new TaskPage(total, pageOf(q), sizeOf(q), items);
+    }
+
+    /**
+     * 分组小计（S-06d，需求 4.17.3）：基数与 {@link #page} 的 {@code total} 一致——
+     * 筛选后的全部任务（不受分页影响）。页面把「总数」与小计放一起看，
+     * 若这里改成按当前页算，两边数字就不一致。
+     *
+     * @param planId   计划主键；不存在抛 E20002
+     * @param criteria 筛选条件（null 视为不限）；排序与分页被忽略
+     * @param groupBy  分组维度；null 抛 E10001（入口必须先校验，不能默认为不分组）
+     * @return 分组小计；无任务时为空表
+     */
+    public List<TaskGroup> groups(Long planId, TaskQueryCriteria criteria, TaskGroup.GroupBy groupBy) {
+        if (planId == null) {
+            throw new BusinessException(ErrorCode.E20002);
+        }
+        planRepo.findById(planId).orElseThrow(() -> new BusinessException(ErrorCode.E20002));
+        if (groupBy == null) {
+            throw new BusinessException(ErrorCode.E10001);
+        }
+        TaskQueryCriteria q = criteria == null ? TaskQueryCriteria.unpaged() : criteria;
+        return queryPort.groupBy(planId, q, groupBy);
     }
 
     private static Integer pageOf(TaskQueryCriteria q) {

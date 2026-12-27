@@ -7,6 +7,7 @@ import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TaskId;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import com.bank.cutplan.task.domain.model.WbsCode;
+import com.bank.cutplan.task.domain.query.TaskGroup;
 import com.bank.cutplan.task.domain.query.TaskQueryCriteria;
 import java.io.InputStream;
 import java.sql.Connection;
@@ -142,6 +143,66 @@ class TaskPageQueryIT {
              Statement st = c.createStatement()) {
             st.execute(statement);
         }
+    }
+
+    @Test
+    @DisplayName("分组小计：分页不缩短基数、未填负人的桶不消失、加权进度按工期")
+    void 分组小计() throws Exception {
+        seedTwelve();
+        TaskQueryCriteria paged = new TaskQueryCriteria(TaskQueryCriteria.Filters.none(), null,
+            new TaskQueryCriteria.Page(1, 3));
+
+        List<TaskGroup> byStage = queryPort.groupBy(planId, paged, TaskGroup.GroupBy.STAGE);
+        assertThat(byStage).extracting(TaskGroup::key).containsExactly("10", "20");
+        assertThat(byStage).extracting(TaskGroup::groupBy).containsOnly(TaskGroup.GroupBy.STAGE);
+        assertThat(byStage.stream().mapToInt(TaskGroup::count).sum())
+            .as("传了 size=3，但小计基数是筛选后全部 12 条，不是本页 3 条").isEqualTo(12);
+        assertThat(queryPort.countPage(planId, paged)).as("与总数同基数").isEqualTo(12);
+
+        List<TaskGroup> byOwner = queryPort.groupBy(planId, paged, TaskGroup.GroupBy.OWNER);
+        assertThat(byOwner).as("owner_id IS NULL 是一个独立桶").hasSize(2);
+        assertThat(byOwner).extracting(TaskGroup::key).containsExactly("7", null);
+        assertThat(byOwner.get(1).count()).isEqualTo(6);
+
+        sql("UPDATE task SET duration_minutes = 100, progress = 50 WHERE sort_no <= 6");
+        sql("UPDATE task SET duration_minutes = 100, progress = 100 WHERE sort_no > 6");
+        // 改数据走的是另一条连接，命中不了会话缓存的失效：不清缓存会读回上一次分组结果（工期 0）
+        session.clearCache();
+        List<TaskGroup> weighted = queryPort.groupBy(planId, TaskQueryCriteria.unpaged(),
+            TaskGroup.GroupBy.STAGE);
+        assertThat(weighted.get(0).durationSumMinutes()).isEqualTo(600L);
+        assertThat(weighted.get(0).progressWeightedPct()).isEqualTo(50);
+        assertThat(weighted.get(1).progressWeightedPct()).isEqualTo(100);
+
+        sql("UPDATE task SET status = 'DONE' WHERE sort_no <= 4");
+        session.clearCache();
+        List<TaskGroup> byStatus = queryPort.groupBy(planId, TaskQueryCriteria.unpaged(),
+            TaskGroup.GroupBy.STATUS);
+        assertThat(byStatus).extracting(TaskGroup::key).containsExactly("NOT_STARTED", "DONE");
+        assertThat(byStatus).extracting(TaskGroup::count).containsExactly(8, 4);
+
+        sql("UPDATE task SET duration_minutes = 0");
+        session.clearCache();
+        List<TaskGroup> zero = queryPort.groupBy(planId, TaskQueryCriteria.unpaged(),
+            TaskGroup.GroupBy.STAGE);
+        assertThat(zero).extracting(TaskGroup::durationSumMinutes).containsOnly(0L);
+        assertThat(zero).extracting(TaskGroup::progressWeightedPct)
+            .as("Σ工期=0 时百分比无意义，定为 0（不能除零报错，也不能回落成算术平均）")
+            .containsOnly(0);
+    }
+
+    @Test
+    @DisplayName("分组小计：筛选条件同时作用于分组（不是全计划分组再筛选）")
+    void 分组带筛选() {
+        seedTwelve();
+        TaskQueryCriteria.Filters onlyOwner7 = TaskQueryCriteria.Filters.ofOwner(7L);
+
+        List<TaskGroup> out = queryPort.groupBy(planId,
+            new TaskQueryCriteria(onlyOwner7, null, null), TaskGroup.GroupBy.STAGE);
+
+        assertThat(out).as("只算负人=7 的 6 条，按阶段各 3 条（全计划分组会是 6/6）")
+            .extracting(TaskGroup::key).containsExactly("10", "20");
+        assertThat(out).extracting(TaskGroup::count).containsExactly(3, 3);
     }
 
     private static List<Long> pks(List<Task> tasks) {

@@ -1,6 +1,7 @@
 package com.bank.cutplan.infrastructure.task.persistence;
 
 import com.bank.cutplan.task.domain.model.Task;
+import com.bank.cutplan.task.domain.query.TaskGroup;
 import com.bank.cutplan.task.domain.query.TaskQueryCriteria;
 import com.bank.cutplan.task.domain.query.TaskQueryPort;
 import java.util.ArrayList;
@@ -41,5 +42,20 @@ public class MyBatisTaskQueryPort implements TaskQueryPort {
     public int countPage(long planId, TaskQueryCriteria query) {
         TaskQueryCriteria q = query == null ? TaskQueryCriteria.unpaged() : query;
         return mapper.countPage(planId, q.filters());
+    }
+
+    @Override
+    public List<TaskGroup> groupBy(long planId, TaskQueryCriteria query, TaskGroup.GroupBy groupBy) {
+        Objects.requireNonNull(groupBy, "groupBy");
+        TaskQueryCriteria q = query == null ? TaskQueryCriteria.unpaged() : query;
+        List<TaskMapper.GroupRow> rows = mapper.groupPage(planId, q.filters(), groupBy.column());
+        List<TaskGroup> out = new ArrayList<>(rows.size());
+        for (TaskMapper.GroupRow row : rows) {
+            out.add(TaskGroup.of(groupBy, row.groupKey,
+                row.cnt == null ? 0 : row.cnt,
+                row.durationSum == null ? 0L : row.durationSum,
+                row.weightedSum == null ? 0L : row.weightedSum));
+        }
+        return out;
     }
 }
