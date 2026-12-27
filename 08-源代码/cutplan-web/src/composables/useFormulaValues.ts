@@ -22,6 +22,8 @@ import type { FormulaColumnVO } from '@/api/formula'
 export function useFormulaValues() {
   const columns = ref<FormulaColumnVO[]>([])
   const values = ref(new Map<number, Record<string, number | null>>())
+  /** 求值失败原因（列键→原因，4.20）：格子仍显示「—」，原因只用于悬浮提示。 */
+  const failures = ref(new Map<number, Record<string, string>>())
   const truncated = ref(false)
   const failedCells = ref(0)
   const error = ref('')
@@ -39,6 +41,7 @@ export function useFormulaValues() {
       columns.value = config
       if (config.length === 0) {
         values.value = new Map()
+        failures.value = new Map()
         truncated.value = false
         failedCells.value = 0
         error.value = ''
@@ -51,6 +54,8 @@ export function useFormulaValues() {
       // 只留配置里还在的列：刚删掉一列时，求值响应可能仍带着它
       const alive = new Set(result.columns.map((c) => c.fieldKey))
       const next = new Map<number, Record<string, number | null>>()
+      // 失败原因同样只留仍然存在的列：已删列的失败原因没有格子可挂
+      const nextFailures = new Map<number, Record<string, string>>()
       for (const row of result.rows) {
         const picked: Record<string, number | null> = {}
         for (const key of Object.keys(row.values)) {
@@ -59,9 +64,19 @@ export function useFormulaValues() {
           }
         }
         next.set(row.taskPk, picked)
+        const reasons: Record<string, string> = {}
+        for (const key of Object.keys(row.failures ?? {})) {
+          if (alive.has(key)) {
+            reasons[key] = row.failures?.[key] ?? ''
+          }
+        }
+        if (Object.keys(reasons).length > 0) {
+          nextFailures.set(row.taskPk, reasons)
+        }
       }
       columns.value = result.columns
       values.value = next
+      failures.value = nextFailures
       truncated.value = result.truncated
       failedCells.value = result.failedCells
       error.value = ''
@@ -71,6 +86,7 @@ export function useFormulaValues() {
       }
       // 静默降级：清空值但保留列配置，格子显示「—」而不是整页报错
       values.value = new Map()
+      failures.value = new Map()
       error.value = e instanceof Error ? e.message : String(e)
     }
   }
@@ -79,12 +95,13 @@ export function useFormulaValues() {
     seq++
     columns.value = []
     values.value = new Map()
+    failures.value = new Map()
     truncated.value = false
     failedCells.value = 0
     error.value = ''
   }
 
-  return { columns, values, truncated, failedCells, error, load, reset }
+  return { columns, values, failures, truncated, failedCells, error, load, reset }
 }
 
 /** 按列的小数位格式化；没有值返回空串，由模板补「—」。 */

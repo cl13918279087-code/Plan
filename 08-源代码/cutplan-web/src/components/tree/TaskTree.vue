@@ -27,10 +27,13 @@ const props = withDefaults(defineProps<{
   formulaColumns?: FormulaColumnVO[]
   /** 每行的公式值，key 是 taskPk。没有的行走「—」。 */
   formulaValues?: Map<number, Record<string, number | null>>
+  /** 每行的公式求值失败原因（taskPk→列键→原因），只用于格子悬浮提示。 */
+  formulaFailures?: Map<number, Record<string, string>>
 }>(), {
   rowHeight: 32,
   formulaColumns: () => [],
   formulaValues: () => new Map<number, Record<string, number | null>>(),
+  formulaFailures: () => new Map<number, Record<string, string>>(),
 })
 
 const taskStore = useTaskStore()
@@ -145,6 +148,7 @@ onBeforeUnmount(() => {
           :lock="lockedByOther(taskStore.flatRows[index])"
           :formula-columns="props.formulaColumns"
           :formula-values="props.formulaValues.get(taskStore.flatRows[index])"
+          :formula-failures="props.formulaFailures.get(taskStore.flatRows[index])"
           @toggle="onToggle"
           @select="onSelect"
         />

@@ -42,8 +42,8 @@ const props = defineProps<{ planId: string }>()
 
 const ganttStore = useGanttStore()
 const taskStore = useTaskStore()
-const { columns: formulaColumns, values: formulaValues, load: loadFormulaValues }
-  = useFormulaValues()
+const { columns: formulaColumns, values: formulaValues, failures: formulaFailures,
+  load: loadFormulaValues } = useFormulaValues()
 const treeList = ref<InstanceType<typeof VirtualList> | null>(null)
 const loading = ref(false)
 const error = ref('')
@@ -439,6 +439,7 @@ function onConflictCancel(): void {
           :plan-id="planId"
           :formula-columns="visibleFormulaColumns"
           :formula-values="formulaValues"
+          :formula-failures="formulaFailures"
         />
       </aside>
       <div class="gantt-layout__body">

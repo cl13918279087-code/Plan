@@ -71,6 +71,53 @@ describe('公式列取值', () => {
     expect(state.columns.value).toHaveLength(1)
   })
 
+  it('失败原因：只留仍然存在的列，空串也算失败，无失败的行不入表', async () => {
+    mockColumns.mockResolvedValue([COL_DAYS])
+    mockValues.mockResolvedValue({
+      columns: [COL_DAYS],
+      rows: [
+        { taskPk: 11, taskId: '000001', values: { float_days: null }, failures: { float_days: 'E30401 除零', gone_col: '已删列的旧原因' } },
+        { taskPk: 12, taskId: '000002', values: { float_days: null }, failures: { float_days: '' } },
+        { taskPk: 13, taskId: '000003', values: { float_days: 1 }, failures: { gone_col: '已删列的旧原因' } },
+      ],
+      failedCells: 2,
+      truncated: false,
+    })
+
+    const state = useFormulaValues()
+    await state.load(1)
+
+    expect(state.failures.value.get(11)).toEqual({ float_days: 'E30401 除零' })
+    expect(state.failures.value.get(12)).toEqual({ float_days: '' })
+    // 行里只有已删列的失败原因：没有格子可挂，不该凭空多一条
+    expect(state.failures.value.has(13)).toBe(false)
+  })
+
+  it('失败原因不残留：重新加载后上一次的原因被覆盖清空', async () => {
+    mockColumns.mockResolvedValue([COL_DAYS])
+    mockValues.mockResolvedValueOnce({
+      columns: [COL_DAYS],
+      rows: [{ taskPk: 11, taskId: '000001', values: { float_days: null }, failures: { float_days: 'E30401 除零' } }],
+      failedCells: 1,
+      truncated: false,
+    })
+
+    const state = useFormulaValues()
+    await state.load(1)
+    expect(state.failures.value.size).toBe(1)
+
+    mockValues.mockResolvedValueOnce({
+      columns: [COL_DAYS],
+      rows: [{ taskPk: 11, taskId: '000001', values: { float_days: 2.5 } }],
+      failedCells: 0,
+      truncated: false,
+    })
+    await state.load(1)
+
+    // 仍然挂着旧原因会让格子悬浮提示与当前值矛盾
+    expect(state.failures.value.size).toBe(0)
+  })
+
   it('格式化：按列小数位，空值给空串（由模板补「—」）', () => {
     expect(formatFormulaValue(3.14159, 2)).toBe('3.14')
     expect(formatFormulaValue(96, 0)).toBe('96')

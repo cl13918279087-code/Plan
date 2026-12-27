@@ -127,6 +127,31 @@ describe('任务树虚拟滚动', () => {
     expect(firstRow.get('[data-test="formula-pct"]').text()).toBe('—')
   })
 
+  it('公式求值失败：格子仍显「—」，悬浮提示为失败原因而不是无意义的「—」', async () => {
+    setup(3)
+    const columns = [
+      { id: 1, fieldKey: 'float_days', fieldName: '浮动天数', expression: 'DAYS({a},{b})', decimals: 1, sortNo: 0, formulaVersion: 1 },
+      { id: 2, fieldKey: 'pct', fieldName: '占比', expression: '{progress}', decimals: 0, sortNo: 1, formulaVersion: 1 },
+    ]
+    const values = new Map<number, Record<string, number | null>>([[1000, { float_days: null, pct: 50 }]])
+    const failures = new Map<number, Record<string, string>>([[1000, { float_days: 'E30401 除零' }]])
+
+    const wrapper = mount(TaskTree, {
+      props: { planId: 1, formulaColumns: columns, formulaValues: values, formulaFailures: failures },
+    })
+    await wrapper.vm.$nextTick()
+
+    const firstRow = wrapper.findAll('.tree-node')[0]
+    const failed = firstRow.get('[data-test="formula-float_days"]')
+    expect(failed.text()).toBe('—')
+    expect(failed.attributes('data-failed')).toBe('true')
+    expect(failed.attributes('title')).toContain('E30401 除零')
+    // 同一行里未失败的列不该也被标成失败
+    const ok = firstRow.get('[data-test="formula-pct"]')
+    expect(ok.attributes('data-failed')).toBeUndefined()
+    expect(ok.attributes('title')).toBe('占比：50')
+  })
+
   it('没有公式列时不渲染公式格（默认行为不变）', async () => {
     setup(2)
     const wrapper = mount(TaskTree, { props: { planId: 1 } })

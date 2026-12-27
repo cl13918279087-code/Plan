@@ -26,6 +26,8 @@ const props = defineProps<{
   formulaColumns?: FormulaColumnVO[]
   /** 本行的公式值；缺失表示尚未算出或该行没有值。 */
   formulaValues?: Record<string, number | null>
+  /** 本行的公式求值失败原因（列键→原因）：格子照旧显「—」，原因只进悬浮提示。 */
+  formulaFailures?: Record<string, string>
 }>()
 
 const emit = defineEmits<{
@@ -42,11 +44,21 @@ const indent = computed(() => `${Math.max(0, (props.task?.level ?? 1) - 1) * 16}
 /** 公式格：每个列都要占位，缺值时显示「—」——少一个格子会错列。 */
 const cells = computed(() => {
   const cols = props.formulaColumns ?? []
-  return cols.map((col) => ({
-    key: col.fieldKey,
-    title: col.fieldName,
-    text: formatFormulaValue(props.formulaValues?.[col.fieldKey], col.decimals),
-  }))
+  return cols.map((col) => {
+    const text = formatFormulaValue(props.formulaValues?.[col.fieldKey], col.decimals)
+    // 失败原因可能为空串：仍算失败，只是提示里不拼空括号
+    const reason = props.formulaFailures?.[col.fieldKey]
+    const failed = reason !== undefined
+    return {
+      key: col.fieldKey,
+      title: col.fieldName,
+      text,
+      failed,
+      tooltip: failed
+        ? `${col.fieldName}：求值失败${reason === '' ? '' : `（${reason}）`}`
+        : `${col.fieldName}：${text || '—'}`,
+    }
+  })
 })
 </script>
 
@@ -80,8 +92,10 @@ const cells = computed(() => {
       v-for="cell in cells"
       :key="cell.key"
       class="tree-node__formula"
+      :class="{ 'tree-node__formula--failed': cell.failed }"
       :data-test="`formula-${cell.key}`"
-      :title="`${cell.title}：${cell.text || '—'}`"
+      :data-failed="cell.failed ? 'true' : undefined"
+      :title="cell.tooltip"
     >{{ cell.text || '—' }}</span>
   </div>
 </template>
@@ -173,5 +187,9 @@ const cells = computed(() => {
   color: #1f3864;
   font-family: "SF Mono", Menlo, Consolas, monospace;
   font-size: 12px;
+}
+.tree-node__formula--failed {
+  text-decoration: underline dotted #c0392b;
+  cursor: help;
 }
 </style>
