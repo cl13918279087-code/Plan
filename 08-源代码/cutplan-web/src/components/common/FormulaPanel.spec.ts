@@ -62,6 +62,8 @@ describe('FormulaPanel', () => {
       fieldName: '浮动天数',
       expression: 'DAYS({plan_finish}, {plan_start})',
       decimals: 0,
+      summaryRule: 'SELF',
+      summaryAggregation: 'SUM',
     }])
     expect(wrapper.get('[data-test="formula-notice"]').text()).toContain('已保存')
     expect(wrapper.emitted('saved')).toHaveLength(1)
@@ -124,5 +126,39 @@ describe('FormulaPanel', () => {
 
     const sent = saveFormulaColumns.mock.calls[0][1] as Array<{ fieldKey: string }>
     expect(sent.map((c) => c.fieldKey)).toEqual(['b_col'])
+  })
+
+  it('摘要规则默认 SELF 且聚合方式禁用；改 AGGREGATE 后可选并随保存提交', async () => {
+    fetchFormulaColumns.mockResolvedValue([
+      { id: 1, fieldKey: 'a_col', fieldName: 'A', expression: '{progress}', decimals: 0, sortNo: 1, formulaVersion: 1 },
+    ])
+    saveFormulaColumns.mockResolvedValue({ columns: [], warning: null })
+
+    const wrapper = await mountPanel()
+    const agg = wrapper.get('[data-test="formula-agg"]').element as HTMLSelectElement
+    expect((wrapper.get('[data-test="formula-rule"]').element as HTMLSelectElement).value).toBe('SELF')
+    expect(agg.disabled).toBe(true)
+
+    await wrapper.get('[data-test="formula-rule"]').setValue('AGGREGATE')
+    expect((wrapper.get('[data-test="formula-agg"]').element as HTMLSelectElement).disabled).toBe(false)
+    await wrapper.get('[data-test="formula-agg"]').setValue('AVG')
+    await wrapper.get('[data-test="formula-save"]').trigger('click')
+    await flushPromises()
+
+    expect(saveFormulaColumns.mock.calls[0][1][0]).toMatchObject({
+      fieldKey: 'a_col', summaryRule: 'AGGREGATE', summaryAggregation: 'AVG',
+    })
+  })
+
+  it('读回已有列的摘要规则与聚合方式，不回落默认值', async () => {
+    fetchFormulaColumns.mockResolvedValue([
+      {
+        id: 1, fieldKey: 'a_col', fieldName: 'A', expression: '{progress}', decimals: 0,
+        sortNo: 1, formulaVersion: 1, summaryRule: 'AGGREGATE', summaryAggregation: 'COUNT',
+      },
+    ])
+    const wrapper = await mountPanel()
+    expect((wrapper.get('[data-test="formula-rule"]').element as HTMLSelectElement).value).toBe('AGGREGATE')
+    expect((wrapper.get('[data-test="formula-agg"]').element as HTMLSelectElement).value).toBe('COUNT')
   })
 })

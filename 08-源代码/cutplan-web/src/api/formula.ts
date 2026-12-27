@@ -16,7 +16,14 @@ export interface FormulaColumnVO {
   decimals: number
   sortNo: number
   formulaVersion: number
+  /** 摘要任务取值规则：SELF（按自身字段算，缺省）/ AGGREGATE（聚合直接子任务） */
+  summaryRule?: SummaryRule
+  /** 摘要任务聚合方式（仅 AGGREGATE 生效） */
+  summaryAggregation?: AggregationFunction
 }
+
+export type SummaryRule = 'SELF' | 'AGGREGATE'
+export type AggregationFunction = 'SUM' | 'AVG' | 'MIN' | 'MAX' | 'COUNT'
 
 /** 保存时提交的单列（不含服务端生成的字段）。 */
 export interface FormulaColumnInput {
@@ -24,6 +31,8 @@ export interface FormulaColumnInput {
   fieldName: string
   expression: string
   decimals: number
+  summaryRule?: SummaryRule
+  summaryAggregation?: AggregationFunction
 }
 
 /** 保存结果：warning 非空表示超过 10 列的性能告警（不阻断）。 */
@@ -37,6 +46,8 @@ export interface FormulaRowVO {
   taskPk: number
   taskId: string
   values: Record<string, number>
+  /** 列键→失败原因（求值失败，前端原样展示，不重算） */
+  failures?: Record<string, string>
 }
 
 /** 求值结果。 */
@@ -75,5 +86,43 @@ export function fetchFormulaValues(planId: number, limit?: number,
     url: `/plans/${planId}/formula-columns/values`,
     method: 'GET',
     params: { limit, all: all || undefined },
+  })
+}
+
+/** 汇总范围：ALL 全计划 / VISIBLE 仅传入的可见任务。 */
+export type SummaryScope = 'ALL' | 'VISIBLE'
+
+/** 单列汇总：value 为 null 表示无有效样本（COUNT 例外，空样本为 0）。 */
+export interface FormulaSummaryItemVO {
+  fieldKey: string
+  fieldName: string
+  function: AggregationFunction
+  value: number | null
+  /** 计入样本的行数（COUNT 的基数） */
+  counted: number
+  /** 求和失败的格数 */
+  failed: number
+  /** 范围内总行数 */
+  total: number
+}
+
+/** A-20：汇总行。 */
+export interface FormulaSummaryVO {
+  scope: SummaryScope
+  totalRows: number
+  columns: FormulaSummaryItemVO[]
+}
+
+/** A-20：汇总行聚合（scope 必填，不默认）。 */
+export function fetchFormulaSummary(
+  planId: number,
+  scope: SummaryScope,
+  visibleTaskPks?: number[],
+  aggregations?: Record<string, AggregationFunction>,
+): Promise<FormulaSummaryVO> {
+  return request<FormulaSummaryVO>({
+    url: `/plans/${planId}/formula-columns/summary`,
+    method: 'POST',
+    data: { scope, visibleTaskPks, aggregations },
   })
 }

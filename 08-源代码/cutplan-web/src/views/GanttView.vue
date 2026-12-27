@@ -12,6 +12,7 @@ import UndoDialog from '@/components/common/UndoDialog.vue'
 import BaselinePanel from '@/components/common/BaselinePanel.vue'
 import BaselineDiffPanel from '@/components/gantt/BaselineDiffPanel.vue'
 import FormulaPanel from '@/components/common/FormulaPanel.vue'
+import FormulaSummaryRow from '@/components/common/FormulaSummaryRow.vue'
 import CustomFieldPanel from '@/components/common/CustomFieldPanel.vue'
 import ReportPanel from '@/components/common/ReportPanel.vue'
 import FilterToolbar from '@/components/common/FilterToolbar.vue'
@@ -419,6 +420,12 @@ function onConflictCancel(): void {
     </div>
 
     <FilterToolbar :plan-id="planId" :formula-columns="formulaColumns" />
+
+    <FormulaSummaryRow
+      :plan-id="planId"
+      :columns="visibleFormulaColumns"
+      :visible-task-pks="taskStore.flatRows"
+    />
 
     <p v-if="banner" class="banner" data-test="reschedule-banner">{{ banner }}</p>
     <p v-if="commandError" class="error">{{ commandError }}</p>

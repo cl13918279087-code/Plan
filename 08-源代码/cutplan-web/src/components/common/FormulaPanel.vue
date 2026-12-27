@@ -55,6 +55,8 @@ async function load(): Promise<void> {
       fieldName: column.fieldName,
       expression: column.expression,
       decimals: column.decimals,
+      summaryRule: column.summaryRule ?? 'SELF',
+      summaryAggregation: column.summaryAggregation ?? 'SUM',
     }))
   } catch (e) {
     error.value = e instanceof Error ? e.message : '读取公式列失败'
@@ -64,7 +66,14 @@ async function load(): Promise<void> {
 }
 
 function addRow(): void {
-  rows.value.push({ fieldKey: '', fieldName: '', expression: '', decimals: 0 })
+  rows.value.push({
+    fieldKey: '',
+    fieldName: '',
+    expression: '',
+    decimals: 0,
+    summaryRule: 'SELF',
+    summaryAggregation: 'SUM',
+  })
 }
 
 function removeRow(index: number): void {
@@ -93,6 +102,8 @@ async function save(): Promise<void> {
       fieldName: row.fieldName.trim(),
       expression: row.expression.trim(),
       decimals: Number(row.decimals) || 0,
+      summaryRule: row.summaryRule ?? 'SELF',
+      summaryAggregation: row.summaryAggregation ?? 'SUM',
     })))
     warning.value = result.warning ?? ''
     notice.value = `已保存 ${result.columns.length} 个公式列`
@@ -129,6 +140,8 @@ async function save(): Promise<void> {
             <th class="col-name">标题</th>
             <th>表达式</th>
             <th class="col-dec">小数位</th>
+            <th class="col-rule">摘要取值</th>
+            <th class="col-agg">聚合方式</th>
             <th class="col-act">操作</th>
           </tr>
         </thead>
@@ -151,6 +164,22 @@ async function save(): Promise<void> {
                 <option :value="0">0</option>
                 <option :value="1">1</option>
                 <option :value="2">2</option>
+              </select>
+            </td>
+            <td>
+              <select v-model="row.summaryRule" data-test="formula-rule">
+                <option value="SELF">自身字段</option>
+                <option value="AGGREGATE">聚合子任务</option>
+              </select>
+            </td>
+            <td>
+              <select v-model="row.summaryAggregation" data-test="formula-agg"
+                :disabled="(row.summaryRule ?? 'SELF') !== 'AGGREGATE'">
+                <option value="SUM">求和 SUM</option>
+                <option value="AVG">平均 AVG</option>
+                <option value="MIN">最小 MIN</option>
+                <option value="MAX">最大 MAX</option>
+                <option value="COUNT">计数 COUNT</option>
               </select>
             </td>
             <td class="ops">
@@ -213,6 +242,8 @@ async function save(): Promise<void> {
 .col-key { width: 120px; }
 .col-name { width: 120px; }
 .col-dec { width: 72px; }
+.col-rule { width: 110px; }
+.col-agg { width: 110px; }
 .col-act { width: 150px; }
 .ops { display: flex; gap: 4px; }
 .actions { display: flex; gap: 8px; align-items: center; margin-top: 12px; }

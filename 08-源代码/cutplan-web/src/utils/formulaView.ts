@@ -1,4 +1,8 @@
-import type { FormulaColumnVO, FormulaRowVO } from '@/api/formula'
+import type {
+  FormulaColumnVO,
+  FormulaRowVO,
+  FormulaSummaryVO,
+} from '@/api/formula'
 
 /**
  * 公式列展示层转换（T-S5-02）。
@@ -54,4 +58,43 @@ export function visibleColumns(columns: FormulaColumnVO[], limit: number): Formu
     return columns
   }
   return columns.slice(0, limit)
+}
+
+/** 汇总行单元格（4.20）：数值 + 基数 + 失败数，三者一起展示避免「看着像 0」。 */
+export interface FormulaSummaryCell {
+  key: string
+  /** 数值文本；无有效样本时为空串（模板显示「—」） */
+  text: string
+  /** 计入样本数（COUNT 的基数） */
+  counted: number
+  /** 求和失败格数 */
+  failed: number
+}
+
+/**
+ * 按列定义顺序摊平汇总行。
+ *
+ * <p>数值缺失（无有效样本）不显示 0：SUM/AVG 等空样本语义是「没有」而不是零，
+ * 只有后端回的 value 非 null 才格式化。列顺序按配置而不是响应顺序，与行投影同口径。
+ */
+export function projectSummary(
+  summary: FormulaSummaryVO | null | undefined,
+  columns: FormulaColumnVO[],
+): FormulaSummaryCell[] {
+  if (!summary) {
+    return []
+  }
+  const byKey = new Map(summary.columns.map((c) => [c.fieldKey, c]))
+  return columns.map((column) => {
+    const item = byKey.get(column.fieldKey)
+    if (!item) {
+      return { key: column.fieldKey, text: '', counted: 0, failed: 0 }
+    }
+    return {
+      key: column.fieldKey,
+      text: item.value == null ? '' : item.value.toFixed(column.decimals),
+      counted: item.counted,
+      failed: item.failed,
+    }
+  })
 }
