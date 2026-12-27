@@ -50,13 +50,13 @@ public class TaskCommandService {
     private final WbsOrchestrator orchestrator;
     private final EditLockService lockService;
     private final AuditLogRepository auditLog;
-    private final PlanCalendarRepository calendarRepo;
+    private final TaskSchedulePorts schedulePorts;
 
     public TaskCommandService(TaskRepository taskRepo, PlanRepository planRepo,
                               TaskIdGenerator idGenerator, WbsOrchestrator orchestrator,
                               EditLockService lockService, AuditLogRepository auditLog,
-                              PlanCalendarRepository calendarRepo) {
-        this.calendarRepo = Objects.requireNonNull(calendarRepo, "calendarRepo");
+                              TaskSchedulePorts schedulePorts) {
+        this.schedulePorts = Objects.requireNonNull(schedulePorts, "schedulePorts");
         this.taskRepo = Objects.requireNonNull(taskRepo, "taskRepo");
         this.planRepo = Objects.requireNonNull(planRepo, "planRepo");
         this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
@@ -138,21 +138,11 @@ public class TaskCommandService {
                 .withData(TaskConflictPayload.of(task, cmd.version()));
         }
 
+        // 人工改时间排在所有字段写入之前：校验（只给一端 / 有前置）失败时不得留半截修改。
+        // 复杂度原因也抽成独立方法（update 已到 Checkstyle 圈复杂度上限）
+        boolean manualTime = applyManualTime(task, cmd, operatorId);
         if (cmd.name() != null) {
             task.rename(cmd.name());
-        }
-        // 人工改时间 = 按约束语义建模（需求 V2.0 §4.26）：转 MSO 约束 + 标 MANUAL + 留痕，
-        // **不**打开 timeLocked——锁定是「不许动」，人工是「以此为准，重算冲突要提示」
-        boolean manualTime = false;
-        if (cmd.planStart() != null && cmd.planFinish() != null) {
-            task.changeTime(TimeRange.of(cmd.planStart(), cmd.planFinish()),
-                ChangeCause.MANUAL, cmd.confirmFinished());
-            task.changeConstraint(ConstraintType.MSO, cmd.planStart());
-            task.markManualTime(operatorId);
-            manualTime = true;
-        } else if (cmd.planStart() != null || cmd.planFinish() != null) {
-            // 只给一端不是"部分更新"，而是漏传，必须拒绝而不是猜
-            throw new BusinessException(ErrorCode.E30225);
         }
         if (cmd.durationValue() != null) {
             DurationUnit unit = cmd.durationUnit() == null ? DurationUnit.MINUTE : cmd.durationUnit();
@@ -186,6 +176,49 @@ public class TaskCommandService {
     }
 
     /**
+     * 人工改时间入口（需求 V2.0 §4.26）：转 MSO 约束 + 标 MANUAL + 留痕，
+     * **不**打开 timeLocked——锁定是「不许动」，人工是「以此为准，重算冲突要提示」。
+     *
+     * <p>三种输入走三条路：两端都给 → 校验后改期；只给一端 → 漏传，E30225 拒绝
+     * （不是"部分更新"，不能猜）；两端都没给 → 不动，返回 false。
+     *
+     * <p>干嘛要在改期之前先判前置：口径（陈黎 2026-12-27 决策 ②，S-13e 修 L-88）规定
+     * 有前置依赖的任务时间一律由依赖推算，人工指定/拖拽直接拒绝（E30230）。
+     * 拒绝而不是静默覆盖——界面拖拽必须给出可见原因，否则用户以为改成功了，
+     * 下次重算又被打回去。
+     *
+     * @return 是否发生了人工改期（审计按它决定要不要记 constraint/timeSource 两个键）
+     */
+    private boolean applyManualTime(Task task, UpdateTaskCommand cmd, Long operatorId) {
+        boolean both = cmd.planStart() != null && cmd.planFinish() != null;
+        if (!both && cmd.planStart() == null && cmd.planFinish() == null) {
+            return false;
+        }
+        if (!both) {
+            throw new BusinessException(ErrorCode.E30225);
+        }
+        rejectManualTimeWithPredecessor(task);
+        task.changeTime(TimeRange.of(cmd.planStart(), cmd.planFinish()),
+            ChangeCause.MANUAL, cmd.confirmFinished());
+        task.changeConstraint(ConstraintType.MSO, cmd.planStart());
+        task.markManualTime(operatorId);
+        return true;
+    }
+
+    /**
+     * 有前置依赖的任务不接受人工时间（§4.26 口径，S-13e / 修 L-88）。
+     *
+     * <p>只挡住「人工指定起止」这一条路：工期与其它字段照旧可改，
+     * 改完后由重算按前置推算。无前置（含摘要任务与首层任务）仍允许人工钉时间，
+     * 那是计划编制里唯一合理的入口。
+     */
+    private void rejectManualTimeWithPredecessor(Task task) {
+        if (!schedulePorts.depRepo().findBySuccessor(task.planId(), task.id()).isEmpty()) {
+            throw new BusinessException(ErrorCode.E30230);
+        }
+    }
+
+    /**
      * 人工时间任务改工期后重算完成时刻（§4.26）。
      *
      * <p>只对 {@code MANUAL} 且已排期的非里程碑任务生效：推算值的任务由重算重排，
@@ -198,7 +231,7 @@ public class TaskCommandService {
             return;
         }
         TimeRange range = task.planTime();
-        WorkingTimeCalculator clock = DerivedFieldRefresher.buildClock(plan, calendarRepo);
+        WorkingTimeCalculator clock = DerivedFieldRefresher.buildClock(plan, schedulePorts.calendarRepo());
         Instant finish = clock.addWorking(range.start(),
             java.time.Duration.ofMinutes(task.duration().minutes()), task.calendarId());
         task.applySchedule(TimeRange.of(range.start(), finish), ChangeCause.MANUAL);

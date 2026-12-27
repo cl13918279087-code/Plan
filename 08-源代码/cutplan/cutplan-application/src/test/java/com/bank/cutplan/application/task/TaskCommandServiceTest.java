@@ -12,12 +12,15 @@ import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.model.ConstraintType;
+import com.bank.cutplan.task.domain.model.DepType;
+import com.bank.cutplan.task.domain.model.Dependency;
 import com.bank.cutplan.task.domain.model.TimeSource;
 import com.bank.cutplan.task.domain.model.DurationUnit;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TaskId;
 import com.bank.cutplan.task.domain.model.TaskSnapshot;
 import com.bank.cutplan.task.domain.model.TimeRange;
+import com.bank.cutplan.task.domain.repository.InMemoryDependencyRepository;
 import com.bank.cutplan.task.domain.repository.InMemoryEditLockStore;
 import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
 import com.bank.cutplan.task.domain.repository.TaskIdSequenceRepository;
@@ -66,6 +69,7 @@ class TaskCommandServiceTest {
     private static final Instant T0 = Instant.parse("2026-12-20T00:00:00Z");
 
     private InMemoryTaskRepository taskRepo;
+    private InMemoryDependencyRepository depRepo;
     private FakePlanRepository planRepo;
     private InMemoryEditLockStore lockStore;
     private TaskCommandService service;
@@ -74,6 +78,7 @@ class TaskCommandServiceTest {
     @BeforeEach
     void setUp() {
         taskRepo = new InMemoryTaskRepository();
+        depRepo = new InMemoryDependencyRepository();
         planRepo = new FakePlanRepository(plan(PLAN_ID, PlanStatus.DRAFT));
         seq = 0;
         TaskIdSequenceRepository sequenceRepo = new TaskIdSequenceRepository() {
@@ -116,7 +121,8 @@ class TaskCommandServiceTest {
         lockStore = new InMemoryEditLockStore();
         service = new TaskCommandService(taskRepo, planRepo, generator,
             new WbsOrchestrator(taskRepo),
-            new EditLockService(lockStore, taskRepo), testAuditLog, lunchCalendarRepo());
+            new EditLockService(lockStore, taskRepo), testAuditLog,
+            new TaskSchedulePorts(lunchCalendarRepo(), depRepo));
     }
 
     /** 工作日历：周一至周五 09:00–12:00 + 13:00–17:00（带午休，用于验证完成时间按时历跟随）。 */
@@ -402,6 +408,74 @@ class TaskCommandServiceTest {
             assertThat(task.constraintType()).isEqualTo(ConstraintType.ASAP);
             assertThat(task.timeSource()).isEqualTo(TimeSource.SCHEDULED);
             assertThat(audits).isEmpty();
+        }
+
+        @Test
+        @DisplayName("有前置依赖 → 人工指定起止被拒 E30230，任务一字段不改（§4.26 口径，S-13e）")
+        void manualTimeRejectedWhenTaskHasPredecessor() {
+            TaskCommandService.TaskCreated pred = service.create(cmd(null, "前置"), OPERATOR);
+            TaskCommandService.TaskCreated succ = service.create(cmd(null, "后继"), OPERATOR);
+            depRepo.save(Dependency.create(PLAN_ID, pred.taskPk(), succ.taskPk(), DepType.FS, 0));
+            Task before = taskRepo.findById(succ.taskPk()).orElseThrow();
+
+            assertThatThrownBy(() -> service.update(succ.taskPk(),
+                new UpdateTaskCommand(0, null, null, null, null, null, null, T0,
+                    T0.plusSeconds(3600), false, null, null), OPERATOR))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E30230);
+
+            Task after = taskRepo.findById(succ.taskPk()).orElseThrow();
+            assertThat(after.planTime()).isEqualTo(before.planTime());
+            assertThat(after.constraintType()).isEqualTo(ConstraintType.ASAP);
+            assertThat(after.timeSource()).isEqualTo(TimeSource.SCHEDULED);
+            assertThat(after.version()).isEqualTo(before.version());
+            assertThat(audits).as("被拒的请求不得留审计").isEmpty();
+        }
+
+        @Test
+        @DisplayName("被拒后改名也不生效：拒绝发生在任何写入之前")
+        void rejectHappensBeforeAnyMutation() {
+            TaskCommandService.TaskCreated pred = service.create(cmd(null, "前置"), OPERATOR);
+            TaskCommandService.TaskCreated succ = service.create(cmd(null, "后继"), OPERATOR);
+            depRepo.save(Dependency.create(PLAN_ID, pred.taskPk(), succ.taskPk(), DepType.FS, 0));
+
+            assertThatThrownBy(() -> service.update(succ.taskPk(),
+                new UpdateTaskCommand(0, "改名", null, null, null, null, null, T0,
+                    T0.plusSeconds(3600), false, null, null), OPERATOR))
+                .isInstanceOf(BusinessException.class);
+
+            assertThat(taskRepo.findById(succ.taskPk()).orElseThrow().name()).isEqualTo("后继");
+        }
+
+        @Test
+        @DisplayName("有前置依赖但只改工期 → 不误伤，来源仍 SCHEDULED")
+        void durationOnlyAllowedWithPredecessor() {
+            TaskCommandService.TaskCreated pred = service.create(cmd(null, "前置"), OPERATOR);
+            TaskCommandService.TaskCreated succ = service.create(cmd(null, "后继"), OPERATOR);
+            depRepo.save(Dependency.create(PLAN_ID, pred.taskPk(), succ.taskPk(), DepType.FS, 0));
+
+            service.update(succ.taskPk(), new UpdateTaskCommand(0, null, 45,
+                DurationUnit.MINUTE, null, null, null, null, null, false, null, null), OPERATOR);
+
+            Task task = taskRepo.findById(succ.taskPk()).orElseThrow();
+            assertThat(task.duration().minutes()).isEqualTo(45);
+            assertThat(task.timeSource()).isEqualTo(TimeSource.SCHEDULED);
+        }
+
+        @Test
+        @DisplayName("有前置 + 只给一端 → 仍先报 E30225（协议错误优先于口径拒绝）")
+        void halfTimeRangeStillWinsWithPredecessor() {
+            TaskCommandService.TaskCreated pred = service.create(cmd(null, "前置"), OPERATOR);
+            TaskCommandService.TaskCreated succ = service.create(cmd(null, "后继"), OPERATOR);
+            depRepo.save(Dependency.create(PLAN_ID, pred.taskPk(), succ.taskPk(), DepType.FS, 0));
+
+            assertThatThrownBy(() -> service.update(succ.taskPk(),
+                new UpdateTaskCommand(0, null, null, null, null, null, null, T0, null,
+                    false, null, null), OPERATOR))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E30225);
         }
 
         @Test

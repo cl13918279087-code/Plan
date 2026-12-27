@@ -9,6 +9,7 @@ import com.bank.cutplan.application.task.TaskInspectionService;
 import com.bank.cutplan.application.task.TaskPageQueryService;
 import com.bank.cutplan.application.task.TaskPathService;
 import com.bank.cutplan.application.task.TaskQueryService;
+import com.bank.cutplan.application.task.TaskSchedulePorts;
 import com.bank.cutplan.application.task.TaskStructureService;
 import com.bank.cutplan.infrastructure.plan.persistence.MyBatisPlanListRepository;
 import com.bank.cutplan.infrastructure.plan.persistence.MyBatisPlanRepository;
@@ -106,9 +107,15 @@ public class TaskWiring {
                                                  WbsOrchestrator orchestrator,
                                                  EditLockService lockService,
                                                  AuditLogRepository auditLog,
-                                                 PlanCalendarRepository calendarRepo) {
+                                                 TaskSchedulePorts schedulePorts) {
         return new TaskCommandService(taskRepo, planRepo, idGenerator, orchestrator, lockService,
-            auditLog, calendarRepo);
+            auditLog, schedulePorts);
+    }
+
+    @Bean
+    public TaskSchedulePorts taskSchedulePorts(PlanCalendarRepository calendarRepo,
+                                               DependencyRepository depRepo) {
+        return new TaskSchedulePorts(calendarRepo, depRepo);
     }
 
     @Bean
