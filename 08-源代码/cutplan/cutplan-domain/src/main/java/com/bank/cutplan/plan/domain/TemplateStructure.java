@@ -1,5 +1,8 @@
 package com.bank.cutplan.plan.domain;
 
+import com.bank.cutplan.meta.domain.model.CustomField;
+import com.bank.cutplan.meta.domain.model.CustomFieldType;
+import com.bank.cutplan.meta.domain.model.CustomFieldValidation;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.model.Dependency;
@@ -15,12 +18,14 @@ import java.util.Set;
  * 计划模板骨架（需求 4.22，S-20b）。
  *
  * <p>只承载「换一个项目窗口还能复用」的部分：任务树（层级/名称/工期/里程碑）、
- * 依赖关系与默认日历规则。刻意<b>不</b>带：计划时间与约束日期、截止/实际时间、
- * 历史/基线/审计、成员与自定义字段定义（它们随计划实例走，见 S-20b2 的应用层拼接）。
+ * 依赖关系、默认日历规则、成员/角色与手工自定义字段定义（S-20b2b）。
+ * 刻意<b>不</b>带：计划时间与约束日期、截止/实际时间、历史/基线/审计、
+ * 成员变更历史与任务级字段取值。
  * 把这些绝对时点带进模板，套用到新窗口时只会得到一份「时间全错但看不出错」的计划。
  *
  * <p>领域层不碰 JSON 框架：文本编解码走端口 {@code TemplateStructureCodec}（基础设施层 Jackson 实现），
- * 本类只负责结构不变式（ref 唯一、父引用存在且无环、依赖端点存在且不重复）。
+ * 本类只负责结构不变式（ref 唯一、父引用存在且无环、依赖端点存在且不重复、
+ * 成员不重复且角色合法、字段键不重复且类型合法）。
  */
 public final class TemplateStructure {
 
@@ -29,11 +34,16 @@ public final class TemplateStructure {
 
     private static final int MIN_DAY_MINUTES = 60;
     private static final int MAX_DAY_MINUTES = 1440;
+    private static final int MAX_DATA_SCOPE = 32;
 
     public int schemaVersion;
     public List<TemplateTask> tasks;
     public List<TemplateDependency> dependencies;
     public TemplateCalendar calendar;
+    /** 成员/角色（不含变更历史）；旧骨架无此块时为 null，校验时归一为空表。 */
+    public List<TemplateMember> members;
+    /** 手工自定义字段定义（仅 TEXT/NUMBER/DATE/ENUM，公式列不在此列）。 */
+    public List<TemplateField> fields;
 
     public TemplateStructure() {
     }
@@ -56,6 +66,22 @@ public final class TemplateStructure {
         public int lagMinutes;
     }
 
+    /** 成员条目：只带「谁以什么角色参与」，不带 created_at/created_by 等变更线索。 */
+    public static final class TemplateMember {
+        public long userId;
+        public String role;
+        public String dataScope;
+    }
+
+    /** 自定义字段定义条目；{@code validation} 与 {@link CustomFieldValidation} 同构。 */
+    public static final class TemplateField {
+        public String fieldKey;
+        public String fieldName;
+        public String fieldType;
+        public CustomFieldValidation validation;
+        public int sortNo;
+    }
+
     /** 默认日历：只带「规则」（日时长/工作周/工作时段），不带具体节假日（属计划实例）。 */
     public static final class TemplateCalendar {
         public String calName;
@@ -74,6 +100,18 @@ public final class TemplateStructure {
      */
     public static TemplateStructure of(List<Task> tasks, List<Dependency> dependencies,
                                        PlanCalendar calendar) {
+        return of(tasks, dependencies, calendar, List.of(), List.of());
+    }
+
+    /**
+     * 从计划现状抽取完整骨架（含成员与自定义字段定义，S-20b2b）。
+     *
+     * @param members 计划成员（只取 userId/role/dataScope）
+     * @param fields  计划级手工自定义字段定义（公式列不进来）
+     */
+    public static TemplateStructure of(List<Task> tasks, List<Dependency> dependencies,
+                                       PlanCalendar calendar, List<PlanMember> members,
+                                       List<CustomField> fields) {
         TemplateStructure s = new TemplateStructure();
         s.schemaVersion = SCHEMA_VERSION;
         s.tasks = new ArrayList<>();
@@ -99,8 +137,38 @@ public final class TemplateStructure {
             s.dependencies.add(td);
         }
         s.calendar = toTemplateCalendar(calendar);
+        s.members = new ArrayList<>();
+        if (members != null) {
+            for (PlanMember m : members) {
+                s.members.add(toTemplateMember(m));
+            }
+        }
+        s.fields = new ArrayList<>();
+        if (fields != null) {
+            for (CustomField f : fields) {
+                s.fields.add(toTemplateField(f));
+            }
+        }
         s.validate();
         return s;
+    }
+
+    private static TemplateMember toTemplateMember(PlanMember m) {
+        TemplateMember tm = new TemplateMember();
+        tm.userId = m.userId();
+        tm.role = m.role().name();
+        tm.dataScope = m.dataScope();
+        return tm;
+    }
+
+    private static TemplateField toTemplateField(CustomField f) {
+        TemplateField tf = new TemplateField();
+        tf.fieldKey = f.fieldKey();
+        tf.fieldName = f.fieldName();
+        tf.fieldType = f.fieldType().name();
+        tf.validation = f.validation();
+        tf.sortNo = f.sortNo();
+        return tf;
     }
 
     private static TemplateTask toTemplateTask(Task t, Map<Long, String> refByPk) {
@@ -149,6 +217,92 @@ public final class TemplateStructure {
         if (calendar != null) {
             checkCalendar(calendar);
         }
+        checkMembers();
+        checkFields();
+    }
+
+    private void checkMembers() {
+        if (members == null) {
+            members = new ArrayList<>();
+        }
+        Set<Long> users = new HashSet<>();
+        for (TemplateMember m : members) {
+            if (m == null) {
+                throw new BusinessException(ErrorCode.E30509, "模板骨架成员项不能为空");
+            }
+            if (m.userId <= 0) {
+                throw new BusinessException(ErrorCode.E30509, "模板骨架成员用户 id 非法：" + m.userId);
+            }
+            if (!users.add(m.userId)) {
+                throw new BusinessException(ErrorCode.E30509, "模板骨架成员重复：" + m.userId);
+            }
+            if (!isRole(m.role)) {
+                throw new BusinessException(ErrorCode.E30509, "模板骨架成员角色非法：" + m.role);
+            }
+            if (m.dataScope != null && m.dataScope.length() > MAX_DATA_SCOPE) {
+                throw new BusinessException(ErrorCode.E30509,
+                    "模板骨架成员数据范围超过 32 字：" + m.userId);
+            }
+        }
+    }
+
+    private static boolean isRole(String role) {
+        if (role == null) {
+            return false;
+        }
+        try {
+            PlanRole.valueOf(role);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    private void checkFields() {
+        if (fields == null) {
+            fields = new ArrayList<>();
+        }
+        Set<String> keys = new HashSet<>();
+        for (TemplateField f : fields) {
+            if (f == null) {
+                throw new BusinessException(ErrorCode.E30509, "模板骨架字段项不能为空");
+            }
+            if (f.fieldKey == null || f.fieldKey.isBlank()
+                || f.fieldKey.length() > CustomField.MAX_KEY_LENGTH) {
+                throw new BusinessException(ErrorCode.E30509,
+                    "模板骨架字段键不能为空且不超过 50 字符：" + f.fieldKey);
+            }
+            if (!keys.add(f.fieldKey)) {
+                throw new BusinessException(ErrorCode.E30509, "模板骨架字段键重复：" + f.fieldKey);
+            }
+            if (f.fieldName == null || f.fieldName.isBlank()
+                || f.fieldName.length() > CustomField.MAX_NAME_LENGTH) {
+                throw new BusinessException(ErrorCode.E30509,
+                    "模板骨架字段名称不能为空且不超过 100 字符：" + f.fieldKey);
+            }
+            if (!isFieldType(f.fieldType)) {
+                throw new BusinessException(ErrorCode.E30509,
+                    "模板骨架字段类型非法：" + f.fieldKey + " " + f.fieldType);
+            }
+            if (f.sortNo < 0) {
+                throw new BusinessException(ErrorCode.E30509, "模板骨架字段顺序不能为负：" + f.fieldKey);
+            }
+            if (f.validation == null) {
+                f.validation = CustomFieldValidation.NONE;
+            }
+        }
+    }
+
+    private static boolean isFieldType(String type) {
+        if (type == null) {
+            return false;
+        }
+        for (CustomFieldType t : CustomFieldType.values()) {
+            if (t.name().equals(type)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void checkTask(TemplateTask t, Map<String, TemplateTask> byRef) {

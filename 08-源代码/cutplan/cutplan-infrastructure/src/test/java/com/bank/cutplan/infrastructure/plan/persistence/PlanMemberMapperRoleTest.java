@@ -19,6 +19,11 @@ class PlanMemberMapperRoleTest {
         public String findRole(long planId, long userId) {
             return null;
         }
+
+        @Override
+        public java.util.List<MemberRow> listByPlan(long planId) {
+            return java.util.List.of();
+        }
     };
 
     @Test

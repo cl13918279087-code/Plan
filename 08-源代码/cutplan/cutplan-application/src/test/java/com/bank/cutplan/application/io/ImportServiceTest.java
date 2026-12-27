@@ -1018,8 +1018,17 @@ class ImportServiceTest {
     }
 
     private PlanMemberRepository memberRepository() {
-        return (planId, userId) -> planId == PLAN_ID
-            ? Optional.of(role) : Optional.empty();
+        return new PlanMemberRepository() {
+            @Override
+            public Optional<PlanRole> findRole(long planId, long userId) {
+                return planId == PLAN_ID ? Optional.of(role) : Optional.empty();
+            }
+
+            @Override
+            public java.util.List<com.bank.cutplan.plan.domain.PlanMember> listByPlan(long planId) {
+                return java.util.List.of();
+            }
+        };
     }
 
     /** 假的对象存储：只记键，不落盘。 */

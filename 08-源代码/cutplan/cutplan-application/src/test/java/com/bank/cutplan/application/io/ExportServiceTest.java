@@ -253,5 +253,11 @@ class ExportServiceTest {
         public java.util.Optional<PlanRole> findRole(long planId, long userId) {
             return java.util.Optional.ofNullable(roles.get(planId + ":" + userId));
         }
+
+        @Override
+        public java.util.List<com.bank.cutplan.plan.domain.PlanMember> listByPlan(
+            long planId) {
+            return java.util.List.of();
+        }
     }
 }

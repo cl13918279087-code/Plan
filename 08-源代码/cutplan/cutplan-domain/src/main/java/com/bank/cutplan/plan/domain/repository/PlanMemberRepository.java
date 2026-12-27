@@ -1,6 +1,8 @@
 package com.bank.cutplan.plan.domain.repository;
 
+import com.bank.cutplan.plan.domain.PlanMember;
 import com.bank.cutplan.plan.domain.PlanRole;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -21,4 +23,10 @@ public interface PlanMemberRepository {
      * @return 角色；不是该计划成员时为空
      */
     Optional<PlanRole> findRole(long planId, long userId);
+
+    /**
+     * 列出计划全部成员（按 userId 升序，便于模板骨架与差异对比稳定）：
+     * 模板导出需要把「谁能参与」带进骨架（S-20b2b），只有单人查角色不够用。
+     */
+    List<PlanMember> listByPlan(long planId);
 }

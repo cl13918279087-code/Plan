@@ -2,6 +2,9 @@ package com.bank.cutplan.plan.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.bank.cutplan.meta.domain.model.CustomField;
+import com.bank.cutplan.meta.domain.model.CustomFieldType;
+import com.bank.cutplan.meta.domain.model.CustomFieldValidation;
 import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.model.Dependency;
@@ -248,6 +251,126 @@ class TemplateStructureTest {
             assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
             c.periods = new ArrayList<>(List.of("20:00-23:59"));
             s.validate();
+        }
+    }
+
+    @Nested
+    @DisplayName("S-20b2b：成员与自定义字段定义")
+    class MembersAndFields {
+
+        private TemplateStructure.TemplateMember member(long userId, String role) {
+            TemplateStructure.TemplateMember m = new TemplateStructure.TemplateMember();
+            m.userId = userId;
+            m.role = role;
+            return m;
+        }
+
+        private TemplateStructure.TemplateField field(String key, String name, String type) {
+            TemplateStructure.TemplateField f = new TemplateStructure.TemplateField();
+            f.fieldKey = key;
+            f.fieldName = name;
+            f.fieldType = type;
+            return f;
+        }
+
+        @Test
+        void 导出时带上成员与自定义字段定义() {
+            PlanMember m = PlanMember.add(1L, 7L, PlanRole.EDITOR, "S1");
+            CustomField f = new CustomField(null, 1L, "sys", "系统", CustomFieldType.ENUM,
+                new CustomFieldValidation(true, null, null, null, null, null, List.of("A", "B")),
+                2);
+
+            TemplateStructure s = TemplateStructure.of(
+                List.of(task(1L, "000001", "A", null, 1)), List.of(), null,
+                List.of(m), List.of(f));
+
+            assertThat(s.members).singleElement().satisfies(tm -> {
+                assertThat(tm.userId).isEqualTo(7L);
+                assertThat(tm.role).isEqualTo("EDITOR");
+                assertThat(tm.dataScope).isEqualTo("S1");
+            });
+            assertThat(s.fields).singleElement().satisfies(tf -> {
+                assertThat(tf.fieldKey).isEqualTo("sys");
+                assertThat(tf.fieldName).isEqualTo("系统");
+                assertThat(tf.fieldType).isEqualTo("ENUM");
+                assertThat(tf.validation.required()).isTrue();
+                assertThat(tf.validation.options()).containsExactly("A", "B");
+                assertThat(tf.sortNo).isEqualTo(2);
+            });
+        }
+
+        @Test
+        void 旧三参导出成员与字段为空表() {
+            TemplateStructure s = TemplateStructure.of(
+                List.of(task(1L, "000001", "A", null, 1)), List.of(), null);
+            assertThat(s.members).isEmpty();
+            assertThat(s.fields).isEmpty();
+        }
+
+        @Test
+        void 成员校验() {
+            TemplateStructure s = single(node("T1", "A"));
+            s.members = null;
+            s.validate();
+            assertThat(s.members).isEmpty();
+
+            s.members.add(null);
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.members.clear();
+            s.members.add(member(0L, "OWNER"));
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.members.clear();
+            s.members.add(member(7L, "OWNER"));
+            s.members.add(member(7L, "VIEWER"));
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.members.clear();
+            s.members.add(member(7L, null));
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.members.get(0).role = "owner";
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.members.get(0).role = "OWNER";
+            s.members.get(0).dataScope = "x".repeat(33);
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.members.get(0).dataScope = "x".repeat(32);
+            s.validate();
+            s.members.get(0).dataScope = null;
+            s.validate();
+        }
+
+        @Test
+        void 字段校验() {
+            TemplateStructure s = single(node("T1", "A"));
+            s.fields = null;
+            s.validate();
+            assertThat(s.fields).isEmpty();
+
+            s.fields.add(null);
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.fields.clear();
+            s.fields.add(field(" ", "名称", "TEXT"));
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.fields.get(0).fieldKey = "k".repeat(51);
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.fields.get(0).fieldKey = "sys";
+            s.fields.get(0).fieldName = " ";
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.fields.get(0).fieldName = "n".repeat(101);
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.fields.get(0).fieldName = "系统";
+            s.fields.get(0).fieldType = "FORMULA";
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.fields.get(0).fieldType = null;
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.fields.get(0).fieldType = "TEXT";
+            s.fields.get(0).sortNo = -1;
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.fields.get(0).sortNo = 0;
+            s.fields.add(field("sys", "重复", "TEXT"));
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.fields.remove(1);
+            s.fields.get(0).validation = null;
+            s.validate();
+            assertThat(s.fields.get(0).validation).isSameAs(CustomFieldValidation.NONE);
         }
     }
 }

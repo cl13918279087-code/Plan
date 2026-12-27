@@ -88,4 +88,43 @@ class JacksonTemplateStructureCodecTest {
         s.dependencies = new ArrayList<>(List.of());
         assertThat(codec.write(s)).contains("\"dependencies\":[]");
     }
+
+    @Test
+    @DisplayName("S-20b2b：成员与自定义字段定义经 JSON 往返不丢字段，非法角色/类型在读取时拦下")
+    void 成员与字段往返() {
+        String withExtras = VALID.replace("\"calendar\":", """
+            "members":[{"userId":7,"role":"EDITOR","dataScope":"S1"},
+              {"userId":8,"role":"VIEWER"}],
+            "fields":[{"fieldKey":"sys","fieldName":"系统","fieldType":"ENUM",
+              "validation":{"required":true,"minLength":1,"maxLength":10,
+                "pattern":"^[A-Z]+$","minimum":1.5,"maximum":9.5,"options":["A","B"]},
+              "sortNo":2}],
+            "calendar":""");
+        TemplateStructure s = codec.read(withExtras);
+        assertThat(s.members).extracting(m -> m.userId).containsExactly(7L, 8L);
+        assertThat(s.members.get(0).dataScope).isEqualTo("S1");
+        assertThat(s.members.get(1).dataScope).isNull();
+        assertThat(s.fields).singleElement().satisfies(f -> {
+            assertThat(f.fieldKey).isEqualTo("sys");
+            assertThat(f.fieldType).isEqualTo("ENUM");
+            assertThat(f.validation.required()).isTrue();
+            assertThat(f.validation.minLength()).isEqualTo(1);
+            assertThat(f.validation.maxLength()).isEqualTo(10);
+            assertThat(f.validation.pattern()).isEqualTo("^[A-Z]+$");
+            assertThat(f.validation.minimum()).isEqualByComparingTo("1.5");
+            assertThat(f.validation.maximum()).isEqualByComparingTo("9.5");
+            assertThat(f.validation.options()).containsExactly("A", "B");
+            assertThat(f.sortNo).isEqualTo(2);
+        });
+
+        String json = codec.write(s);
+        TemplateStructure back = codec.read(json);
+        assertThat(codec.write(back)).isEqualTo(json);
+        assertThat(back.fields.get(0).validation.options()).containsExactly("A", "B");
+
+        assertThat(codeOf(() -> codec.read(withExtras.replace("EDITOR", "OWNER "))))
+            .isEqualTo(ErrorCode.E30509);
+        assertThat(codeOf(() -> codec.read(withExtras.replace("\"ENUM\"", "\"FORMULA\""))))
+            .isEqualTo(ErrorCode.E30509);
+    }
 }
