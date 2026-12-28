@@ -1,4 +1,5 @@
 import type { TaskVO } from '@/types'
+import { DEFAULT_TIME_ZONE, startOfZonedWeek, zoneOffsetMs } from '@/utils/time'
 
 /**
  * 服务端筛选（切片 S-30b，需求 4.17.1）。
@@ -11,15 +12,52 @@ import type { TaskVO } from '@/types'
  * 服务端返回的是**扁平页**：父节点可能不在本页，父缺的行必须挂到虚拟根，否则整行不显示。
  */
 
-/** 只看服务端才能判定的条件（前端三个条件里前两类）。 */
+/**
+ * 时间区间三类（S-30b2，需求 4.17.1，口径 Q30-2：本周按**计划时区**算）。
+ *
+ * <p>`overdue` 的基准是 now（陈黎未单独答复，暂取 now；改成计划基准日只调这一处）。
+ */
+export type TimeRangeKind = '' | 'dueThisWeek' | 'overdue' | 'startThisWeek'
+
+/** 只看服务端才能判定的条件（里程碑 / 关键 / 时间区间三类）。 */
 export interface ServerFilterFlags {
   milestoneOnly: boolean
   criticalOnly: boolean
+  /** 时间区间；缺省视为不限（旧视图存储里没有该字段）。 */
+  timeRange?: TimeRangeKind
 }
 
 /** 是否必须走服务端筛选（任一服务端专属条件成立）。 */
 export function needsServerQuery(f: ServerFilterFlags): boolean {
   return f.milestoneOnly === true || f.criticalOnly === true
+    || (f.timeRange !== undefined && f.timeRange !== '')
+}
+
+const MS_DAY = 86_400_000
+
+/**
+ * 带偏移的 ISO 串（`2026-12-28T00:00:00.000+08:00`），按计划时区算。
+ *
+ * <p>后端 `TaskListQueryParser.parseInstant` 只认 ISO（Instant / 带偏移的 OffsetDateTime）：
+ * 裸的本地时间串会报 E10001 把整页打成空表。偏移必须取自计划时区，
+ * 不能取浏览器时区——否则纽约浏览器看北京计划，「本周」会整体错一天。
+ */
+export function isoWithOffset(ms: number, timeZone: string = DEFAULT_TIME_ZONE): string {
+  const offset = zoneOffsetMs(ms, timeZone)
+  const wall = new Date(ms + offset).toISOString().slice(0, 23)
+  const minutes = Math.round(Math.abs(offset) / 60_000)
+  const sign = offset < 0 ? '-' : '+'
+  const hh = String(Math.floor(minutes / 60)).padStart(2, '0')
+  const mm = String(minutes % 60).padStart(2, '0')
+  return `${wall}${sign}${hh}:${mm}`
+}
+
+/** 计划时区里「本周」的闭区间 [起点, 终点]（周一起，终点为下周一零点前 1ms）。 */
+export function zonedWeekRange(nowMs: number, timeZone: string = DEFAULT_TIME_ZONE): { from: number, to: number } {
+  const from = startOfZonedWeek(nowMs, timeZone)
+  // 下周一零点：先跳到本周起点 + 7 天 + 1 小时（落进下周一），再按该时区取整到零点
+  const nextWeek = startOfZonedWeek(from + 7 * MS_DAY + 3_600_000, timeZone)
+  return { from, to: nextWeek - 1 }
 }
 
 /** 数字型参数：只认纯数字，拼错的输入不发给服务端（否则整页报 E10001，用户查不到任何东西）。 */
@@ -39,7 +77,7 @@ export function toServerParams(f: ServerFilterFlags & {
   ownerId?: string
   stageId?: string
   lockedOnly?: boolean
-}): Record<string, string> {
+}, opts: { nowMs?: number, timeZone?: string } = {}): Record<string, string> {
   const p: Record<string, string> = {}
   if (f.milestoneOnly) {
     p.milestone = 'true'
@@ -61,7 +99,25 @@ export function toServerParams(f: ServerFilterFlags & {
   if (f.lockedOnly) {
     p.timeLocked = 'true'
   }
+  Object.assign(p, timeRangeParams(f.timeRange, opts))
   return p
+}
+
+/** 时间区间三类 → startFrom/startTo 或 deadlineFrom/deadlineTo（均为带偏移 ISO）。 */
+function timeRangeParams(range: TimeRangeKind | undefined,
+                        opts: { nowMs?: number, timeZone?: string }): Record<string, string> {
+  if (!range) {
+    return {}
+  }
+  const tz = opts.timeZone ?? DEFAULT_TIME_ZONE
+  const now = opts.nowMs ?? Date.now()
+  if (range === 'overdue') {
+    // 已逾期 = 截止时间早于此刻；只给上界（下界不限），含等号由服务端闭区间保证
+    return { deadlineTo: isoWithOffset(now, tz) }
+  }
+  const { from, to } = zonedWeekRange(now, tz)
+  const key = range === 'startThisWeek' ? 'start' : 'deadline'
+  return { [`${key}From`]: isoWithOffset(from, tz), [`${key}To`]: isoWithOffset(to, tz) }
 }
 
 /**

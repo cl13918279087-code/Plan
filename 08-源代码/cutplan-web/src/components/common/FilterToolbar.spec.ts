@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
@@ -111,5 +111,25 @@ describe('FilterToolbar', () => {
     expect(wrapper.vm.$.props.formulaColumns).toHaveLength(1)
     const hidden = wrapper.find('[data-test="col-f_cost"]')
     expect((hidden.element as HTMLInputElement).checked).toBe(false)
+  })
+
+  it('时间范围下拉选「本周到期」时下推服务端并提示，选回不限后恢复本地过滤', async () => {
+    const store = seed()
+    const server = vi.spyOn(store, 'loadPlanServer').mockResolvedValue(undefined)
+    const full = vi.spyOn(store, 'loadPlan').mockResolvedValue(undefined)
+    const wrapper = mount(FilterToolbar, { props: { planId: 7 } })
+    expect(wrapper.find('[data-test="filter-server-hint"]').exists()).toBe(false)
+
+    await wrapper.find('[data-test="filter-time-range"]').setValue('dueThisWeek')
+    await nextTick()
+    expect(server).toHaveBeenCalledTimes(1)
+    const params = server.mock.calls[0]![1]
+    expect(Object.keys(params)).toEqual(['deadlineFrom', 'deadlineTo'])
+    expect(wrapper.find('[data-test="filter-server-hint"]').exists()).toBe(true)
+
+    await wrapper.find('[data-test="filter-time-range"]').setValue('')
+    await nextTick()
+    expect(full).toHaveBeenCalled()
+    expect(wrapper.find('[data-test="filter-server-hint"]').exists()).toBe(false)
   })
 })

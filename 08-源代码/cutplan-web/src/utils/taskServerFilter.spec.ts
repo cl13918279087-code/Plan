@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  attachOrphans, needsServerQuery, residualFilter, toServerParams,
+  attachOrphans, isoWithOffset, needsServerQuery, residualFilter, toServerParams, zonedWeekRange,
 } from '@/utils/taskServerFilter'
 import type { TaskVO } from '@/types'
 
@@ -41,6 +41,49 @@ describe('taskServerFilter', () => {
     // 拼错的数字发出去会让整页报 E10001；这里丢掉，交由本地残余过滤出 0 条
     expect(toServerParams({ ...base, criticalOnly: true, ownerId: 'abc', stageId: '-1' }))
       .toEqual({ critical: 'true' })
+  })
+
+  it('时间区间三类翻成带偏移的 ISO 区间，本周按计划时区（Q30-2）', () => {
+    // 2026-12-28 14:00 北京 = 周一；本周 = [12-28 00:00, 01-03 23:59:59.999] 北京时间
+    const nowMs = Date.parse('2026-12-28T06:00:00Z')
+    expect(needsServerQuery(base)).toBe(false)
+    expect(needsServerQuery({ ...base, timeRange: '' })).toBe(false)
+    expect(needsServerQuery({ ...base, timeRange: 'dueThisWeek' })).toBe(true)
+    expect(toServerParams({ ...base, timeRange: 'dueThisWeek' }, { nowMs })).toEqual({
+      deadlineFrom: '2026-12-28T00:00:00.000+08:00',
+      deadlineTo: '2027-01-03T23:59:59.999+08:00',
+    })
+    expect(toServerParams({ ...base, timeRange: 'startThisWeek' }, { nowMs })).toEqual({
+      startFrom: '2026-12-28T00:00:00.000+08:00',
+      startTo: '2027-01-03T23:59:59.999+08:00',
+    })
+    // 已逾期：只给上界 = now（带偏移）；不能把下界写成 1970 或拿浏览器时区算
+    expect(toServerParams({ ...base, timeRange: 'overdue' }, { nowMs })).toEqual({
+      deadlineTo: '2026-12-28T14:00:00.000+08:00',
+    })
+    // 换了时区就是另一周：纽约今天还是周日，本周从 12-28 00:00 EST 算
+    expect(toServerParams({ ...base, timeRange: 'dueThisWeek' },
+      { nowMs, timeZone: 'America/New_York' })).toEqual({
+      deadlineFrom: '2026-12-28T00:00:00.000-05:00',
+      deadlineTo: '2027-01-03T23:59:59.999-05:00',
+    })
+    // 与其它条件共存时不能互相覆盖
+    expect(toServerParams({ ...base, milestoneOnly: true, timeRange: 'overdue' }, { nowMs }))
+      .toEqual({ milestone: 'true', deadlineTo: '2026-12-28T14:00:00.000+08:00' })
+  })
+
+  it('周区间与偏移格式化：跨年周、负偏移、周日属于本周末尾', () => {
+    // 2027-01-01 周五：本周仍是 12-28 ~ 01-03（跨年不能算成下一周）
+    const { from, to } = zonedWeekRange(Date.parse('2027-01-01T04:00:00Z'))
+    expect(isoWithOffset(from)).toBe('2026-12-28T00:00:00.000+08:00')
+    expect(isoWithOffset(to)).toBe('2027-01-03T23:59:59.999+08:00')
+    // 周日 23:59 仍属同一周，周一 00:00 才翻周
+    expect(isoWithOffset(zonedWeekRange(Date.parse('2027-01-03T15:59:00Z')).from))
+      .toBe('2026-12-28T00:00:00.000+08:00')
+    expect(isoWithOffset(zonedWeekRange(Date.parse('2027-01-03T16:00:00Z')).from))
+      .toBe('2027-01-04T00:00:00.000+08:00')
+    expect(isoWithOffset(Date.parse('2027-01-03T16:00:00Z'), 'Asia/Kolkata'))
+      .toBe('2027-01-03T21:30:00.000+05:30')
   })
 
   it('父不在本页的行挂虚拟根，父在页内的保持真实层级', () => {

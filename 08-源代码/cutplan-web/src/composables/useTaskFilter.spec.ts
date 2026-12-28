@@ -375,4 +375,36 @@ describe('服务端筛选切换（S-30b）', () => {
     await nextTick()
     expect(full.mock.calls.length).toBe(callsBefore + 1)
   })
+
+  it('时间区间下推服务端且不因 now 走秒而重复请求；脏值归一为不限', async () => {
+    const store = useTaskStore()
+    const server = vi.spyOn(store, 'loadPlanServer').mockResolvedValue(undefined)
+    vi.spyOn(store, 'loadPlan').mockResolvedValue(undefined)
+    const ctl = useTaskFilter(92)
+
+    ctl.state.timeRange = 'overdue'
+    await nextTick()
+    expect(server).toHaveBeenCalledTimes(1)
+    const params = server.mock.calls[0]![1]
+    // 参数名必须与后端 TaskListQueryParser 一致，值必须是带偏移的 ISO（裸本地时间会报 E10001）
+    expect(Object.keys(params)).toEqual(['deadlineTo'])
+    expect(params.deadlineTo).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{2}:\d{2}$/)
+
+    // 条件没变：即使 now 已经不是上一秒，也不得再打一次请求
+    await new Promise((r) => setTimeout(r, 5))
+    await nextTick()
+    expect(server).toHaveBeenCalledTimes(1)
+
+    ctl.state.timeRange = 'startThisWeek'
+    await nextTick()
+    expect(server).toHaveBeenCalledTimes(2)
+    expect(Object.keys(server.mock.calls[1]![1])).toEqual(['startFrom', 'startTo'])
+  })
+
+  it('存储里的非法时间区间退回不限（不让脏值把整页打成 E10001）', () => {
+    const restored = normalizeFilter({ timeRange: 'nextMonth' })
+    expect(restored.timeRange).toBe('')
+    expect(normalizeFilter({}).timeRange).toBe('')
+    expect(normalizeFilter({ timeRange: 'dueThisWeek' }).timeRange).toBe('dueThisWeek')
+  })
 })

@@ -1,6 +1,7 @@
 import { reactive, ref, watch } from 'vue'
 import { useTaskStore } from '@/stores/taskStore'
 import { needsServerQuery, toServerParams } from '@/utils/taskServerFilter'
+import type { TimeRangeKind } from '@/utils/taskServerFilter'
 import type { TaskVO } from '@/types'
 
 /**
@@ -24,6 +25,8 @@ export interface TaskFilter {
   milestoneOnly: boolean
   /** 仅关键任务（S-30b）：关键标记只有重算后的落库结果。 */
   criticalOnly: boolean
+  /** 时间区间（S-30b2）：本周到期/已逾期/本周开始，必须下推服务端（跨页本地算不准）。 */
+  timeRange: TimeRangeKind
   /** 每页条数；0 表示不分页（一次展示全部）。 */
   pageSize: number
 }
@@ -47,9 +50,11 @@ export const STORAGE_PREFIX = 'cutplan:taskFilter:v1:'
 export function defaultFilter(): TaskFilter {
   return {
     keyword: '', status: '', ownerId: '', stageId: '', lockedOnly: false,
-    milestoneOnly: false, criticalOnly: false, pageSize: 0,
+    milestoneOnly: false, criticalOnly: false, timeRange: '', pageSize: 0,
   }
 }
+
+const TIME_RANGES: readonly string[] = ['dueThisWeek', 'overdue', 'startThisWeek']
 
 /**
  * 归一化存储里读出来的对象。
@@ -70,6 +75,10 @@ export function normalizeFilter(raw: unknown): TaskFilter {
   base.lockedOnly = r.lockedOnly === true
   base.milestoneOnly = r.milestoneOnly === true
   base.criticalOnly = r.criticalOnly === true
+  // 脏值（存储被改过的旧键/乱写）退回不限，否则会发出后端不认的参数把整页报成 E10001
+  base.timeRange = typeof r.timeRange === 'string' && TIME_RANGES.includes(r.timeRange)
+    ? r.timeRange as TimeRangeKind
+    : ''
   base.pageSize = typeof r.pageSize === 'number' && Number.isFinite(r.pageSize) && r.pageSize > 0
     ? Math.floor(r.pageSize)
     : 0
@@ -236,8 +245,12 @@ export function useTaskFilter(planId: number): TaskFilterController {
         // 页宽要先进 store：loadPlanServer 立刻读它拼 page/size，晚了就按旧页宽取一页
         store.setPageSize(state.pageSize)
         // 链路也算进指纹：「仅看链路」在服务端态下是本地谓词，链路变了要重取重合成
+        // 指纹取**条件原值**而不是翻出来的参数：时间区间带 now（S-30b2），
+        // 用参数指纹时只要 now 走一秒，同一套条件就会被当成「变了」再打一次请求
         const chainKey = chain ? [...chain].sort((a, b) => a - b).join(',') : ''
-        const key = `${JSON.stringify(params)}|${state.keyword}|${state.ownerId}|${state.stageId}|${state.pageSize}|${chainKey}`
+        const key = [state.status, state.ownerId, state.stageId, state.lockedOnly,
+          state.milestoneOnly, state.criticalOnly, state.timeRange, state.keyword,
+          state.pageSize, chainKey].join('\u0000')
         if (key !== lastServerKey) {
           lastServerKey = key
           const extra = chain ? (t: TaskVO) => chain.has(t.taskPk) : null

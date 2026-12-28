@@ -107,6 +107,16 @@ function nextPage(): void {
     </label>
 
     <label>
+      时间范围
+      <select v-model="ctl.state.timeRange" data-test="filter-time-range">
+        <option value="">不限</option>
+        <option value="dueThisWeek">本周到期</option>
+        <option value="overdue">已逾期</option>
+        <option value="startThisWeek">本周开始</option>
+      </select>
+    </label>
+
+    <label>
       每页
       <select v-model.number="ctl.state.pageSize" data-test="filter-page-size">
         <option :value="0">全部</option>
@@ -120,7 +130,7 @@ function nextPage(): void {
       命中 {{ taskStore.filteredCount }} 条 / 共 {{ taskStore.total }} 条
     </span>
     <span v-if="serverMode" class="muted" data-test="filter-server-hint">
-      里程碑/关键任务由服务端筛出，父节点不在本页的挂在顶层
+      里程碑/关键任务/时间范围由服务端筛出，父节点不在本页的挂在顶层
     </span>
     <template v-if="ctl.state.pageSize > 0">
       <button class="secondary" data-test="page-prev" :disabled="pageIndex <= 0" @click="prevPage">上一页</button>
