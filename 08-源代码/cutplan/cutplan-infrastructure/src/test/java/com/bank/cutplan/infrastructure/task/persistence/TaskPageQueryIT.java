@@ -413,4 +413,51 @@ class TaskPageQueryIT {
             .as("空白关键词等于不限")
             .isEqualTo(12);
     }
+
+    @Test
+    @DisplayName("S-36a 自定义字段筛选：按列值文本包含（不分大小写）、只给列键筛「有值」、跨页总数同口径")
+    void 自定义字段筛选() throws Exception {
+        seedTwelve();
+        List<Long> ids = pks(queryPort.findPage(planId, TaskQueryCriteria.unpaged()));
+        String[] values = {"{\"vendor\":\"华为\"}", "{\"vendor\":\"华三\"}",
+            "{\"vendor\":\"HUAWEI\"}", "{\"vendor\":\"\"}",
+            "{\"other\":\"华\"}"};
+        for (int i = 0; i < values.length; i++) {
+            sql("INSERT INTO task_custom_value (task_pk, plan_id, values) VALUES ("
+                + ids.get(i) + ", " + planId + ", CAST('" + values[i] + "' AS jsonb))");
+        }
+
+        TaskQueryCriteria hit = TaskQueryCriteria.unpaged().withCustomField("vendor", "华");
+        assertThat(pks(queryPort.findPage(planId, hit)))
+            .as("文本包含、两条都命中；没有该列取值的任务不得混进来")
+            .containsExactly(ids.get(0), ids.get(1));
+        TaskQueryCriteria paged = new TaskQueryCriteria(hit.filters(), null,
+            new TaskQueryCriteria.Page(1, 1), null, hit.customField());
+        assertThat(queryPort.countPage(planId, paged))
+            .as("总数必须是全量命中基数，不是本页条数")
+            .isEqualTo(2);
+        assertThat(queryPort.findPage(planId, paged)).hasSize(1);
+
+        assertThat(queryPort.countPage(planId,
+            TaskQueryCriteria.unpaged().withCustomField("vendor", "huawei")))
+            .as("值匹配不分大小写，且值片段不参与 other 列")
+            .isEqualTo(1);
+        assertThat(queryPort.countPage(planId,
+            TaskQueryCriteria.unpaged().withCustomField("vendor", null)))
+            .as("只给列键=该列有非空值：空串不算有值")
+            .isEqualTo(3);
+        assertThat(queryPort.findPage(planId,
+            TaskQueryCriteria.unpaged().withCustomField("no_such_key", "x")))
+            .as("键不存在时返回空表而不是全表")
+            .isEmpty();
+        assertThat(queryPort.countPage(planId,
+            TaskQueryCriteria.unpaged().withCustomField("other", "华")))
+            .as("按列键区分：other 列的「华」不得被 vendor 筛选命中")
+            .isEqualTo(1);
+        assertThat(queryPort.groupBy(planId,
+            TaskQueryCriteria.unpaged().withCustomField("vendor", "华"),
+            TaskGroup.GroupBy.STAGE))
+            .as("分组小计的基数必须与筛选同口径")
+            .hasSize(1);
+    }
 }

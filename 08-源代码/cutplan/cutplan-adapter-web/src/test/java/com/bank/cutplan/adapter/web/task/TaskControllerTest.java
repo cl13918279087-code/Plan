@@ -228,6 +228,39 @@ class TaskControllerTest {
     }
 
     @Test
+    @DisplayName("S-36a cfKey 下推服务端：列键去空白、值为空即只要求该列有值")
+    void customFieldIntoCriteria() throws Exception {
+        when(pageQueryService.page(eq(1L), any()))
+            .thenReturn(new TaskPageQueryService.TaskPage(0, 1, 20, List.of()));
+        ArgumentCaptor<TaskQueryCriteria> cap = ArgumentCaptor.forClass(TaskQueryCriteria.class);
+
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("cfKey", "  vendor "))
+            .andExpect(status().isOk());
+
+        verify(pageQueryService).page(eq(1L), cap.capture());
+        assertEquals("vendor", cap.getValue().customField().key());
+        assertNull(cap.getValue().customField().value());
+    }
+
+    @Test
+    @DisplayName("S-36a 只给 cfValue 不给 cfKey 400 E10001（静默丢条件会让页面照常出全部行）")
+    void customFieldValueWithoutKeyRejected() throws Exception {
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("cfValue", "华"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E10001"));
+        verifyNoInteractions(pageQueryService);
+    }
+
+    @Test
+    @DisplayName("S-36a cfKey 超 50 字符 400 E10001（不截断当一次全表扫描）")
+    void customFieldKeyTooLongRejected() throws Exception {
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("cfKey", "k".repeat(51)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E10001"));
+        verifyNoInteractions(pageQueryService);
+    }
+
+    @Test
     @DisplayName("S-06d2 带 groupBy=owner：小计按同一筛选条件算并挂进响应；未带 groupBy 时 groups 为 null")
     void groupByOwnerAttachesGroups() throws Exception {
         when(pageQueryService.page(eq(1L), any()))

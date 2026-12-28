@@ -17,14 +17,23 @@ import java.util.List;
  * @param sort    排序键，按顺序生效；空表示沿用旧的 WBS 顺序（level, sort_no）
  * @param page    分页；{@code size<=0} 表示不分页（旧调用方行为）
  * @param keyword 关键词（S-32a）：名称/任务编号/WBS 不分大小写模糊匹配；null 或空=不限
+ * @param customField 自定义字段筛选（S-36a）：按某一列的值文本模糊匹配；null=不限
  */
-public record TaskQueryCriteria(Filters filters, List<SortSpec> sort, Page page, String keyword) {
+public record TaskQueryCriteria(Filters filters, List<SortSpec> sort, Page page, String keyword,
+                                CustomFieldFilter customField) {
 
     public TaskQueryCriteria {
         filters = filters == null ? Filters.none() : filters;
         sort = sort == null ? List.of() : List.copyOf(sort);
         page = page == null ? Page.unpaged() : page;
         keyword = keyword == null || keyword.isBlank() ? null : keyword.trim();
+    }
+
+    /**
+     * 兼容旧 4 参构造（无自定义字段筛选）。
+     */
+    public TaskQueryCriteria(Filters filters, List<SortSpec> sort, Page page, String keyword) {
+        this(filters, sort, page, keyword, null);
     }
 
     /**
@@ -35,12 +44,18 @@ public record TaskQueryCriteria(Filters filters, List<SortSpec> sort, Page page,
      * 放在外层只影响 Web 解析与 SQL 两个调用点，旧调用方一行不用改。
      */
     public TaskQueryCriteria(Filters filters, List<SortSpec> sort, Page page) {
-        this(filters, sort, page, null);
+        this(filters, sort, page, null, null);
     }
 
     /** 带关键词的条件（S-32a）。 */
     public TaskQueryCriteria withKeyword(String kw) {
-        return new TaskQueryCriteria(filters, sort, page, kw);
+        return new TaskQueryCriteria(filters, sort, page, kw, customField);
+    }
+
+    /** 带自定义字段筛选的条件（S-36a）：{@code value} 为空只要求该列有值。 */
+    public TaskQueryCriteria withCustomField(String key, String value) {
+        return new TaskQueryCriteria(filters, sort, page, keyword,
+            key == null || key.isBlank() ? null : new CustomFieldFilter(key, value));
     }
 
     /** 不限条件、不分页（等价于旧的全量列表调用）。 */
@@ -125,6 +140,36 @@ public record TaskQueryCriteria(Filters filters, List<SortSpec> sort, Page page,
         /** 只按负责人筛选。 */
         public static Filters ofOwner(Long ownerId) {
             return new Filters(List.of(), ownerId, null, null, null, null, null, null);
+        }
+    }
+
+    /**
+     * 自定义字段筛选（S-36a，需求 4.17.1「自定义字段」一项）。
+     *
+     * <p>口径：按该列**显示文本**做不分大小写的包含匹配（{@code value} 为空=该列有非空值）；
+     * 列键长度与 {@code meta_custom_field.field_key varchar(50)} 一致，超长一律拒。
+     * 键与值都只以绑定参数进 SQL（{@code values ->> #{cf.key}}），不参与文本拼接。
+     *
+     * @param key   列键（必填）
+     * @param value 值文本片段；null 或空白=只要该列有值
+     */
+    public record CustomFieldFilter(String key, String value) {
+
+        /** 列键长度上限，与 {@code meta_custom_field.field_key} 一致。 */
+        public static final int MAX_KEY_LENGTH = 50;
+
+        /** 值片段长度上限：与关键词同数量级，过长只会拖慢全表扫描。 */
+        public static final int MAX_VALUE_LENGTH = 100;
+
+        public CustomFieldFilter {
+            key = key == null ? null : key.trim();
+            if (key == null || key.isEmpty() || key.length() > MAX_KEY_LENGTH) {
+                throw new IllegalArgumentException("自定义字段列键不能为空且不超过 50 字符");
+            }
+            value = value == null || value.isBlank() ? null : value.trim();
+            if (value != null && value.length() > MAX_VALUE_LENGTH) {
+                throw new IllegalArgumentException("自定义字段值片段不超过 100 字符");
+            }
         }
     }
 

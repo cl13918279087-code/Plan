@@ -30,7 +30,8 @@ public class MyBatisTaskQueryPort implements TaskQueryPort {
     public List<Task> findPage(long planId, TaskQueryCriteria query) {
         TaskQueryCriteria q = query == null ? TaskQueryCriteria.unpaged() : query;
         List<TaskMapper.TaskRow> rows =
-            mapper.findPage(planId, q.filters(), q.orderBy(), q.limit(), q.offset(), q.keyword());
+            mapper.findPage(planId, q.filters(), q.orderBy(), q.limit(), q.offset(), q.keyword(),
+                q.customField());
         List<Task> out = new ArrayList<>(rows.size());
         for (TaskMapper.TaskRow row : rows) {
             out.add(Task.restore(row.toSnapshot()));
@@ -41,14 +42,15 @@ public class MyBatisTaskQueryPort implements TaskQueryPort {
     @Override
     public int countPage(long planId, TaskQueryCriteria query) {
         TaskQueryCriteria q = query == null ? TaskQueryCriteria.unpaged() : query;
-        return mapper.countPage(planId, q.filters(), q.keyword());
+        return mapper.countPage(planId, q.filters(), q.keyword(), q.customField());
     }
 
     @Override
     public List<TaskGroup> groupBy(long planId, TaskQueryCriteria query, TaskGroup.GroupBy groupBy) {
         Objects.requireNonNull(groupBy, "groupBy");
         TaskQueryCriteria q = query == null ? TaskQueryCriteria.unpaged() : query;
-        List<TaskMapper.GroupRow> rows = mapper.groupPage(planId, q.filters(), groupBy.column(), q.keyword());
+        List<TaskMapper.GroupRow> rows = mapper.groupPage(planId, q.filters(), groupBy.column(), q.keyword(),
+            q.customField());
         List<TaskGroup> out = new ArrayList<>(rows.size());
         for (TaskMapper.GroupRow row : rows) {
             out.add(TaskGroup.of(groupBy, row.groupKey,

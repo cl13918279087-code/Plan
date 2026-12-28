@@ -143,6 +143,22 @@
     <if test="f.deadline != null and f.deadline.to != null">
       AND deadline &lt;= #{f.deadline.to}
     </if>
+    <if test="cf != null">
+      <!-- S-36a 自定义字段筛选：按该列显示文本做包含匹配（不分大小写）。
+           用 EXISTS 而不是 JOIN：没有该列取值的任务自然不命中，也不会因一任务多行把总数放大。
+           列键与值都以绑定参数进 SQL（values ->> #{cf.key}），不拼文本；
+           cf.value 为 null 时只要求该列有非空值（新建列后「筛有值的任务」很常用）。 -->
+      AND EXISTS (SELECT 1 FROM task_custom_value v
+        WHERE v.task_pk = task.id
+        <if test="cf.value != null">
+          AND position(lower(#{cf.value}) in lower(v.values -&gt;&gt; #{cf.key})) &gt; 0
+        </if>
+        <if test="cf.value == null">
+          AND v.values -&gt;&gt; #{cf.key} IS NOT NULL
+          AND v.values -&gt;&gt; #{cf.key} &lt;&gt; ''
+        </if>
+      )
+    </if>
   </sql>
 
   <!-- 列表页取数（S-06）：ORDER BY 是 application 侧白名单产出的文本，不是用户原文 -->

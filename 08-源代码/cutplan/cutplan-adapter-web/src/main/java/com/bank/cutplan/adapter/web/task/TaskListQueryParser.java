@@ -28,7 +28,7 @@ final class TaskListQueryParser {
     /** 认识的参数名（其余忽略，交给 Spring 的其他用途或前端缓存参数）。 */
     static final List<String> KNOWN = List.of("status", "ownerId", "stageId", "milestone",
         "timeLocked", "critical", "startFrom", "startTo", "deadlineFrom", "deadlineTo",
-        "keyword", "sort", "page", "size", "groupBy");
+        "keyword", "sort", "page", "size", "groupBy", "cfKey", "cfValue");
 
     /** 关键词长度上限：与前端输入框 maxlength 同数量级，过长只会拖慢全表扫描。 */
     static final int KEYWORD_MAX = 100;
@@ -68,8 +68,35 @@ final class TaskListQueryParser {
                 parseInstant("startTo", params.get("startTo"))),
             new TaskQueryCriteria.Range(parseInstant("deadlineFrom", params.get("deadlineFrom")),
                 parseInstant("deadlineTo", params.get("deadlineTo"))));
-        return new TaskQueryCriteria(filters, sort(params.get("sort")), page(params),
-            keyword(params.get("keyword")));
+        TaskQueryCriteria criteria = new TaskQueryCriteria(filters, sort(params.get("sort")),
+            page(params), keyword(params.get("keyword")));
+        return attachCustomField(criteria, params.get("cfKey"), params.get("cfValue"));
+    }
+
+    /**
+     * 自定义字段筛选（S-36a，4.17.1）：{@code cfKey} 必填，{@code cfValue} 可缺省（只要求该列有值）。
+     *
+     * <p>三个静默坑：只给 cfValue 不给 cfKey 必须报错（否则条件被丢，页面照常出全部行）；
+     * 列键超 50 / 值超 100 报 E10001 而不是截断（截断当“没搜到”同样静默）；
+     * 两个参数都空即不筛。
+     */
+    private static TaskQueryCriteria attachCustomField(TaskQueryCriteria criteria, String rawKey,
+                                                       String rawValue) {
+        String key = rawKey == null ? "" : rawKey.trim();
+        String value = rawValue == null ? "" : rawValue.trim();
+        if (key.isEmpty() && value.isEmpty()) {
+            return criteria;
+        }
+        if (key.isEmpty()) {
+            throw bad("cfKey", value.substring(0, Math.min(10, value.length())) + "…");
+        }
+        if (key.length() > TaskQueryCriteria.CustomFieldFilter.MAX_KEY_LENGTH) {
+            throw bad("cfKey", key.substring(0, 10) + "…");
+        }
+        if (value.length() > TaskQueryCriteria.CustomFieldFilter.MAX_VALUE_LENGTH) {
+            throw bad("cfValue", value.substring(0, 10) + "…");
+        }
+        return criteria.withCustomField(key, value.isEmpty() ? null : value);
     }
 
     /**
