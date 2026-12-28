@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import NameSuggestInput from '@/components/common/NameSuggestInput.vue'
 
 /**
@@ -77,6 +78,33 @@ describe('NameSuggestInput', () => {
     await input.setValue('切换')
     await input.trigger('blur')
     expect(w.find('[data-test="name-suggestions"]').exists()).toBe(false)
+  })
+
+  it('键盘上下移动时把当前项滚进视口（S-35）', async () => {
+    const names = Array.from({ length: 8 }, (_, i) => `任务建议 ${i}`)
+    const scrolled: Element[] = []
+    const original = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this)
+    }
+    try {
+      const w = mountInput({ planNames: names })
+      const input = w.find('[data-test="name"]')
+      await typeInto(w, '任务建议')
+      await input.trigger('keydown', { key: 'ArrowDown' })
+      await nextTick()
+      await nextTick()
+      const items = w.findAll('[data-test="name-suggestion"]')
+      expect(items).toHaveLength(8)
+      expect(scrolled.at(-1)?.textContent).toContain('任务建议 0')
+      // 上翻循环到最后一条，也必须滚到最后一项而不是停在原地
+      await input.trigger('keydown', { key: 'ArrowUp' })
+      await nextTick()
+      await nextTick()
+      expect(scrolled.at(-1)?.textContent).toContain('任务建议 7')
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original
+    }
   })
 
   it('disabled 时不弹建议', async () => {

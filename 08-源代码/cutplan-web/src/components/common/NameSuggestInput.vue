@@ -8,7 +8,7 @@
  * - 建议**可关闭**：`data-test="name-suggest-toggle"` 一键关（偏好存本地，见抽屉里的依赖建议）；
  * - 键盘可选：上下移动、回车选中、Esc 关掉；鼠标用 `mousedown.prevent` 防止 blur 先跑掉。
  */
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { buildCandidates, suggestTaskNames, MAX_SUGGESTIONS } from '@/utils/autocomplete'
 
 const props = withDefaults(defineProps<{
@@ -34,6 +34,7 @@ const emit = defineEmits<{
 
 const open = ref(false)
 const activeIndex = ref(-1)
+const listRef = ref<HTMLUListElement | null>(null)
 
 const candidates = computed(() => buildCandidates(props.planNames, props.historyNames))
 const suggestions = computed(() =>
@@ -54,6 +55,18 @@ function pick(name: string): void {
   open.value = false
   activeIndex.value = -1
 }
+
+/** 键盘移动时把当前项滚进视口（S-35）：列表最多 220px，不跟随的话第 6 条起看不见光标在哪。 */
+watch(activeIndex, async (idx) => {
+  if (idx < 0) {
+    return
+  }
+  await nextTick()
+  const el = listRef.value?.children[idx] as HTMLElement | undefined
+  if (el && typeof el.scrollIntoView === 'function') {
+    el.scrollIntoView({ block: 'nearest' })
+  }
+})
 
 function move(step: number): void {
   const count = suggestions.value.length
@@ -114,7 +127,7 @@ function viaLabel(via: string): string {
       @keydown="onKeydown"
       @blur="onBlur"
     >
-    <ul v-if="show" class="suggest__list" data-test="name-suggestions">
+    <ul v-if="show" ref="listRef" class="suggest__list" data-test="name-suggestions">
       <li v-for="(s, i) in suggestions" :key="s.name">
         <button
           type="button"
