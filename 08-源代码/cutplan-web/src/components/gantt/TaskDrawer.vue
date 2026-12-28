@@ -391,6 +391,14 @@ async function toggleActive(): Promise<void> {
   }
 }
 
+/** 检查器里清空了截止日期（4.24，S-31）：只 emit saved，外层整棵重载拿新版本号。 */
+function onDeadlineCleared(): void {
+  const t = task.value
+  if (t) {
+    emit('saved', t.taskPk)
+  }
+}
+
 function openCorrection(): void {
   actualError.value = ''
   correctForm.value = { actualStart: '', actualFinish: '', reason: '' }
@@ -671,7 +679,8 @@ function messageOf(e: unknown): string {
     </template>
 
     <TaskInspectorPanel v-else-if="tab === 'inspect'" :plan-id="planId" :task-pk="task.taskPk"
-      @locate="emit('locate', $event)" />
+      :version="task.version" :deadline="task.deadline ?? null"
+      @locate="emit('locate', $event)" @cleared="onDeadlineCleared" />
 
     <TaskPathPanel v-else-if="tab === 'path'" :plan-id="planId" :task-pk="task.taskPk"
       @locate="emit('locate', $event)" @highlight="emit('highlight', $event)" />

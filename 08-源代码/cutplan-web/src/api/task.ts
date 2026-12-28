@@ -131,6 +131,20 @@ export function setActive(taskPk: number, version: number,
   })
 }
 
+/**
+ * 4.24 显式清空截止日期（S-14e 的 `DELETE /tasks/{taskPk}/deadline?version=N`）。
+ *
+ * <p>为什么不走 A-03 的 PATCH：`null` 在 PATCH 里是「本次不改」，靠它清空就会静默失败。
+ * 乐观锁 version 必填（同一把锁）；清空成功返回新版本号，调用方须重载再取快照。
+ */
+export function clearDeadline(taskPk: number, version: number): Promise<unknown> {
+  return request<unknown>({
+    url: `/tasks/${taskPk}/deadline`,
+    method: 'DELETE',
+    params: { version },
+  })
+}
+
 /** A-05：移动 / 升降级。 */
 export function moveTask(taskPk: number, newParentPk: number | null, newSortNo: number,
                          expectedVersion: number): Promise<unknown> {

@@ -7,24 +7,38 @@
  * 五类因素按服务端顺序渲染（顺序即优先级，前端不得重排）；
  * 只有带 relatedTaskPk 的前置因素才有跳转按钮（其余因素点了只会跳到自己）。
  * 截止三级预警（4.24，S-14f）独立于排期状态：服务端给多少就渲染多少，标题不重算。
+ * 清空截止日期（4.24，S-31）是唯一写操作：必须带 version（同一把乐观锁），
+ * 清空成功后本面板立刻隐藏按钮并抛 cleared 让外层重载——否则用旧版本号再点一次
+ * 必然撞 E30220，用户看到的是「保存冲突」而不是「已经清空了」。
  */
 import { ref, watch } from 'vue'
 import { fetchInspection, type InspectionView } from '@/api/inspection'
+import { clearDeadline } from '@/api/task'
 import { atText, kindLabel, summaryText, toFactorRows, toWarningRows } from '@/utils/inspectorView'
 
 const props = defineProps<{
   planId: number
   taskPk: number
+  /** 乐观锁版本（A-03 同一把锁）：清空截止日期必带。 */
+  version: number
+  /** 当前截止日期；null/缺省＝未设，不渲染清空按钮（点了也不会有任何变化）。 */
+  deadline?: string | null
 }>()
 
 const emit = defineEmits<{
   /** 跳转到驱动任务（由外层把抽屉切到那个任务）。 */
   (e: 'locate', taskPk: number): void
+  /** 截止日期已清空：外层据此整棵重载（拿新版本号与消失的预警）。 */
+  (e: 'cleared'): void
 }>()
 
 const view = ref<InspectionView | null>(null)
 const loading = ref(false)
 const error = ref('')
+const clearing = ref(false)
+const clearError = ref('')
+/** 本次挂载内已清空成功：按钮不再渲染，防用旧 version 二次提交撞乐观锁。 */
+const cleared = ref(false)
 /** 请求序号：切换任务时旧请求的晚到响应不得覆盖新任务的结果。 */
 let seq = 0
 
@@ -55,8 +69,29 @@ async function load(): Promise<void> {
   }
 }
 
+async function onClearDeadline(): Promise<void> {
+  if (clearing.value || cleared.value) {
+    return
+  }
+  clearing.value = true
+  clearError.value = ''
+  try {
+    await clearDeadline(props.taskPk, props.version)
+    cleared.value = true
+    emit('cleared')
+    // 预警是服务端按截止日期算的：清空后不重取，界面上还挂着「超出任务截止」
+    await load()
+  } catch (e) {
+    clearError.value = messageOf(e)
+  } finally {
+    clearing.value = false
+  }
+}
+
 watch(() => [props.planId, props.taskPk] as const, () => {
   view.value = null
+  cleared.value = false
+  clearError.value = ''
   void load()
 }, { immediate: true })
 </script>
@@ -75,6 +110,15 @@ watch(() => [props.planId, props.taskPk] as const, () => {
           <span data-test="warning-message">{{ w.message }}</span>
         </li>
       </ul>
+
+      <p v-if="props.deadline && !cleared" class="inspect__deadline" data-test="inspect-deadline">
+        <span data-test="deadline-text">截止日期：{{ atText(props.deadline) }}</span>
+        <button class="btn btn--ghost" type="button" data-test="clear-deadline"
+          :disabled="clearing" @click="onClearDeadline">
+          {{ clearing ? '清空中…' : '清空截止日期' }}
+        </button>
+      </p>
+      <p v-if="clearError" class="inspect__error" data-test="clear-error">{{ clearError }}</p>
 
       <p v-if="!view.scheduled" class="inspect__hint" data-test="inspect-unscheduled">
         该任务尚未排期，暂无驱动因素。
@@ -154,6 +198,14 @@ watch(() => [props.planId, props.taskPk] as const, () => {
 
 .inspect__error {
   color: #c0392b;
+  margin: 0;
+}
+
+.inspect__deadline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
   margin: 0;
 }
 

@@ -18,6 +18,7 @@ import type { TaskConflictPayload, TaskVO } from '@/types'
 
 const mockUpdate = vi.fn()
 const mockSetActive = vi.fn()
+const mockClearDeadline = vi.fn()
 const mockPatchActual = vi.fn()
 const mockCreateDep = vi.fn()
 const mockRemoveDep = vi.fn()
@@ -35,6 +36,7 @@ vi.mock('@/api/task', () => ({
   updateTask: (...args: unknown[]) => mockUpdate(...args),
   patchActual: (...args: unknown[]) => mockPatchActual(...args),
   setActive: (...args: unknown[]) => mockSetActive(...args),
+  clearDeadline: (...args: unknown[]) => mockClearDeadline(...args),
 }))
 
 vi.mock('@/api/schedule', () => ({
@@ -495,5 +497,25 @@ describe('TaskDrawer', () => {
       .toContain('切换')
     expect((wrapper.find('[data-test="name"]').element as HTMLInputElement).value)
       .not.toBe('切换')
+  })
+
+  it('检查器里清空截止日期：带任务 version 调接口，成功后 emit saved（S-31）', async () => {
+    seed([task({ deadline: '2026-12-21T00:00:00.000Z' })])
+    mockInspect.mockResolvedValue({
+      taskPk: 1000, plannedStart: T0, plannedFinish: '2026-12-20T01:00:00.000Z',
+      scheduled: true, dominantSource: null, totalDelayMinutes: 0, factors: [],
+      deadlineWarnings: [],
+    })
+    mockClearDeadline.mockResolvedValue({})
+    const wrapper = mountDrawer()
+    await flushPromises()
+
+    await wrapper.find('[data-test="tab-inspect"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="clear-deadline"]').trigger('click')
+    await flushPromises()
+
+    expect(mockClearDeadline).toHaveBeenCalledWith(1000, 3)
+    expect(wrapper.emitted('saved')?.[0]).toEqual([1000])
   })
 })

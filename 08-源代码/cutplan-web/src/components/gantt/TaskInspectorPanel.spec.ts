@@ -11,9 +11,14 @@ import type { InspectionView } from '@/api/inspection'
  */
 
 const mockFetch = vi.fn()
+const mockClearDeadline = vi.fn()
 
 vi.mock('@/api/inspection', () => ({
   fetchInspection: (...args: unknown[]) => mockFetch(...args),
+}))
+
+vi.mock('@/api/task', () => ({
+  clearDeadline: (...args: unknown[]) => mockClearDeadline(...args),
 }))
 
 const T0 = '2026-12-20T00:00:00.000Z'
@@ -36,8 +41,8 @@ function view(over: Partial<InspectionView> = {}): InspectionView {
   }
 }
 
-function mountPanel(planId = 1, taskPk = 1000) {
-  return mount(TaskInspectorPanel, { props: { planId, taskPk } })
+function mountPanel(planId = 1, taskPk = 1000, deadline: string | null = null) {
+  return mount(TaskInspectorPanel, { props: { planId, taskPk, version: 3, deadline } })
 }
 
 describe('TaskInspectorPanel', () => {
@@ -196,5 +201,57 @@ describe('TaskInspectorPanel', () => {
     expect(items).toHaveLength(2)
     expect(items[0].find('[data-test="factor-operator"]').text()).toBe('操作人 #5001')
     expect(items[1].find('[data-test="factor-operator"]').exists()).toBe(false)
+  })
+
+  it('有截止日期时渲染清空按钮，点击带 version 调接口并抛 cleared（S-31）', async () => {
+    mockFetch.mockResolvedValue(view())
+    mockClearDeadline.mockResolvedValue({})
+    const wrapper = mountPanel(1, 1000, '2026-12-21T00:00:00.000Z')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="inspect-deadline"]').text()).toContain('截止日期')
+    await wrapper.find('[data-test="clear-deadline"]').trigger('click')
+    await flushPromises()
+
+    expect(mockClearDeadline).toHaveBeenCalledWith(1000, 3)
+    expect(wrapper.emitted('cleared')).toHaveLength(1)
+  })
+
+  it('未设截止日期不渲染清空按钮（避免点了没反应的假按钮）', async () => {
+    mockFetch.mockResolvedValue(view())
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="clear-deadline"]').exists()).toBe(false)
+    expect(mockClearDeadline).not.toHaveBeenCalled()
+  })
+
+  it('清空成功后按钮消失且不重复提交（旧 version 二次提交必撞乐观锁）', async () => {
+    mockFetch.mockResolvedValue(view())
+    mockClearDeadline.mockResolvedValue({})
+    const wrapper = mountPanel(1, 1000, '2026-12-21T00:00:00.000Z')
+    await flushPromises()
+
+    await wrapper.find('[data-test="clear-deadline"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="clear-deadline"]').exists()).toBe(false)
+    expect(mockClearDeadline).toHaveBeenCalledTimes(1)
+    // 预警是服务端按截止日期算的，清空后须重取
+    expect(mockFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('清空失败显示后端消息且按钮保留（可重试）', async () => {
+    mockFetch.mockResolvedValue(view())
+    mockClearDeadline.mockRejectedValueOnce(new Error('版本冲突，请刷新后重试'))
+    const wrapper = mountPanel(1, 1000, '2026-12-21T00:00:00.000Z')
+    await flushPromises()
+
+    await wrapper.find('[data-test="clear-deadline"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="clear-error"]').text()).toBe('版本冲突，请刷新后重试')
+    expect(wrapper.find('[data-test="clear-deadline"]').exists()).toBe(true)
+    expect(wrapper.emitted('cleared')).toBeUndefined()
   })
 })
