@@ -530,4 +530,38 @@ describe('服务端筛选切换（S-30b）', () => {
     expect(normalizeFilter({}).timeRange).toBe('')
     expect(normalizeFilter({ timeRange: 'dueThisWeek' }).timeRange).toBe('dueThisWeek')
   })
+
+  it('自定义字段条件（S-36b）：默认空、旧存储兼容、翻转成服务端参数且改值会重取', async () => {
+    expect(defaultFilter().cfKey).toBe('')
+    expect(defaultFilter().cfValue).toBe('')
+    // 旧视图/旧 sessionStorage 没有这两个键：补空，不能 undefined 进模板
+    expect(normalizeFilter({}).cfKey).toBe('')
+    expect(normalizeFilter({ cfKey: 5, cfValue: null }).cfKey).toBe('')
+    expect(normalizeFilter({ cfKey: 'vendor', cfValue: '华为' })).toMatchObject({ cfKey: 'vendor', cfValue: '华为' })
+
+    const store = useTaskStore()
+    const server = vi.spyOn(store, 'loadPlanServer').mockResolvedValue(undefined)
+    vi.spyOn(store, 'loadPlan').mockResolvedValue(undefined)
+    const ctl = useTaskFilter(995)
+
+    // 只填列键：该列有值即可命中，不传 cfValue
+    ctl.state.cfKey = ' vendor '
+    await nextTick()
+    expect(server).toHaveBeenCalledWith(995, { cfKey: 'vendor' }, '', '', '', null)
+
+    // 改值必须重取（指纹漏了 cfValue 会继续显示上一次的结果）
+    const times = server.mock.calls.length
+    ctl.state.cfValue = '华为'
+    await nextTick()
+    expect(server.mock.calls.length).toBe(times + 1)
+    expect(server.mock.calls[times]![1]).toEqual({ cfKey: 'vendor', cfValue: '华为' })
+
+    // 清空列键：退回本地态并重拉全量（否则手里只有上次那一页）
+    const full = vi.spyOn(store, 'loadPlan')
+    const before = full.mock.calls.length
+    ctl.state.cfKey = ''
+    ctl.state.cfValue = ''
+    await nextTick()
+    expect(full.mock.calls.length).toBe(before + 1)
+  })
 })

@@ -34,7 +34,11 @@ export function serverKeyword(kw: string | undefined): string {
  */
 export type TimeRangeKind = '' | 'dueThisWeek' | 'overdue' | 'startThisWeek'
 
-/** 只看服务端才能判定的条件（里程碑 / 关键 / 时间区间三类）。 */
+/** 后端 `TaskListQueryParser.attachCustomField` 的上限：超了整页 E10001。 */
+export const MAX_CF_KEY_LENGTH = 50
+export const MAX_CF_VALUE_LENGTH = 100
+
+/** 只看服务端才能判定的条件（里程碑 / 关键 / 时间区间三类 / 自定义字段）。 */
 export interface ServerFilterFlags {
   milestoneOnly: boolean
   criticalOnly: boolean
@@ -42,12 +46,41 @@ export interface ServerFilterFlags {
   timeRange?: TimeRangeKind
   /** 关键词（S-32b）：可下推（1..100 字）时随其它条件一起走服务端，跨页命中才完整。 */
   keyword?: string
+  /** 自定义字段列键 / 值（S-36b，4.17.1）：列值为库内 jsonb，前端行上没有，只能下推。 */
+  cfKey?: string
+  cfValue?: string
+}
+
+/**
+ * 可下推的自定义字段条件（S-36b）。
+ *
+ * <p>列键为空 / 超 50 / 值超 100 一律返回 null——不截断、不猜列：截断列键会命中别的列，
+ * 而把无效条件静默丢掉会让用户看到「筛了却没筛」的全部行。调用方用 {@link customFieldInvalid}
+ * 把这种情况显式告诉用户。
+ */
+export function customFieldParam(f: ServerFilterFlags): { key: string, value: string } | null {
+  const key = (f.cfKey ?? '').trim()
+  if (!key || key.length > MAX_CF_KEY_LENGTH) {
+    return null
+  }
+  const value = (f.cfValue ?? '').trim()
+  if (value.length > MAX_CF_VALUE_LENGTH) {
+    return null
+  }
+  return { key, value }
+}
+
+/** 用户填了值却填不出可用条件（列键过长 / 值过长），必须在界面上说明而不是静默忽略。 */
+export function customFieldInvalid(f: ServerFilterFlags): boolean {
+  const key = (f.cfKey ?? '').trim()
+  return key !== '' && customFieldParam(f) === null
 }
 
 /** 是否必须走服务端筛选（任一服务端专属条件成立）。 */
 export function needsServerQuery(f: ServerFilterFlags): boolean {
   return f.milestoneOnly === true || f.criticalOnly === true
     || (f.timeRange !== undefined && f.timeRange !== '')
+    || customFieldParam(f) !== null
 }
 
 /*
@@ -126,6 +159,13 @@ export function toServerParams(f: ServerFilterFlags & {
   }
   if (f.lockedOnly) {
     p.timeLocked = 'true'
+  }
+  const cf = customFieldParam(f)
+  if (cf) {
+    p.cfKey = cf.key
+    if (cf.value) {
+      p.cfValue = cf.value
+    }
   }
   Object.assign(p, timeRangeParams(f.timeRange, opts))
   return p

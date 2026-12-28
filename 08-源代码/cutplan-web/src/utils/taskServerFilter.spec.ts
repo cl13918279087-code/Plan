@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  attachOrphans, isoWithOffset, MAX_KEYWORD_LENGTH, needsServerQuery, residualFilter, serverKeyword,
+  attachOrphans, customFieldInvalid, customFieldParam, isoWithOffset, MAX_CF_KEY_LENGTH,
+  MAX_CF_VALUE_LENGTH, MAX_KEYWORD_LENGTH, needsServerQuery, residualFilter, serverKeyword,
   toServerParams, zonedWeekRange,
 } from '@/utils/taskServerFilter'
 import type { TaskVO } from '@/types'
@@ -122,5 +123,29 @@ describe('taskServerFilter', () => {
     expect(kw(task({ name: '需求评审' }))).toBe(false)
     const bad = residualFilter('', 'abc', '')!
     expect(bad(task({ name: '任意' }))).toBe(false)
+  })
+
+  it('自定义字段下推（S-36b）：列键去空白、值为空只要求该列有值、超长不截断而是显式报无效', () => {
+    // 列键去空白；值留空 = 只要求该列有值（不传 cfValue，服务端按「非空列值」判）
+    expect(toServerParams({ ...base, cfKey: '  vendor ', cfValue: '  ' })).toEqual({ cfKey: 'vendor' })
+    expect(toServerParams({ ...base, cfKey: 'vendor', cfValue: ' 华为 ' }))
+      .toEqual({ cfKey: 'vendor', cfValue: '华为' })
+    // 列键为空 = 无该条件：绝不能只推 cfValue（服务端会 400 把整页打成空表）
+    expect(toServerParams({ ...base, cfKey: '  ', cfValue: '华为' })).toEqual({})
+    expect(customFieldParam({ ...base, cfValue: '华为' })).toBeNull()
+    expect(needsServerQuery({ ...base, cfValue: '华为' })).toBe(false)
+    // 有可用条件即切服务端态（自定义字段在库内 jsonb，前端行上根本没有该值，不能本地判）
+    expect(needsServerQuery({ ...base, cfKey: 'vendor' })).toBe(true)
+    // 超长不截断（截断会命中别的列/别的值），也不下推
+    const longKey = 'k'.repeat(MAX_CF_KEY_LENGTH + 1)
+    const longVal = 'v'.repeat(MAX_CF_VALUE_LENGTH + 1)
+    expect(toServerParams({ ...base, cfKey: longKey })).toEqual({})
+    expect(toServerParams({ ...base, cfKey: 'vendor', cfValue: longVal })).toEqual({})
+    expect(needsServerQuery({ ...base, cfKey: longKey })).toBe(false)
+    // 但必须显式告知用户条件未生效，不能静默出全部行
+    expect(customFieldInvalid({ ...base, cfKey: longKey })).toBe(true)
+    expect(customFieldInvalid({ ...base, cfKey: 'vendor', cfValue: longVal })).toBe(true)
+    expect(customFieldInvalid({ ...base, cfKey: 'vendor', cfValue: '华为' })).toBe(false)
+    expect(customFieldInvalid({ ...base, cfKey: '  ' })).toBe(false)
   })
 })

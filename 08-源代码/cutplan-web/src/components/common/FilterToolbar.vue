@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useTaskStore } from '@/stores/taskStore'
 import { useTaskFilter } from '@/composables/useTaskFilter'
-import { needsServerQuery } from '@/utils/taskServerFilter'
+import { customFieldInvalid, needsServerQuery } from '@/utils/taskServerFilter'
 import type { FormulaColumnVO } from '@/api/formula'
 
 /**
@@ -31,6 +31,8 @@ const refreshingViews = ref(false)
 const viewList = computed(() => ctl.views)
 /** 服务端筛选生效中：里程碑/关键两类条件必须下推服务端（S-30b）。 */
 const serverMode = computed(() => needsServerQuery(ctl.state))
+/** 自定义字段条件填了却不可用（列键超 50 / 值超 100）：服务端会 E10001，界面上说清楚 */
+const cfInvalid = computed(() => customFieldInvalid(ctl.state))
 const pageCount = computed(() => taskStore.pageCount)
 const pageIndex = computed(() => Math.min(taskStore.page, pageCount.value - 1))
 
@@ -161,6 +163,15 @@ function nextPage(): void {
     </label>
 
     <label>
+      自定义字段
+      <input v-model="ctl.state.cfKey" data-test="filter-cf-key" placeholder="字段列键" />
+    </label>
+    <label>
+      字段值
+      <input v-model="ctl.state.cfValue" data-test="filter-cf-value" placeholder="包含（留空=该列有值）" />
+    </label>
+
+    <label>
       每页
       <select v-model.number="ctl.state.pageSize" data-test="filter-page-size">
         <option :value="0">全部</option>
@@ -173,8 +184,11 @@ function nextPage(): void {
     <span class="muted" data-test="filter-count">
       命中 {{ taskStore.filteredCount }} 条 / 共 {{ taskStore.total }} 条
     </span>
+    <span v-if="cfInvalid" class="muted" data-test="filter-cf-invalid">
+      自定义字段列键最多 50 字、值最多 100 字，当前条件未生效
+    </span>
     <span v-if="serverMode" class="muted" data-test="filter-server-hint">
-      里程碑/关键任务/时间范围由服务端筛出，父节点不在本页的挂在顶层
+      里程碑/关键任务/时间范围/自定义字段由服务端筛出，父节点不在本页的挂在顶层
     </span>
     <template v-if="ctl.state.pageSize > 0">
       <button class="secondary" data-test="page-prev" :disabled="pageIndex <= 0" @click="prevPage">上一页</button>

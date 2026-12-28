@@ -28,6 +28,9 @@ export interface TaskFilter {
   criticalOnly: boolean
   /** 时间区间（S-30b2）：本周到期/已逾期/本周开始，必须下推服务端（跨页本地算不准）。 */
   timeRange: TimeRangeKind
+  /** 自定义字段筛选（S-36b，4.17.1）：列键必填、值可空（空=该列有值），只能下推服务端。 */
+  cfKey: string
+  cfValue: string
   /** 每页条数；0 表示不分页（一次展示全部）。 */
   pageSize: number
 }
@@ -57,7 +60,8 @@ export const STORAGE_PREFIX = 'cutplan:taskFilter:v1:'
 export function defaultFilter(): TaskFilter {
   return {
     keyword: '', status: '', ownerId: '', stageId: '', lockedOnly: false,
-    milestoneOnly: false, criticalOnly: false, timeRange: '', pageSize: 0,
+    milestoneOnly: false, criticalOnly: false, timeRange: '',
+    cfKey: '', cfValue: '', pageSize: 0,
   }
 }
 
@@ -86,6 +90,8 @@ export function normalizeFilter(raw: unknown): TaskFilter {
   base.timeRange = typeof r.timeRange === 'string' && TIME_RANGES.includes(r.timeRange)
     ? r.timeRange as TimeRangeKind
     : ''
+  base.cfKey = typeof r.cfKey === 'string' ? r.cfKey : ''
+  base.cfValue = typeof r.cfValue === 'string' ? r.cfValue : ''
   base.pageSize = typeof r.pageSize === 'number' && Number.isFinite(r.pageSize) && r.pageSize > 0
     ? Math.floor(r.pageSize)
     : 0
@@ -273,7 +279,7 @@ export function useTaskFilter(planId: number): TaskFilterController {
         const chainKey = chain ? [...chain].sort((a, b) => a - b).join(',') : ''
         const key = [state.status, state.ownerId, state.stageId, state.lockedOnly,
           state.milestoneOnly, state.criticalOnly, state.timeRange, state.keyword,
-          state.pageSize, chainKey].join('\u0000')
+          state.cfKey, state.cfValue, state.pageSize, chainKey].join('\u0000')
         if (key !== lastServerKey) {
           lastServerKey = key
           const extra = chain ? (t: TaskVO) => chain.has(t.taskPk) : null
