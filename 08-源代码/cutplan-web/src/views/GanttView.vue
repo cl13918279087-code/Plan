@@ -62,6 +62,11 @@ function openTimeline(): void {
   void router.push({ name: 'timeline', params: { planId: props.planId } })
 }
 
+/** 切到网络图视图（S-23）：节点-连线图，同样只带 planId。 */
+function openNetwork(): void {
+  void router.push({ name: 'network', params: { planId: props.planId } })
+}
+
 // PDF 导出（S-24c）：同步接口，没有 jobId 可轮询，所以只做「禁用 + 一行结果」。
 const pdfExporting = ref(false)
 const pdfExportTip = ref('')
@@ -486,6 +491,7 @@ function onConflictCancel(): void {
         @click="showCustomFields = true">自定义字段</button>
       <button class="secondary" data-test="open-calendar" @click="openCalendar">日历视图</button>
       <button class="secondary" data-test="open-timeline" @click="openTimeline">时间线</button>
+      <button class="secondary" data-test="open-network" @click="openNetwork">网络图</button>
       <button class="secondary" data-test="toggle-legend" @click="toggleLegend">
         {{ legendVisible ? '隐藏图例' : '显示图例' }}</button>
       <span v-if="pdfExportTip" data-test="pdf-export-tip"

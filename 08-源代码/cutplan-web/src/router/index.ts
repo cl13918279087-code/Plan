@@ -40,6 +40,13 @@ const routes: RouteRecordRaw[] = [
     props: true,
   },
   {
+    // 网络图视图（S-23）：节点-连线自动分层，超阈值聚合，关键路径标红
+    path: '/plans/:planId/network',
+    name: 'network',
+    component: () => import('@/views/NetworkView.vue'),
+    props: true,
+  },
+  {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: () => import('@/views/NotFoundView.vue'),
