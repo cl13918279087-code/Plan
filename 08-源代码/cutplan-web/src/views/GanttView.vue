@@ -20,7 +20,7 @@ import { toDiffRows, type DiffRow } from '@/utils/baselineDiffView'
 import CustomFieldPanel from '@/components/common/CustomFieldPanel.vue'
 import ReportPanel from '@/components/common/ReportPanel.vue'
 import FilterToolbar from '@/components/common/FilterToolbar.vue'
-import { fetchCustomFields, type CustomFieldVO } from '@/api/customField'
+import { useCustomFieldDefs } from '@/composables/useCustomFieldDefs'
 import TaskGroupHeaders from '@/components/tree/TaskGroupHeaders.vue'
 import GanttLegend from '@/components/gantt/GanttLegend.vue'
 import { loadLegendVisible, saveLegendVisible } from '@/utils/ganttLegend'
@@ -134,15 +134,11 @@ const visibleFormulaColumns = computed(() =>
 const { releaseAll } = useEditLock()
 const reschedule = useReschedule(() => planId.value)
 
-/** 自定义字段定义（S-36c）：仅用于筛选栏的列键下拉；取不到就退回手填，不拦主流程 */
-const customFields = ref<CustomFieldVO[]>([])
-async function loadCustomFields(): Promise<void> {
-  try {
-    customFields.value = await fetchCustomFields(planId.value)
-  } catch {
-    customFields.value = []
-  }
-}
+/**
+ * 自定义字段定义（S-36c/S-36d）：仅用于筛选栏的列键下拉；取不到就退回手填，不拦主流程。
+ * 字段面板新建/删除后要再取一次，否则删掉的列键还能在下拉里选中（筛出空表）。
+ */
+const { fields: customFields, load: loadCustomFields } = useCustomFieldDefs()
 
 onMounted(async () => {
   loading.value = true
@@ -152,7 +148,7 @@ onMounted(async () => {
     void loadFormulaValues(planId.value)
     // 基线偏差单独取（S-34）：无基线是常态，取不到就不挂徽标，不拦主流程
     void loadDeviations()
-    void loadCustomFields()
+    void loadCustomFields(planId.value)
     // 真实计划很少就在今天：视窗若不跟着任务走，用户打开甘特只能看到空时间轴。
     ganttStore.focusOn(
       taskStore.flatRows
@@ -637,7 +633,8 @@ function onConflictCancel(): void {
     <ReportPanel v-if="showReport" :plan-id="planId" @close="showReport = false" />
 
     <CustomFieldPanel v-if="showCustomFields" :plan-id="planId"
-      @close="showCustomFields = false" />
+      @close="showCustomFields = false"
+      @changed="loadCustomFields(planId)" />
 
     <ConflictDialog
       v-if="conflictCtx"
