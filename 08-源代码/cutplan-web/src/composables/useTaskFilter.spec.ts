@@ -8,6 +8,20 @@ import {
 import { useTaskStore } from '@/stores/taskStore'
 import type { TaskVO } from '@/types'
 
+const api = vi.hoisted(() => ({
+  fetchPlanViews: vi.fn(),
+  savePlanView: vi.fn(),
+  deletePlanView: vi.fn(),
+}))
+vi.mock('@/api/planView', () => api)
+
+/** 让挂起的 Promise 回调（视图清单加载）跑完。 */
+async function flush(): Promise<void> {
+  await Promise.resolve()
+  await Promise.resolve()
+  await nextTick()
+}
+
 /**
  * 筛选态与「我的视图」（需求 4.17.4，切片 S-07）。
  *
@@ -110,57 +124,124 @@ describe('normalizeFilter / 存储', () => {
   })
 })
 
-describe('我的视图', () => {
+describe('我的视图（S-30c3：服务端持有）', () => {
   beforeEach(() => {
     sessionStorage.clear()
     __resetTaskFilterRegistry()
+    api.fetchPlanViews.mockReset().mockResolvedValue([])
+    api.savePlanView.mockReset()
+    api.deletePlanView.mockReset().mockResolvedValue(undefined)
   })
 
-  it('空名不保存；保存后成为当前视图且快照不回随之后的条件变化', () => {
+  it('空名不发请求；保存把条件对象交给服务端并成为当前视图', async () => {
     const ctl = useTaskFilter(7)
-    expect(ctl.saveView('   ')).toBeNull()
-    expect(ctl.views).toHaveLength(0)
+    await flush()
+    expect(await ctl.saveView('   ')).toBeNull()
+    expect(api.savePlanView).not.toHaveBeenCalled()
 
     ctl.state.status = 'DONE'
-    const saved = ctl.saveView('已完成')
-    expect(saved).not.toBeNull()
-    expect(ctl.activeViewId).toBe(saved!.id)
+    api.savePlanView.mockResolvedValue({ id: 31, name: '已完成', criteria: { status: 'DONE' } })
+    const saved = await ctl.saveView('已完成')
+    expect(api.savePlanView).toHaveBeenCalledWith(7, '已完成', expect.objectContaining({ status: 'DONE' }))
+    expect(saved!.id).toBe('31')
+    expect(ctl.activeViewId).toBe('31')
+    // 快照不回随之后的条件变化
     ctl.state.status = 'PAUSED'
     expect(ctl.views[0].filter.status).toBe('DONE')
   })
 
-  it('同名覆盖不产生重名条目', () => {
+  it('同名覆盖由服务端定主键：返回同一 id 时本地只留一条', async () => {
+    api.fetchPlanViews.mockResolvedValue([{ id: 31, name: '常用', criteria: { keyword: 'a' } }])
     const ctl = useTaskFilter(7)
-    ctl.state.keyword = 'a'
-    const first = ctl.saveView('常用')!
+    await flush()
     ctl.state.keyword = 'b'
-    const second = ctl.saveView('常用')!
+    api.savePlanView.mockResolvedValue({ id: 31, name: '常用', criteria: { keyword: 'b' } })
+    await ctl.saveView('常用')
     expect(ctl.views).toHaveLength(1)
-    expect(second.id).toBe(first.id)
     expect(ctl.views[0].filter.keyword).toBe('b')
   })
 
-  it('切换视图整体替换条件；未知 id 返回 false 且不改条件', () => {
+  it('视图清单来自服务端：criteria 归一化，脏值退回默认', async () => {
+    api.fetchPlanViews.mockResolvedValue([
+      { id: 41, name: '锁定', criteria: { lockedOnly: true, timeRange: '乱写', pageSize: -1 } },
+    ])
     const ctl = useTaskFilter(7)
+    await flush()
+    expect(ctl.views).toHaveLength(1)
+    expect(ctl.views[0].filter.lockedOnly).toBe(true)
+    expect(ctl.views[0].filter.timeRange).toBe('')
+    expect(ctl.views[0].filter.pageSize).toBe(0)
     ctl.state.keyword = 'x'
-    ctl.state.lockedOnly = true
-    const saved = ctl.saveView('锁定')!
-    ctl.reset()
-    expect(ctl.state.lockedOnly).toBe(false)
-    expect(ctl.applyView(saved.id)).toBe(true)
-    expect(ctl.state.keyword).toBe('x')
+    expect(ctl.applyView('41')).toBe(true)
+    expect(ctl.state.keyword).toBe('')
     expect(ctl.state.lockedOnly).toBe(true)
-    ctl.state.keyword = 'zzz'
     expect(ctl.applyView('no-such-id')).toBe(false)
-    expect(ctl.state.keyword).toBe('zzz')
   })
 
-  it('删除当前视图后 activeViewId 置空，条目移除', () => {
+  it('拉清单失败不抛、不清掉已有视图', async () => {
+    api.fetchPlanViews.mockRejectedValueOnce(new Error('网络断了'))
     const ctl = useTaskFilter(7)
-    const saved = ctl.saveView('临时')!
-    ctl.removeView(saved.id)
+    await flush()
+    expect(ctl.views).toHaveLength(0)
+
+    api.fetchPlanViews.mockResolvedValue([{ id: 41, name: '锁定', criteria: {} }])
+    await ctl.reloadViews()
+    expect(ctl.views).toHaveLength(1)
+
+    api.fetchPlanViews.mockRejectedValueOnce(new Error('又断了'))
+    await ctl.reloadViews()
+    expect(ctl.views).toHaveLength(1)
+  })
+
+  it('激活视图已不在服务端清单里时置空（别人删了/换了账号）', async () => {
+    sessionStorage.setItem(STORAGE_PREFIX + 7, JSON.stringify({
+      filter: defaultFilter(), activeViewId: '99', hiddenColumns: [],
+    }))
+    const ctl = useTaskFilter(7)
+    await flush()
+    expect(ctl.activeViewId).toBeNull()
+  })
+
+  it('删除走服务端：传数字主键，成功后移除并清 activeViewId', async () => {
+    api.fetchPlanViews.mockResolvedValue([{ id: 51, name: '临时', criteria: {} }])
+    const ctl = useTaskFilter(7)
+    await flush()
+    ctl.applyView('51')
+    await ctl.removeView('51')
+    expect(api.deletePlanView).toHaveBeenCalledWith(7, 51)
     expect(ctl.views).toHaveLength(0)
     expect(ctl.activeViewId).toBeNull()
+  })
+
+  it('删除遇到 E10003 按已删处理；其他错误抛出并保留条目（不静默丢）', async () => {
+    api.fetchPlanViews.mockResolvedValue([
+      { id: 51, name: 'A', criteria: {} }, { id: 52, name: 'B', criteria: {} },
+    ])
+    const ctl = useTaskFilter(7)
+    await flush()
+
+    api.deletePlanView.mockRejectedValueOnce(Object.assign(new Error('视图不存在'), { code: 'E10003' }))
+    await ctl.removeView('51')
+    expect(ctl.views.map((v) => v.id)).toEqual(['52'])
+
+    api.deletePlanView.mockRejectedValueOnce(Object.assign(new Error('系统繁忙'), { code: 'E10005' }))
+    await expect(ctl.removeView('52')).rejects.toThrow('系统繁忙')
+    expect(ctl.views.map((v) => v.id)).toEqual(['52'])
+  })
+
+  it('sessionStorage 只留当前条件，不再存视图清单', async () => {
+    api.fetchPlanViews.mockResolvedValue([{ id: 51, name: '临时', criteria: {} }])
+    const ctl = useTaskFilter(7)
+    await flush()
+    expect((loadState(7) as unknown as Record<string, unknown>).views).toBeUndefined()
+    const raw = JSON.parse(sessionStorage.getItem(STORAGE_PREFIX + 7) ?? '{}')
+    expect(raw.views).toBeUndefined()
+    expect(ctl.views).toHaveLength(1)
+    // 旧版本留下的 views 读出来也不用（不与服务端清单混成两套）
+    sessionStorage.setItem(STORAGE_PREFIX + 8, JSON.stringify({
+      filter: defaultFilter(), views: [{ id: 'v1', name: '旧的', filter: {} }], activeViewId: 'v1',
+    }))
+    expect((loadState(8) as unknown as Record<string, unknown>).views).toBeUndefined()
   })
 
   it('列显隐切换可往返', () => {

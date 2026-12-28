@@ -1,11 +1,40 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import FilterToolbar from '@/components/common/FilterToolbar.vue'
 import { __resetTaskFilterRegistry } from '@/composables/useTaskFilter'
 import { useTaskStore } from '@/stores/taskStore'
 import type { TaskVO } from '@/types'
+
+/**
+ * 视图接口替身（S-30c3：视图改存服务端）：按后端语义做同名覆盖 upsert，
+ * 主键由服务端定——本地自己造 id 会让「同名覆盖主键不变」这条在测试里假绿。
+ */
+const viewApi = vi.hoisted(() => {
+  const rows: { id: number; name: string; criteria: Record<string, unknown> }[] = []
+  return {
+    rows,
+    fetchPlanViews: vi.fn(async () => rows.map((r) => ({ ...r }))),
+    savePlanView: vi.fn(async (_p: number, name: string, criteria: Record<string, unknown>) => {
+      const same = rows.find((r) => r.name === name)
+      if (same) {
+        same.criteria = criteria
+        return { ...same }
+      }
+      const created = { id: 100 + rows.length, name, criteria }
+      rows.push(created)
+      return { ...created }
+    }),
+    deletePlanView: vi.fn(async (_p: number, id: number) => {
+      const i = rows.findIndex((r) => r.id === id)
+      if (i >= 0) {
+        rows.splice(i, 1)
+      }
+    }),
+  }
+})
+vi.mock('@/api/planView', () => viewApi)
 
 /**
  * 筛选工具栏（需求 4.17.4，切片 S-07）。
@@ -29,6 +58,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
   sessionStorage.clear()
   __resetTaskFilterRegistry()
+  viewApi.rows.length = 0
 })
 
 function seed() {
@@ -80,8 +110,10 @@ describe('FilterToolbar', () => {
     await wrapper.find('[data-test="filter-status"]').setValue('DONE')
     await wrapper.find('[data-test="view-name"]').setValue('已完成')
     await wrapper.find('[data-test="view-save"]').trigger('click')
+    await flushPromises()
     await nextTick()
     expect(wrapper.find('[data-test="filter-notice"]').text()).toContain('已完成')
+    expect(viewApi.savePlanView).toHaveBeenCalledTimes(1)
 
     await wrapper.find('[data-test="filter-reset"]').trigger('click')
     await nextTick()
@@ -89,6 +121,7 @@ describe('FilterToolbar', () => {
     expect(options.length).toBe(2)
     const id = options[1].attributes('value')!
     await wrapper.find('[data-test="view-select"]').setValue(id)
+    await flushPromises()
     await nextTick()
     expect((wrapper.find('[data-test="filter-status"]').element as HTMLSelectElement).value)
       .toBe('DONE')

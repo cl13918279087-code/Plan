@@ -32,11 +32,29 @@ const serverMode = computed(() => needsServerQuery(ctl.state))
 const pageCount = computed(() => taskStore.pageCount)
 const pageIndex = computed(() => Math.min(taskStore.page, pageCount.value - 1))
 
-function onSaveView(): void {
-  const saved = ctl.saveView(viewName.value)
-  notice.value = saved ? `已保存视图「${saved.name}」` : '视图名称不能为空'
-  if (saved) {
-    viewName.value = ''
+function messageOf(e: unknown): string {
+  const code = (e as { code?: string } | null)?.code
+  const msg = (e as { message?: string } | null)?.message
+  if (msg && code) {
+    return `${msg}（${code}）`
+  }
+  return msg || '请稍后重试'
+}
+
+async function onSaveView(): Promise<void> {
+  if (!viewName.value.trim()) {
+    notice.value = '视图名称不能为空'
+    return
+  }
+  try {
+    // 视图存服务端（S-30c3）：失败要看得见，不能只在本地静默留一条刷新就没的条目
+    const saved = await ctl.saveView(viewName.value)
+    notice.value = saved ? `已保存视图「${saved.name}」` : '视图名称不能为空'
+    if (saved) {
+      viewName.value = ''
+    }
+  } catch (e) {
+    notice.value = `保存视图失败：${messageOf(e)}`
   }
 }
 
@@ -50,9 +68,13 @@ function onSwitchView(event: Event): void {
   notice.value = ok ? '' : '视图不存在'
 }
 
-function onRemoveView(id: string): void {
-  ctl.removeView(id)
-  notice.value = ''
+async function onRemoveView(id: string): Promise<void> {
+  try {
+    await ctl.removeView(id)
+    notice.value = ''
+  } catch (e) {
+    notice.value = `删除视图失败：${messageOf(e)}`
+  }
 }
 
 function onReset(): void {

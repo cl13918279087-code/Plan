@@ -3,6 +3,7 @@ import { useTaskStore } from '@/stores/taskStore'
 import { needsServerQuery, toServerParams } from '@/utils/taskServerFilter'
 import type { TimeRangeKind } from '@/utils/taskServerFilter'
 import type { TaskVO } from '@/types'
+import { deletePlanView, fetchPlanViews, savePlanView } from '@/api/planView'
 
 /**
  * 任务筛选 / 我的视图（需求 4.17.4，切片 S-07）。
@@ -31,16 +32,22 @@ export interface TaskFilter {
   pageSize: number
 }
 
-/** 保存的视图（「我的视图」）。 */
+/** 保存的视图（「我的视图」，S-30c3 起由服务端持有）。 */
 export interface TaskView {
+  /** 服务端视图主键的字符串形式（界面选择框用字符串比对）。 */
   id: string
   name: string
   filter: TaskFilter
 }
 
+/**
+ * sessionStorage 里保留的部分（S-30c3）：只剩「当前条件」，不再存视图清单。
+ *
+ * <p>视图是服务端资源（每人一份、跨浏览器可见），本地再存一份副本会在别的机器
+ * 保存/删除后变成幽灵条目——点它切换条件却永远删不掉。
+ */
 export interface PersistedState {
   filter: TaskFilter
-  views: TaskView[]
   activeViewId: string | null
   hiddenColumns: string[]
 }
@@ -87,21 +94,15 @@ export function normalizeFilter(raw: unknown): TaskFilter {
 
 function normalizeState(raw: unknown): PersistedState {
   const empty: PersistedState = {
-    filter: defaultFilter(), views: [], activeViewId: null, hiddenColumns: [],
+    filter: defaultFilter(), activeViewId: null, hiddenColumns: [],
   }
   if (!raw || typeof raw !== 'object') {
     return empty
   }
   const r = raw as Record<string, unknown>
-  const views: TaskView[] = Array.isArray(r.views)
-    ? r.views
-      .filter((v): v is Record<string, unknown> => !!v && typeof v === 'object')
-      .filter((v) => typeof v.id === 'string' && typeof v.name === 'string')
-      .map((v) => ({ id: v.id as string, name: v.name as string, filter: normalizeFilter(v.filter) }))
-    : []
   return {
     filter: normalizeFilter(r.filter),
-    views,
+    // 旧版本存过的 views 一律忽略（视图已迁服务端），读出来也不用
     activeViewId: typeof r.activeViewId === 'string' ? r.activeViewId : null,
     hiddenColumns: Array.isArray(r.hiddenColumns)
       ? r.hiddenColumns.filter((c): c is string => typeof c === 'string')
@@ -177,9 +178,13 @@ export interface TaskFilterController {
   views: TaskView[]
   activeViewId: string | null
   hiddenColumns: string[]
-  saveView: (name: string) => TaskView | null
+  /** 保存到服务端（同名覆盖）；空名返回 null，请求失败抛出。 */
+  saveView: (name: string) => Promise<TaskView | null>
   applyView: (id: string) => boolean
-  removeView: (id: string) => void
+  /** 删除服务端视图；视图已不存在（E10003）按已删处理，其余失败抛出。 */
+  removeView: (id: string) => Promise<void>
+  /** 重新拉取服务端视图清单（失败保持现状）。 */
+  reloadViews: () => Promise<void>
   reset: () => void
   toggleColumn: (key: string) => void
   isHidden: (key: string) => boolean
@@ -191,13 +196,6 @@ export interface TaskFilterController {
 
 const registry = new Map<number, TaskFilterController>()
 
-let viewSeq = 0
-
-function newViewId(): string {
-  viewSeq += 1
-  return `v${Date.now().toString(36)}-${viewSeq}`
-}
-
 export function useTaskFilter(planId: number): TaskFilterController {
   const existing = registry.get(planId)
   if (existing) {
@@ -205,7 +203,7 @@ export function useTaskFilter(planId: number): TaskFilterController {
   }
   const persisted = loadState(planId)
   const state = reactive<TaskFilter>(persisted.filter)
-  const views = ref<TaskView[]>(persisted.views)
+  const views = ref<TaskView[]>([])
   const activeViewId = ref<string | null>(persisted.activeViewId)
   const hiddenColumns = ref<string[]>(persisted.hiddenColumns)
   /**
@@ -219,11 +217,33 @@ export function useTaskFilter(planId: number): TaskFilterController {
   function persist(): void {
     saveState(planId, {
       filter: { ...state },
-      views: views.value.map((v) => ({ ...v, filter: { ...v.filter } })),
       activeViewId: activeViewId.value,
       hiddenColumns: [...hiddenColumns.value],
     })
   }
+
+  /**
+   * 拉服务端视图清单。
+   *
+   * <p>失败时**保持现状**不抛：视图下拉空着只是少了个便捷入口，本地筛选条件照样能用；
+   * 抛出去会把工具栏渲染打断。当前激活的视图若已不在列表里（别人删了/换账号了）就置空。
+   */
+  async function reloadViews(): Promise<void> {
+    try {
+      const list = await fetchPlanViews(planId)
+      views.value = list.map((v) => ({
+        id: String(v.id),
+        name: v.name,
+        filter: normalizeFilter(v.criteria),
+      }))
+      if (activeViewId.value && !views.value.some((v) => v.id === activeViewId.value)) {
+        activeViewId.value = null
+      }
+    } catch {
+      // 见方法注释：失败保持现状
+    }
+  }
+  void reloadViews()
 
   /**
    * 把条件推给任务数据仓：树与甘特都读 store 的 flatRows，过滤只有一处生效。
@@ -299,24 +319,24 @@ export function useTaskFilter(planId: number): TaskFilterController {
     get hiddenColumns() {
       return hiddenColumns.value
     },
-    saveView(name: string): TaskView | null {
+    reloadViews,
+    async saveView(name: string): Promise<TaskView | null> {
       const trimmed = name.trim()
       if (!trimmed) {
         return null
       }
-      const snapshot = { ...state }
-      const sameName = views.value.find((v) => v.name === trimmed)
-      if (sameName) {
-        // 同名覆盖：用户再存一次就是更新，不是又冒出一条重名的
-        const updated: TaskView = { id: sameName.id, name: trimmed, filter: snapshot }
-        views.value = views.value.map((v) => (v.id === sameName.id ? updated : v))
-        activeViewId.value = updated.id
-        return updated
+      // 同名覆盖由服务端做（主键不变），本地按返回的主键 upsert：
+      // 不能靠自己「先找同名再替换」，否则另一台机器刚存的同名视图会被再插一条
+      const saved = await savePlanView(planId, trimmed, { ...state } as unknown as Record<string, unknown>)
+      const view: TaskView = {
+        id: String(saved.id), name: saved.name, filter: normalizeFilter(saved.criteria),
       }
-      const created: TaskView = { id: newViewId(), name: trimmed, filter: snapshot }
-      views.value = [...views.value, created]
-      activeViewId.value = created.id
-      return created
+      const exists = views.value.some((v) => v.id === view.id)
+      views.value = exists
+        ? views.value.map((v) => (v.id === view.id ? view : v))
+        : [...views.value, view]
+      activeViewId.value = view.id
+      return view
     },
     applyView(id: string): boolean {
       const view = views.value.find((v) => v.id === id)
@@ -327,7 +347,24 @@ export function useTaskFilter(planId: number): TaskFilterController {
       activeViewId.value = id
       return true
     },
-    removeView(id: string): void {
+    async removeView(id: string): Promise<void> {
+      const numeric = Number(id)
+      if (!Number.isFinite(numeric) || numeric <= 0) {
+        // 非服务端主键（旧版本留在 sessionStorage 的本地 id）：不发请求，只清本地
+        views.value = views.value.filter((v) => v.id !== id)
+        if (activeViewId.value === id) {
+          activeViewId.value = null
+        }
+        return
+      }
+      try {
+        await deletePlanView(planId, numeric)
+      } catch (e) {
+        // E10003（不存在/已删/不是本人的）：结果就是「我这边也不该留着」
+        if ((e as { code?: string } | null)?.code !== 'E10003') {
+          throw e
+        }
+      }
       views.value = views.value.filter((v) => v.id !== id)
       if (activeViewId.value === id) {
         activeViewId.value = null
@@ -360,8 +397,9 @@ export function useTaskFilter(planId: number): TaskFilterController {
   return controller
 }
 
+
+
 /** 仅供测试：清空模块级注册表，避免用例之间互相污染。 */
 export function __resetTaskFilterRegistry(): void {
   registry.clear()
-  viewSeq = 0
 }
