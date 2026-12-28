@@ -107,16 +107,19 @@ public interface TaskMapper {
      * @param orderBy ORDER BY 文本（白名单产物）
      * @param limit   每页条数；0=不分页
      * @param offset  偏移量
+     * @param keyword 关键词（null=不按关键词筛）
      */
     List<TaskRow> findPage(@Param("planId") Long planId,
                            @Param("f") com.bank.cutplan.task.domain.query.TaskQueryCriteria.Filters f,
                            @Param("orderBy") String orderBy,
                            @Param("limit") int limit,
-                           @Param("offset") int offset);
+                           @Param("offset") int offset,
+                           @Param("keyword") String keyword);
 
     /** 满足同一筛选条件的任务总数（与分页无关）。 */
     int countPage(@Param("planId") Long planId,
-                  @Param("f") com.bank.cutplan.task.domain.query.TaskQueryCriteria.Filters f);
+                  @Param("f") com.bank.cutplan.task.domain.query.TaskQueryCriteria.Filters f,
+                  @Param("keyword") String keyword);
 
     /**
      * 分组小计（S-06d）：一次分组聚合拿回条数/工期和/进度加权分子。
@@ -125,7 +128,8 @@ public interface TaskMapper {
      */
     List<GroupRow> groupPage(@Param("planId") Long planId,
                              @Param("f") com.bank.cutplan.task.domain.query.TaskQueryCriteria.Filters f,
-                             @Param("groupColumn") String groupColumn);
+                             @Param("groupColumn") String groupColumn,
+                             @Param("keyword") String keyword);
 
     List<TaskRow> findSubtree(@Param("planId") Long planId, @Param("prefix") String prefix);
 

@@ -363,4 +363,54 @@ class TaskPageQueryIT {
             .as("没走索引说明筛选又回到「取全量再过滤」")
             .contains("idx_task_filter_status");
     }
+
+    @Test
+    @DisplayName("S-32a 关键词：名称/编号/WBS 不分大小写，跨页总数同口径，% 与 _ 是普通字符")
+    void 关键词筛选() throws Exception {
+        seedTwelve();
+        // 任务1 同时是前缀：名称为「任务1」的匹配项应是 1、10、11、12 四条
+        TaskQueryCriteria byName = TaskQueryCriteria.unpaged().withKeyword("任务1");
+        TaskQueryCriteria firstPage = new TaskQueryCriteria(byName.filters(), null,
+            new TaskQueryCriteria.Page(1, 2), byName.keyword());
+        assertThat(queryPort.countPage(planId, firstPage))
+            .as("总数必须是全量基数：只数本页的话跨页命中会永远显示 2 条")
+            .isEqualTo(4);
+        assertThat(queryPort.findPage(planId, firstPage)).hasSize(2);
+        TaskQueryCriteria secondPage = new TaskQueryCriteria(byName.filters(), null,
+            new TaskQueryCriteria.Page(2, 2), byName.keyword());
+        assertThat(pks(queryPort.findPage(planId, secondPage)))
+            .as("第二页仍是关键词命中项（不是全表的第二页）")
+            .doesNotContainAnyElementsOf(pks(queryPort.findPage(planId, firstPage)));
+
+        sql("UPDATE task SET task_id = '900001' WHERE sort_no = 3");
+        sql("UPDATE task SET wbs_code = '99.1' WHERE sort_no = 4");
+        assertThat(queryPort.findPage(planId,
+            TaskQueryCriteria.unpaged().withKeyword("9000")))
+            .as("编号也参与匹配")
+            .hasSize(1);
+        sql("UPDATE task SET name = 'PaymentGateway' WHERE sort_no = 5");
+        assertThat(queryPort.countPage(planId,
+            TaskQueryCriteria.unpaged().withKeyword("payment")))
+            .as("名称不分大小写：lower() 漏了一边就会搜不到")
+            .isEqualTo(1);
+        assertThat(queryPort.findPage(planId,
+            TaskQueryCriteria.unpaged().withKeyword("99.1")))
+            .as("WBS 也参与匹配")
+            .hasSize(1);
+
+        sql("UPDATE task SET name = '回款100%完成' WHERE sort_no = 7");
+        assertThat(queryPort.countPage(planId,
+            TaskQueryCriteria.unpaged().withKeyword("%")))
+            .as("LIKE 未转义时 '%' 会匹配全部 12 条——用户搜字面量却得到全表")
+            .isEqualTo(1);
+        assertThat(queryPort.countPage(planId,
+            TaskQueryCriteria.unpaged().withKeyword("_")))
+            .as("'_' 在 LIKE 里是任意单字会匹配全部 12 条；字面量下一条都不命中")
+            .isZero();
+
+        assertThat(queryPort.countPage(planId,
+            TaskQueryCriteria.unpaged().withKeyword("  ")))
+            .as("空白关键词等于不限")
+            .isEqualTo(12);
+    }
 }

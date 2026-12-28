@@ -16,13 +16,31 @@ import java.util.List;
  * @param filters 筛选条件（null 视为不限）
  * @param sort    排序键，按顺序生效；空表示沿用旧的 WBS 顺序（level, sort_no）
  * @param page    分页；{@code size<=0} 表示不分页（旧调用方行为）
+ * @param keyword 关键词（S-32a）：名称/任务编号/WBS 不分大小写模糊匹配；null 或空=不限
  */
-public record TaskQueryCriteria(Filters filters, List<SortSpec> sort, Page page) {
+public record TaskQueryCriteria(Filters filters, List<SortSpec> sort, Page page, String keyword) {
 
     public TaskQueryCriteria {
         filters = filters == null ? Filters.none() : filters;
         sort = sort == null ? List.of() : List.copyOf(sort);
         page = page == null ? Page.unpaged() : page;
+        keyword = keyword == null || keyword.isBlank() ? null : keyword.trim();
+    }
+
+    /**
+     * 兼容旧 3 参构造（无关键词）。
+     *
+     * <p>关键词放在 {@code Filters} 里就会把那个 record 推到 9 个分量，
+     * 而 checkstyle 的 ParameterNumber 上限是 7（旧 8 参的兼容构造也不让写）；
+     * 放在外层只影响 Web 解析与 SQL 两个调用点，旧调用方一行不用改。
+     */
+    public TaskQueryCriteria(Filters filters, List<SortSpec> sort, Page page) {
+        this(filters, sort, page, null);
+    }
+
+    /** 带关键词的条件（S-32a）。 */
+    public TaskQueryCriteria withKeyword(String kw) {
+        return new TaskQueryCriteria(filters, sort, page, kw);
     }
 
     /** 不限条件、不分页（等价于旧的全量列表调用）。 */

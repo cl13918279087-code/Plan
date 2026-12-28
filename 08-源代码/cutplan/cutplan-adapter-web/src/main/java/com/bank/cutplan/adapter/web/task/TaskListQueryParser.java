@@ -28,7 +28,10 @@ final class TaskListQueryParser {
     /** 认识的参数名（其余忽略，交给 Spring 的其他用途或前端缓存参数）。 */
     static final List<String> KNOWN = List.of("status", "ownerId", "stageId", "milestone",
         "timeLocked", "critical", "startFrom", "startTo", "deadlineFrom", "deadlineTo",
-        "sort", "page", "size", "groupBy");
+        "keyword", "sort", "page", "size", "groupBy");
+
+    /** 关键词长度上限：与前端输入框 maxlength 同数量级，过长只会拖慢全表扫描。 */
+    static final int KEYWORD_MAX = 100;
 
     private TaskListQueryParser() {
     }
@@ -65,7 +68,8 @@ final class TaskListQueryParser {
                 parseInstant("startTo", params.get("startTo"))),
             new TaskQueryCriteria.Range(parseInstant("deadlineFrom", params.get("deadlineFrom")),
                 parseInstant("deadlineTo", params.get("deadlineTo"))));
-        return new TaskQueryCriteria(filters, sort(params.get("sort")), page(params));
+        return new TaskQueryCriteria(filters, sort(params.get("sort")), page(params),
+            keyword(params.get("keyword")));
     }
 
     /**
@@ -94,6 +98,26 @@ final class TaskListQueryParser {
         } catch (IllegalArgumentException ex) {
             throw bad("status", value);
         }
+    }
+
+    /**
+     * 关键词：去首尾空白，空串等同不限，超长报 E10001 点名参数。
+     *
+     * <p>不做转义处理：服务端用 {@code position()} 定位而不是 LIKE，用户输入的
+     * {@code %} / {@code _} 是普通字符（否则搜「100%」会命中全部）。
+     */
+    private static String keyword(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String v = raw.trim();
+        if (v.isEmpty()) {
+            return null;
+        }
+        if (v.length() > KEYWORD_MAX) {
+            throw bad("keyword", v.substring(0, 10) + "…");
+        }
+        return v;
     }
 
     private static Long parseLong(String name, String raw) {

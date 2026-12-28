@@ -132,6 +132,14 @@
     <if test="f.deadline != null and f.deadline.from != null">
       AND deadline &gt;= #{f.deadline.from}
     </if>
+    <if test="keyword != null and keyword != ''">
+      <!-- S-32a：关键词匹配名称/任务编号/WBS，不分大小写。
+           用 position() 而不是 LIKE：用户输的 % 和 _ 必须是普通字符，
+           LIKE 下搜「100%」会变成一个通配符把所有行都匹配上（静默多出行）。 -->
+      AND (position(lower(#{keyword}) in lower(name)) &gt; 0
+        OR position(lower(#{keyword}) in lower(task_id)) &gt; 0
+        OR position(lower(#{keyword}) in lower(wbs_code)) &gt; 0)
+    </if>
     <if test="f.deadline != null and f.deadline.to != null">
       AND deadline &lt;= #{f.deadline.to}
     </if>

@@ -205,6 +205,29 @@ class TaskControllerTest {
     }
 
     @Test
+    @DisplayName("S-32a keyword 下推服务端：去首尾空白进条件对象")
+    void keywordTrimmedIntoCriteria() throws Exception {
+        when(pageQueryService.page(eq(1L), any()))
+            .thenReturn(new TaskPageQueryService.TaskPage(0, 1, 20, List.of()));
+        ArgumentCaptor<TaskQueryCriteria> cap = ArgumentCaptor.forClass(TaskQueryCriteria.class);
+
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("keyword", "  支付  "))
+            .andExpect(status().isOk());
+
+        verify(pageQueryService).page(eq(1L), cap.capture());
+        assertEquals("支付", cap.getValue().keyword());
+    }
+
+    @Test
+    @DisplayName("S-32a keyword 超长 400 E10001（不静默截断成一次全表扫描）")
+    void keywordTooLongRejected() throws Exception {
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("keyword", "x".repeat(101)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E10001"));
+        verifyNoInteractions(pageQueryService);
+    }
+
+    @Test
     @DisplayName("S-06d2 带 groupBy=owner：小计按同一筛选条件算并挂进响应；未带 groupBy 时 groups 为 null")
     void groupByOwnerAttachesGroups() throws Exception {
         when(pageQueryService.page(eq(1L), any()))
