@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import TaskInspectorPanel from '@/components/gantt/TaskInspectorPanel.vue'
 import type { InspectionView } from '@/api/inspection'
+import { toLocalInput } from '@/utils/deadlineInput'
 
 /**
  * 「为什么排在这里」面板（需求 V2.0 · 4.15，S-09）。
@@ -12,6 +13,7 @@ import type { InspectionView } from '@/api/inspection'
 
 const mockFetch = vi.fn()
 const mockClearDeadline = vi.fn()
+const mockUpdateTask = vi.fn()
 
 vi.mock('@/api/inspection', () => ({
   fetchInspection: (...args: unknown[]) => mockFetch(...args),
@@ -19,6 +21,7 @@ vi.mock('@/api/inspection', () => ({
 
 vi.mock('@/api/task', () => ({
   clearDeadline: (...args: unknown[]) => mockClearDeadline(...args),
+  updateTask: (...args: unknown[]) => mockUpdateTask(...args),
 }))
 
 const T0 = '2026-12-20T00:00:00.000Z'
@@ -253,5 +256,70 @@ describe('TaskInspectorPanel', () => {
     expect(wrapper.find('[data-test="clear-error"]').text()).toBe('版本冲突，请刷新后重试')
     expect(wrapper.find('[data-test="clear-deadline"]').exists()).toBe(true)
     expect(wrapper.emitted('cleared')).toBeUndefined()
+  })
+
+  it('未设截止日期时可设置：提交 {version, deadline}（ISO）并抛 deadline-set（S-31b）', async () => {
+    mockFetch.mockResolvedValue(view())
+    mockUpdateTask.mockResolvedValue({})
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await wrapper.find('[data-test="open-deadline"]').trigger('click')
+    await wrapper.find('[data-test="deadline-input"]').setValue('2026-12-21T23:00')
+    await wrapper.find('[data-test="save-deadline"]').trigger('click')
+    await flushPromises()
+
+    expect(mockUpdateTask).toHaveBeenCalledTimes(1)
+    const [pk, patch] = mockUpdateTask.mock.calls[0] as [number, Record<string, unknown>]
+    expect(pk).toBe(1000)
+    expect(patch.version).toBe(3)
+    // 只发 version + deadline：少传字段不会动到时间/工期（A-03 null＝本次不改）
+    expect(Object.keys(patch).sort()).toEqual(['deadline', 'version'])
+    expect(new Date(patch.deadline as string).getHours()).toBe(23)
+    expect(wrapper.emitted('deadline-set')).toHaveLength(1)
+    expect(wrapper.find('[data-test="deadline-input"]').exists()).toBe(false)
+    // 预警由服务端按截止日期算，保存后须重取
+    expect(mockFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('未选时间不发请求并提示（空提交不会把空串当截止日期写库）', async () => {
+    mockFetch.mockResolvedValue(view())
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await wrapper.find('[data-test="open-deadline"]').trigger('click')
+    await wrapper.find('[data-test="save-deadline"]').trigger('click')
+    await flushPromises()
+
+    expect(mockUpdateTask).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="deadline-error"]').text()).toBe('请选择截止日期与时间')
+    expect(wrapper.emitted('deadline-set')).toBeUndefined()
+  })
+
+  it('保存失败显示后端消息且表单保留（可改后重试，不误报成功）', async () => {
+    mockFetch.mockResolvedValue(view())
+    mockUpdateTask.mockRejectedValueOnce(new Error('版本冲突，请刷新后重试'))
+    const wrapper = mountPanel(1, 1000, '2026-12-21T00:00:00.000Z')
+    await flushPromises()
+
+    await wrapper.find('[data-test="edit-deadline"]').trigger('click')
+    await wrapper.find('[data-test="deadline-input"]').setValue('2026-12-22T23:00')
+    await wrapper.find('[data-test="save-deadline"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="deadline-error"]').text()).toBe('版本冲突，请刷新后重试')
+    expect(wrapper.find('[data-test="deadline-input"]').exists()).toBe(true)
+    expect(wrapper.emitted('deadline-set')).toBeUndefined()
+  })
+
+  it('已有截止日期时展示「修改」而非「设置」并预填当前值（防覆盖成空）', async () => {
+    mockFetch.mockResolvedValue(view())
+    const wrapper = mountPanel(1, 1000, '2026-12-21T00:00:00.000Z')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="open-deadline"]').exists()).toBe(false)
+    await wrapper.find('[data-test="edit-deadline"]').trigger('click')
+    const input = wrapper.find('[data-test="deadline-input"]')
+    expect((input.element as HTMLInputElement).value).toBe(toLocalInput('2026-12-21T00:00:00.000Z'))
   })
 })

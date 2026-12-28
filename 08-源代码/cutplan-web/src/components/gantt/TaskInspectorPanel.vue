@@ -13,7 +13,8 @@
  */
 import { ref, watch } from 'vue'
 import { fetchInspection, type InspectionView } from '@/api/inspection'
-import { clearDeadline } from '@/api/task'
+import { clearDeadline, updateTask } from '@/api/task'
+import { fromLocalInput, toLocalInput } from '@/utils/deadlineInput'
 import { atText, kindLabel, summaryText, toFactorRows, toWarningRows } from '@/utils/inspectorView'
 
 const props = defineProps<{
@@ -30,6 +31,8 @@ const emit = defineEmits<{
   (e: 'locate', taskPk: number): void
   /** 截止日期已清空：外层据此整棵重载（拿新版本号与消失的预警）。 */
   (e: 'cleared'): void
+  /** 截止日期已设置/修改（S-31b）：外层同样整棵重载，防用旧版本号再提交。 */
+  (e: 'deadline-set'): void
 }>()
 
 const view = ref<InspectionView | null>(null)
@@ -39,6 +42,11 @@ const clearing = ref(false)
 const clearError = ref('')
 /** 本次挂载内已清空成功：按钮不再渲染，防用旧 version 二次提交撞乐观锁。 */
 const cleared = ref(false)
+/** 设置/修改截止日期的内联表单（S-31b）。 */
+const editing = ref(false)
+const draft = ref('')
+const saving = ref(false)
+const saveError = ref('')
 /** 请求序号：切换任务时旧请求的晚到响应不得覆盖新任务的结果。 */
 let seq = 0
 
@@ -88,12 +96,63 @@ async function onClearDeadline(): Promise<void> {
   }
 }
 
+/** 打开设置表单：带着现有截止日期（本地时区）预填，没有就留空。 */
+function openDeadlineEditor(): void {
+  draft.value = toLocalInput(props.deadline ?? null)
+  saveError.value = ''
+  editing.value = true
+}
+
+function closeDeadlineEditor(): void {
+  editing.value = false
+  saveError.value = ''
+}
+
+/**
+ * 保存截止日期（4.24）。只发 `{version, deadline}`：A-03 的 PATCH 里 null 是「本次不改」，
+ * 少传字段不会动到时间/工期；deadline 按本地时区转 ISO，否则用户填的 23:00 会偏 8 小时。
+ */
+async function onSaveDeadline(): Promise<void> {
+  if (saving.value) {
+    return
+  }
+  const iso = fromLocalInput(draft.value)
+  if (!iso) {
+    saveError.value = '请选择截止日期与时间'
+    return
+  }
+  saving.value = true
+  saveError.value = ''
+  try {
+    await updateTask(props.taskPk, { version: props.version, deadline: iso })
+    editing.value = false
+    cleared.value = false
+    emit('deadline-set')
+    // 预警与因素是服务端按截止日期算的：不重取，界面上还是旧的预警
+    await load()
+  } catch (e) {
+    saveError.value = e instanceof Error && e.message ? e.message : '保存截止日期失败'
+  } finally {
+    saving.value = false
+  }
+}
+
 watch(() => [props.planId, props.taskPk] as const, () => {
   view.value = null
   cleared.value = false
   clearError.value = ''
+  editing.value = false
+  saveError.value = ''
   void load()
 }, { immediate: true })
+
+// 外层重载后截止日期可能变了（含被清空）：表单须跟着重置，否则用旧值再提交一次
+watch(() => props.deadline, () => {
+  if (!saving.value) {
+    editing.value = false
+    saveError.value = ''
+  }
+})
 </script>
 
 <template>
@@ -113,12 +172,27 @@ watch(() => [props.planId, props.taskPk] as const, () => {
 
       <p v-if="props.deadline && !cleared" class="inspect__deadline" data-test="inspect-deadline">
         <span data-test="deadline-text">截止日期：{{ atText(props.deadline) }}</span>
+        <button v-if="!editing" class="btn btn--ghost" type="button" data-test="edit-deadline"
+          :disabled="clearing" @click="openDeadlineEditor">修改截止日期</button>
         <button class="btn btn--ghost" type="button" data-test="clear-deadline"
           :disabled="clearing" @click="onClearDeadline">
           {{ clearing ? '清空中…' : '清空截止日期' }}
         </button>
       </p>
       <p v-if="clearError" class="inspect__error" data-test="clear-error">{{ clearError }}</p>
+
+      <div class="inspect__deadline" data-test="deadline-form">
+        <button v-if="!editing && (!props.deadline || cleared)" class="btn btn--ghost" type="button"
+          data-test="open-deadline" @click="openDeadlineEditor">设置截止日期</button>
+        <template v-else>
+          <input v-model="draft" class="input" type="datetime-local" data-test="deadline-input">
+          <button class="btn btn--primary" type="button" data-test="save-deadline"
+            :disabled="saving" @click="onSaveDeadline">{{ saving ? '保存中…' : '保存' }}</button>
+          <button class="btn btn--ghost" type="button" data-test="cancel-deadline"
+            :disabled="saving" @click="closeDeadlineEditor">取消</button>
+        </template>
+      </div>
+      <p v-if="saveError" class="inspect__error" data-test="deadline-error">{{ saveError }}</p>
 
       <p v-if="!view.scheduled" class="inspect__hint" data-test="inspect-unscheduled">
         该任务尚未排期，暂无驱动因素。

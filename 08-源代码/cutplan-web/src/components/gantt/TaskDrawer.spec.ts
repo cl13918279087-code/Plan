@@ -518,4 +518,28 @@ describe('TaskDrawer', () => {
     expect(mockClearDeadline).toHaveBeenCalledWith(1000, 3)
     expect(wrapper.emitted('saved')?.[0]).toEqual([1000])
   })
+
+  it('检查器里设置截止日期：带任务 version 调 updateTask，成功后 emit saved（S-31b）', async () => {
+    seed([task()])
+    mockInspect.mockResolvedValue({
+      taskPk: 1000, plannedStart: T0, plannedFinish: '2026-12-20T01:00:00.000Z',
+      scheduled: true, dominantSource: null, totalDelayMinutes: 0, factors: [],
+      deadlineWarnings: [],
+    })
+    mockUpdate.mockResolvedValue({})
+    const wrapper = mountDrawer()
+    await flushPromises()
+
+    await wrapper.find('[data-test="tab-inspect"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="open-deadline"]').trigger('click')
+    await wrapper.find('[data-test="deadline-input"]').setValue('2026-12-21T23:00')
+    await wrapper.find('[data-test="save-deadline"]').trigger('click')
+    await flushPromises()
+
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(mockUpdate.mock.calls[0][0]).toBe(1000)
+    expect((mockUpdate.mock.calls[0][1] as Record<string, unknown>).version).toBe(3)
+    expect(wrapper.emitted('saved')?.[0]).toEqual([1000])
+  })
 })

@@ -14,6 +14,7 @@ import { EditLockError, VersionConflictError } from '@/api/client'
 import { createDependency, removeDependency } from '@/api/schedule'
 import { patchActual, setActive, updateTask,
   type ActualAction, type ActualPatch } from '@/api/task'
+import { fromLocalInput, toLocalInput } from '@/utils/deadlineInput'
 import { actualActions, validateCorrection } from '@/utils/actualView'
 import NameSuggestInput from '@/components/common/NameSuggestInput.vue'
 import { loadAdviceEnabled, loadNameHistory, rememberName, saveAdviceEnabled,
@@ -129,25 +130,6 @@ function blankForm(): FormModel {
   }
 }
 
-/** ISO → `datetime-local` 需要的本地无时区格式。 */
-function toLocalInput(iso: string | null): string {
-  if (!iso) {
-    return ''
-  }
-  const d = new Date(iso)
-  const pad = (n: number): string => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-    + `T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
-/** `datetime-local` → ISO（按浏览器本地时区解释，与展示一致）。 */
-function fromLocalInput(value: string): string | null {
-  if (!value) {
-    return null
-  }
-  const d = new Date(value)
-  return Number.isNaN(d.getTime()) ? null : d.toISOString()
-}
 
 /** 任务切换时重置表单：带着上一个任务的值打开是最容易改错数据的方式。 */
 watch(() => props.taskPk, (pk, previousPk) => {
@@ -680,7 +662,8 @@ function messageOf(e: unknown): string {
 
     <TaskInspectorPanel v-else-if="tab === 'inspect'" :plan-id="planId" :task-pk="task.taskPk"
       :version="task.version" :deadline="task.deadline ?? null"
-      @locate="emit('locate', $event)" @cleared="onDeadlineCleared" />
+      @locate="emit('locate', $event)" @cleared="onDeadlineCleared"
+      @deadline-set="onDeadlineCleared" />
 
     <TaskPathPanel v-else-if="tab === 'path'" :plan-id="planId" :task-pk="task.taskPk"
       @locate="emit('locate', $event)" @highlight="emit('highlight', $event)" />
