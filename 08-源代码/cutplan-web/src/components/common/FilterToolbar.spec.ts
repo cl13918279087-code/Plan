@@ -187,4 +187,36 @@ describe('FilterToolbar', () => {
     expect(full).toHaveBeenCalled()
     expect(wrapper.find('[data-test="filter-server-hint"]').exists()).toBe(false)
   })
+
+  it('自定义字段有列定义时给下拉（选项为列键），选上后下推服务端', async () => {
+    const store = seed()
+    const server = vi.spyOn(store, 'loadPlanServer').mockResolvedValue(undefined)
+    const wrapper = mount(FilterToolbar, {
+      props: {
+        planId: 7,
+        customFields: [{
+          id: 1, planId: 7, fieldKey: 'cutover_window', fieldName: '割接窗口',
+          fieldType: 'TEXT',
+          validation: { required: false, minLength: null, maxLength: null,
+            pattern: null, minimum: null, maximum: null, options: [] },
+          sortNo: 1,
+        }],
+      },
+    })
+    const select = wrapper.find('[data-test="filter-cf-key"]')
+    expect(select.element.tagName).toBe('SELECT')
+    const optionValues = select.findAll('option').map((o) => (o.element as HTMLOptionElement).value)
+    expect(optionValues).toEqual(['', 'cutover_window'])
+
+    await select.setValue('cutover_window')
+    await nextTick()
+    expect(server).toHaveBeenCalledTimes(1)
+    expect(server.mock.calls[0]![1]).toEqual({ cfKey: 'cutover_window' })
+  })
+
+  it('自定义字段没有列定义时退回手填输入框', () => {
+    seed()
+    const wrapper = mount(FilterToolbar, { props: { planId: 7 } })
+    expect(wrapper.find('[data-test="filter-cf-key"]').element.tagName).toBe('INPUT')
+  })
 })

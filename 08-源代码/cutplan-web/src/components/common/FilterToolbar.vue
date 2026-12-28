@@ -3,7 +3,9 @@ import { computed, ref } from 'vue'
 import { useTaskStore } from '@/stores/taskStore'
 import { useTaskFilter } from '@/composables/useTaskFilter'
 import { customFieldInvalid, needsServerQuery } from '@/utils/taskServerFilter'
+import { buildCfOptions, withCurrentCfOption } from '@/utils/customFieldOptions'
 import type { FormulaColumnVO } from '@/api/formula'
+import type { CustomFieldVO } from '@/api/customField'
 
 /**
  * 任务筛选工具栏（需求 4.17.4，切片 S-07）。
@@ -16,8 +18,11 @@ const props = withDefaults(defineProps<{
   planId: number
   /** 可显隐的附加列（公式列）；不传则不渲染列显隐区。 */
   formulaColumns?: FormulaColumnVO[]
+  /** 自定义字段定义（S-36c）：有则列键给下拉，没有仍允许手填。 */
+  customFields?: CustomFieldVO[]
 }>(), {
   formulaColumns: () => [],
+  customFields: () => [],
 })
 
 const taskStore = useTaskStore()
@@ -33,6 +38,11 @@ const viewList = computed(() => ctl.views)
 const serverMode = computed(() => needsServerQuery(ctl.state))
 /** 自定义字段条件填了却不可用（列键超 50 / 值超 100）：服务端会 E10001，界面上说清楚 */
 const cfInvalid = computed(() => customFieldInvalid(ctl.state))
+/** 列键下拉选项；当前键已不存在时补一项，否则 select 显示空白但条件仍生效 */
+const cfOptions = computed(() => withCurrentCfOption(
+  buildCfOptions(props.customFields), ctl.state.cfKey))
+/** 有定义才给下拉；取不到定义（接口失败/新计划）退回手填，不阻断筛选 */
+const cfHasOptions = computed(() => buildCfOptions(props.customFields).length > 0)
 const pageCount = computed(() => taskStore.pageCount)
 const pageIndex = computed(() => Math.min(taskStore.page, pageCount.value - 1))
 
@@ -164,7 +174,13 @@ function nextPage(): void {
 
     <label>
       自定义字段
-      <input v-model="ctl.state.cfKey" data-test="filter-cf-key" placeholder="字段列键" />
+      <select v-if="cfHasOptions" v-model="ctl.state.cfKey" data-test="filter-cf-key">
+        <option value="">不限</option>
+        <option v-for="opt in cfOptions" :key="opt.fieldKey" :value="opt.fieldKey">
+          {{ opt.label }}
+        </option>
+      </select>
+      <input v-else v-model="ctl.state.cfKey" data-test="filter-cf-key" placeholder="字段列键" />
     </label>
     <label>
       字段值
