@@ -184,7 +184,8 @@ export interface TaskFilterController {
   /** 删除服务端视图；视图已不存在（E10003）按已删处理，其余失败抛出。 */
   removeView: (id: string) => Promise<void>
   /** 重新拉取服务端视图清单（失败保持现状）。 */
-  reloadViews: () => Promise<void>
+  /** 重新拉服务端视图清单；true=拉到，false=失败（失败保持现状，不抛）。 */
+  reloadViews: () => Promise<boolean>
   reset: () => void
   toggleColumn: (key: string) => void
   isHidden: (key: string) => boolean
@@ -228,7 +229,7 @@ export function useTaskFilter(planId: number): TaskFilterController {
    * <p>失败时**保持现状**不抛：视图下拉空着只是少了个便捷入口，本地筛选条件照样能用；
    * 抛出去会把工具栏渲染打断。当前激活的视图若已不在列表里（别人删了/换账号了）就置空。
    */
-  async function reloadViews(): Promise<void> {
+  async function reloadViews(): Promise<boolean> {
     try {
       const list = await fetchPlanViews(planId)
       views.value = list.map((v) => ({
@@ -239,8 +240,10 @@ export function useTaskFilter(planId: number): TaskFilterController {
       if (activeViewId.value && !views.value.some((v) => v.id === activeViewId.value)) {
         activeViewId.value = null
       }
+      return true
     } catch {
-      // 见方法注释：失败保持现状
+      // 见方法注释：失败保持现状。返回值给「刷新」入口提示用（不抛，免得打断工具栏渲染）
+      return false
     }
   }
   void reloadViews()

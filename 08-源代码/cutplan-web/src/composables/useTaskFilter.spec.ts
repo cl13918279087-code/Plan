@@ -193,6 +193,25 @@ describe('我的视图（S-30c3：服务端持有）', () => {
     expect(ctl.views).toHaveLength(1)
   })
 
+  it('reloadViews 以返回值报成败：换机后能拉到别人新增的视图，失败为 false 且不清已有视图', async () => {
+    api.fetchPlanViews.mockResolvedValue([{ id: 41, name: '锁定', criteria: { lockedOnly: true } }])
+    const ctl = useTaskFilter(7)
+    await flush()
+    expect(ctl.views.map((v) => v.id)).toEqual(['41'])
+
+    // 打开页面时那一份是快照：显式刷新才看得到另一台机器上新增的视图
+    api.fetchPlanViews.mockResolvedValue([
+      { id: 41, name: '锁定', criteria: { lockedOnly: true } },
+      { id: 42, name: '本周到期', criteria: { timeRange: 'dueThisWeek' } },
+    ])
+    expect(await ctl.reloadViews()).toBe(true)
+    expect(ctl.views.map((v) => v.id)).toEqual(['41', '42'])
+
+    api.fetchPlanViews.mockRejectedValueOnce(new Error('断网'))
+    expect(await ctl.reloadViews()).toBe(false)
+    expect(ctl.views).toHaveLength(2)
+  })
+
   it('激活视图已不在服务端清单里时置空（别人删了/换了账号）', async () => {
     sessionStorage.setItem(STORAGE_PREFIX + 7, JSON.stringify({
       filter: defaultFilter(), activeViewId: '99', hiddenColumns: [],

@@ -127,6 +127,28 @@ describe('FilterToolbar', () => {
       .toBe('DONE')
   })
 
+  it('刷新按钮重拉服务端视图清单：新增的出现在下拉，失败给可见提示', async () => {
+    seed()
+    const wrapper = mount(FilterToolbar, { props: { planId: 7 } })
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="view-select"] option')).toHaveLength(1)
+
+    // 别处（另一台机器/同事）保存了一条视图
+    viewApi.rows.push({ id: 55, name: '本周到期', criteria: { timeRange: 'dueThisWeek' } })
+    await wrapper.find('[data-test="view-reload"]').trigger('click')
+    await flushPromises()
+    const options = wrapper.findAll('[data-test="view-select"] option')
+    expect(options).toHaveLength(2)
+    expect(options[1].text()).toBe('本周到期')
+
+    viewApi.fetchPlanViews.mockRejectedValueOnce(new Error('断网'))
+    await wrapper.find('[data-test="view-reload"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="filter-notice"]').text()).toContain('刷新视图清单失败')
+    // 失败不清空已有条目
+    expect(wrapper.findAll('[data-test="view-select"] option')).toHaveLength(2)
+  })
+
   it('列显隐：勾选状态反映隐藏位，取消勾选后变为隐藏', async () => {
     seed()
     const wrapper = mount(FilterToolbar, {

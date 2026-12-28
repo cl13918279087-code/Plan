@@ -25,6 +25,8 @@ const ctl = useTaskFilter(props.planId)
 
 const viewName = ref('')
 const notice = ref('')
+/** 刷新视图清单在飞：禁用按钮，防连点堆请求。 */
+const refreshingViews = ref(false)
 
 const viewList = computed(() => ctl.views)
 /** 服务端筛选生效中：里程碑/关键两类条件必须下推服务端（S-30b）。 */
@@ -74,6 +76,26 @@ async function onRemoveView(id: string): Promise<void> {
     notice.value = ''
   } catch (e) {
     notice.value = `删除视图失败：${messageOf(e)}`
+  }
+}
+
+/**
+ * 刷新服务端视图清单（S-30c4）。
+ *
+ * <p>视图存在服务端，「换台机器/别人改了清单」时下拉是打开页面那一刻的快照，
+ * 只能退出重进才能看到——这里补一个显式刷新入口。失败要看得见（不能静默空着），
+ * 但不抛：工具栏还得能用。
+ */
+async function onReloadViews(): Promise<void> {
+  if (refreshingViews.value) {
+    return
+  }
+  refreshingViews.value = true
+  try {
+    const ok = await ctl.reloadViews()
+    notice.value = ok ? '视图清单已刷新' : '刷新视图清单失败：请稍后重试'
+  } finally {
+    refreshingViews.value = false
   }
 }
 
@@ -175,6 +197,12 @@ function nextPage(): void {
       data-test="view-remove"
       @click="onRemoveView(ctl.activeViewId)"
     >删除视图</button>
+    <button
+      class="secondary"
+      data-test="view-reload"
+      :disabled="refreshingViews"
+      @click="onReloadViews"
+    >刷新</button>
     <button class="secondary" data-test="filter-reset" @click="onReset">清空条件</button>
 
     <template v-if="props.formulaColumns.length > 0">
