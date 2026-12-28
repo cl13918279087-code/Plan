@@ -82,6 +82,8 @@ export interface FactorRow {
   nonWorkingText: string
   /** 可跳转的驱动任务主键；非前置因素为 null。 */
   relatedTaskPk: number | null
+  /** 约束/锁定因素的操作人（S-30d）；服务端未回填时为 null，不显示空壳文案。 */
+  operatorText: string
 }
 
 export function toFactorRows(view: InspectionView): FactorRow[] {
@@ -96,6 +98,7 @@ export function toFactorRows(view: InspectionView): FactorRow[] {
       ? `跨过非工作日：${(f.nonWorkingDates ?? []).join('、')}`
       : '',
     relatedTaskPk: f.relatedTaskPk ?? null,
+    operatorText: f.operatorId != null ? `操作人 #${f.operatorId}` : '',
   }))
 }
 

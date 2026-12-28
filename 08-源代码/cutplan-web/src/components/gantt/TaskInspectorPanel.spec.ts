@@ -173,4 +173,28 @@ describe('TaskInspectorPanel', () => {
     expect(wrapper.find('[data-test="inspect-unscheduled"]').exists()).toBe(true)
     expect(wrapper.findAll('[data-test="inspect-warning"]')).toHaveLength(1)
   })
+
+  it('约束因素展示操作人，未回填时不渲染（S-30d）', async () => {
+    mockFetch.mockResolvedValue(view({
+      factors: [
+        {
+          kind: 'MANUAL_CONSTRAINT', relatedTaskPk: null, at: T0, gainMinutes: 0,
+          wallDelayMinutes: 0, nonWorkingDates: [], detail: '人工约束不得早于 2026-12-20',
+          operatorId: 5001,
+        },
+        {
+          kind: 'CALENDAR_SHIFT', relatedTaskPk: null, at: null, gainMinutes: 0,
+          wallDelayMinutes: 60, nonWorkingDates: ['2026-12-19'], detail: '周末顺延',
+          operatorId: null,
+        },
+      ],
+    }))
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const items = wrapper.findAll('[data-test="inspect-factor"]')
+    expect(items).toHaveLength(2)
+    expect(items[0].find('[data-test="factor-operator"]').text()).toBe('操作人 #5001')
+    expect(items[1].find('[data-test="factor-operator"]').exists()).toBe(false)
+  })
 })

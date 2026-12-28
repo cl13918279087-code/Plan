@@ -102,6 +102,9 @@ watch(() => [props.planId, props.taskPk] as const, () => {
               <span v-if="row.gainText" class="inspect__gain" data-test="factor-gain">
                 {{ row.gainText }}
               </span>
+              <span v-if="row.operatorText" class="inspect__operator" data-test="factor-operator">
+                {{ row.operatorText }}
+              </span>
               <button v-if="row.relatedTaskPk" class="btn btn--ghost" type="button"
                 data-test="factor-locate" @click="emit('locate', row.relatedTaskPk)">
                 查看驱动任务
@@ -187,6 +190,10 @@ watch(() => [props.planId, props.taskPk] as const, () => {
 
 .inspect__gain {
   color: #1a6b3c;
+}
+
+.inspect__operator {
+  color: #666;
 }
 
 .inspect__detail,

@@ -105,6 +105,25 @@ describe('toFactorRows', () => {
     expect(rows[0].nonWorkingText).toBe('跨过非工作日：2026-12-19、2026-12-20')
     expect(rows[0].at).toBe('—')
   })
+
+  it('操作人仅在有回填时给文案（S-30d）：null 不渲染空壳', () => {
+    const rows = toFactorRows(view({
+      factors: [
+        {
+          kind: 'MANUAL_CONSTRAINT', relatedTaskPk: null, at: null, gainMinutes: 0,
+          wallDelayMinutes: 0, nonWorkingDates: [], detail: '人工约束', operatorId: 5001,
+        },
+        {
+          kind: 'TIME_LOCK', relatedTaskPk: null, at: null, gainMinutes: 0,
+          wallDelayMinutes: 0, nonWorkingDates: [], detail: '锁定', operatorId: null,
+        },
+      ],
+    }))
+
+    expect(rows[0].operatorText).toBe('操作人 #5001')
+    // 未回填时留空串而不是「操作人 #null」
+    expect(rows[1].operatorText).toBe('')
+  })
 })
 
 describe('summaryText', () => {
