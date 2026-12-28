@@ -137,7 +137,8 @@ public class RescheduleService {
             seedPks(seedDiffs), plan.cutoverWindow().start(), seedEdit.degraded());
 
         long serializeBeginNs = System.nanoTime();
-        SchedulePreview preview = buildPreview(planId, cause, seedDiffs, result, tasks);
+        SchedulePreview preview = buildPreview(planId, cause, seedDiffs, result, tasks,
+            seedEdit.degraded());
         String token = newToken();
         previewStore.put(scopeOf(planId), token, preview, previewTtl);
         long serializeMs = (System.nanoTime() - serializeBeginNs) / 1_000_000;
@@ -196,6 +197,11 @@ public class RescheduleService {
                 // 库里的版本已经不是预览那会儿的了：有人在这期间改过，整批回滚
                 throw new BusinessException(ErrorCode.E30220);
             }
+        }
+
+        if (!preview.normalizedTaskPks().isEmpty()) {
+            // 决策②-1 归一落库（S-13e2b2）：只写被归一的种子行，同批其他行的来源不动
+            taskRepo.normalizeTimeSource(preview.normalizedTaskPks(), operatorId);
         }
 
         refreshDerived(plan, operatorId);
@@ -356,7 +362,8 @@ public class RescheduleService {
     // ------------------------------------------------------------------
 
     private SchedulePreview buildPreview(Long planId, ChangeCause cause, List<SeedDiff> seedDiffs,
-                                         ScheduleResult result, Map<Long, Task> tasks) {
+                                         ScheduleResult result, Map<Long, Task> tasks,
+                                         List<Long> normalizedTaskPks) {
         List<PreviewItem> items = new ArrayList<>();
         for (SeedDiff diff : seedDiffs) {
             addTimeItems(items, diff);
@@ -372,8 +379,15 @@ public class RescheduleService {
                 baseVersions.put(item.taskPk(), task.version());
             }
         }
+        // 归一行的版本快照也要有：即使没有字段级 item，它仍在受影响集合里
+        for (Long pk : normalizedTaskPks) {
+            Task task = tasks.get(pk);
+            if (task != null) {
+                baseVersions.put(pk, task.version());
+            }
+        }
         return new SchedulePreview(planId, cause, items, result.conflicts(), result.warnings(),
-            baseVersions, Instant.now());
+            baseVersions, Instant.now(), normalizedTaskPks);
     }
 
     /** 种子自身的变化：改了什么就是什么，before 取原对象。 */

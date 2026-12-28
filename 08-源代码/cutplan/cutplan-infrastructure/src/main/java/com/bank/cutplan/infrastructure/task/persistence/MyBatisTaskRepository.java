@@ -161,6 +161,20 @@ public class MyBatisTaskRepository implements TaskRepository {
     }
 
     @Override
+    public int normalizeTimeSource(List<Long> taskPks, long operatorId) {
+        if (taskPks == null || taskPks.isEmpty()) {
+            return 0;
+        }
+        int affected = 0;
+        for (int from = 0; from < taskPks.size(); from += SCHEDULE_CHUNK) {
+            int to = Math.min(from + SCHEDULE_CHUNK, taskPks.size());
+            Long[] ids = taskPks.subList(from, to).toArray(new Long[0]);
+            affected += mapper.normalizeTimeSource(ids, operatorId);
+        }
+        return affected;
+    }
+
+    @Override
     public int updateDerivedBatch(List<DerivedUpdate> updates, long operatorId) {
         if (updates == null || updates.isEmpty()) {
             return 0;

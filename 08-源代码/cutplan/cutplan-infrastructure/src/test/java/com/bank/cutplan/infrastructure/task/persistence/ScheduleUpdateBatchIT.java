@@ -148,6 +148,36 @@ class ScheduleUpdateBatchIT {
         assertThat(repo.findScheduleDerived(List.of())).isEmpty();
     }
 
+    @Test
+    @DisplayName("S-13e2b2 归一来源落库：只改传入行的来源/约束，version 与同批其他行不动")
+    void normalizeTimeSourceWritesSourceAndConstraint() throws Exception {
+        try (Connection c = DriverManager.getConnection(URL, USER, PASSWORD);
+             Statement st = c.createStatement()) {
+            // 两行都先造成「人工指定 + MSO 钉住」的脏状态
+            st.execute("UPDATE task SET time_source = 'MANUAL', time_source_by = 7,"
+                + " time_source_at = now(), constraint_type = 'MSO',"
+                + " constraint_date = '2026-12-20T01:00:00Z'");
+        }
+
+        int affected = repo.normalizeTimeSource(List.of(t1), 9L);
+
+        assertThat(affected).isEqualTo(1);
+        assertThat(column(t1, "time_source")).isEqualTo("SCHEDULED");
+        assertThat(column(t1, "time_source_by")).isNull();
+        assertThat(column(t1, "time_source_at")).isNull();
+        assertThat(column(t1, "constraint_type")).isEqualTo("ASAP");
+        assertThat(column(t1, "constraint_date")).isNull();
+        // version 不推：version 由同一次应用的 updateScheduleBatch 推过一格
+        assertThat(column(t1, "version")).isEqualTo("3");
+        // 同批的其他行一概不碰（否则会把合法的人工种子静默改掉）
+        assertThat(column(t2, "time_source")).isEqualTo("MANUAL");
+        assertThat(column(t2, "time_source_by")).isEqualTo("7");
+        assertThat(column(t2, "constraint_type")).isEqualTo("MSO");
+
+        assertThat(repo.normalizeTimeSource(List.of(), 9L)).isZero();
+        assertThat(repo.normalizeTimeSource(null, 9L)).isZero();
+    }
+
     private static String column(long taskPk, String col) throws Exception {
         try (Connection c = DriverManager.getConnection(URL, USER, PASSWORD);
              Statement st = c.createStatement();

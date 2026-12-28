@@ -586,7 +586,7 @@ class RescheduleServiceTest {
     }
 
     @Test
-    @DisplayName("归一后应用：写回的是前置推导的时间（来源列本次未写，见 S-13e2b2）")
+    @DisplayName("归一后应用：写回的是前置推导的时间，来源列退回 SCHEDULED")
     void applyWritesDerivedTimeForDegradedManualSeed() {
         seedChain();
         taskRepo.findById(2L).orElseThrow().markManualTime(7L);
@@ -604,6 +604,57 @@ class RescheduleServiceTest {
         // A 10:30–11:30，B 只能从 11:30 起（种子给的 11:30 已被归一，按前置推）
         assertThat(b.planTime().start()).isEqualTo(Instant.parse("2026-12-20T11:30:00Z"));
         assertThat(b.planTime().finish()).isEqualTo(Instant.parse("2026-12-20T12:30:00Z"));
+        // S-13e2b2：来源与留痕落库（否则库里仍是 MANUAL，界面显示「人工指定」但时间是推出来的）
+        assertThat(b.timeSource()).isEqualTo(TimeSource.SCHEDULED);
+        assertThat(b.timeSourceBy()).isNull();
+        assertThat(b.timeSourceAt()).isNull();
+    }
+
+    @Test
+    @DisplayName("归一落库只碰被归一的种子：无前置人工种子与同批下游仍保各自来源")
+    void normalizeTimeSourceTouchesOnlyDegradedSeed() {
+        seedChain();
+        // A 无前置：人工指定合法；B 有前置：被归一
+        taskRepo.findById(1L).orElseThrow().markManualTime(7L);
+        taskRepo.findById(2L).orElseThrow().markManualTime(8L);
+        PreviewResult preview = service.preview(PLAN_ID, List.of(
+            SeedChange.withTime(1L, Instant.parse("2026-12-20T10:30:00Z"),
+                Instant.parse("2026-12-20T11:30:00Z")),
+            SeedChange.withTime(2L, Instant.parse("2026-12-20T09:30:00Z"),
+                Instant.parse("2026-12-20T10:30:00Z"))),
+            ChangeCause.MANUAL, 9L);
+
+        service.apply(PLAN_ID, preview.previewToken(), true, 9L);
+
+        Task a = taskRepo.findById(1L).orElseThrow();
+        Task b = taskRepo.findById(2L).orElseThrow();
+        // A 是合法人工种子：来源必须还是 MANUAL 且保留操作人 7
+        assertThat(a.timeSource()).isEqualTo(TimeSource.MANUAL);
+        assertThat(a.timeSourceBy()).isEqualTo(7L);
+        // B 被归一：退回 SCHEDULED，留痕清空
+        assertThat(b.timeSource()).isEqualTo(TimeSource.SCHEDULED);
+        assertThat(b.timeSourceBy()).isNull();
+    }
+
+    @Test
+    @DisplayName("归一落库同步把 MSO 约束清成 ASAP（不落库则下次重算又被钉回人工时刻）")
+    void normalizeTimeSourceClearsMsoConstraint() {
+        seedChain();
+        Task b = taskRepo.findById(2L).orElseThrow();
+        b.markManualTime(7L);
+        b.changeConstraint(ConstraintType.MSO, Instant.parse("2026-12-20T09:30:00Z"));
+        taskRepo.save(b);
+        PreviewResult preview = service.preview(PLAN_ID, List.of(
+            SeedChange.withTime(2L, Instant.parse("2026-12-20T09:30:00Z"),
+                Instant.parse("2026-12-20T10:30:00Z"))),
+            ChangeCause.MANUAL, 9L);
+
+        service.apply(PLAN_ID, preview.previewToken(), true, 9L);
+
+        Task after = taskRepo.findById(2L).orElseThrow();
+        assertThat(after.constraintType()).isEqualTo(ConstraintType.ASAP);
+        assertThat(after.constraintDate()).isNull();
+        assertThat(after.timeSource()).isEqualTo(TimeSource.SCHEDULED);
     }
 
     @Test

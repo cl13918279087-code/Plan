@@ -90,6 +90,12 @@ public interface TaskMapper {
     List<DerivedRow> findDerivedByPks(@Param("ids") Long[] ids);
 
     /**
+     * 归一后的来源落库（S-13e2b2）：只写 time_source/time_source_by/time_source_at 与
+     * constraint_type/constraint_date，不带版本条件、不递增 version。
+     */
+    int normalizeTimeSource(@Param("ids") Long[] ids, @Param("operatorId") Long operatorId);
+
+    /**
      * 列表页取数（S-06，需求 4.17.1~4.17.3）：动态筛选 + 白名单排序 + 分页。
      *
      * <p>orderBy 是拼好的 ORDER BY 文本（只能由 {@code TaskQueryCriteria.orderBy()} 产生，

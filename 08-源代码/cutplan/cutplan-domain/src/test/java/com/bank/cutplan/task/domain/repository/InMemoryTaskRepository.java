@@ -1,6 +1,7 @@
 package com.bank.cutplan.task.domain.repository;
 
 import com.bank.cutplan.task.domain.model.ChangeCause;
+import com.bank.cutplan.task.domain.model.ConstraintType;
 import com.bank.cutplan.task.domain.model.Duration;
 import com.bank.cutplan.task.domain.model.DurationUnit;
 import com.bank.cutplan.task.domain.model.Task;
@@ -182,6 +183,25 @@ public class InMemoryTaskRepository implements TaskRepository {
             }
             task.restoreIdentity(task.id(), task.version() + 1);
             store.put(task.id(), task);
+            affected++;
+        }
+        return affected;
+    }
+
+    @Override
+    public int normalizeTimeSource(List<Long> taskPks, long operatorId) {
+        if (taskPks == null || taskPks.isEmpty()) {
+            return 0;
+        }
+        int affected = 0;
+        for (Long pk : taskPks) {
+            Task task = store.get(pk);
+            if (task == null || task.isDeleted()) {
+                continue;
+            }
+            // 与生产 SQL 对齐：来源退回 SCHEDULED、清留痕、约束清成 ASAP，不动 version
+            task.changeConstraint(ConstraintType.ASAP, null);
+            task.markScheduledTime();
             affected++;
         }
         return affected;

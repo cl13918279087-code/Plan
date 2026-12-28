@@ -34,8 +34,20 @@ public record SchedulePreview(
     List<ScheduleConflict> conflicts,
     List<ScheduleWarning> warnings,
     Map<Long, Integer> baseVersions,
-    Instant createdAt
+    Instant createdAt,
+    /**
+     * 被静默归一（决策②-1）的种子主键：应用阶段要顺带把来源列退回 SCHEDULED 并清 MSO 约束
+     * （S-13e2b2）。只含这些行，同批次其他行的来源一概不碰。
+     */
+    List<Long> normalizedTaskPks
 ) {
+
+    /** 旧签名（无归一来源行）；旧预览令牌反序列化时末位为 null 也走这里。 */
+    public SchedulePreview(Long planId, ChangeCause cause, List<PreviewItem> items,
+                           List<ScheduleConflict> conflicts, List<ScheduleWarning> warnings,
+                           Map<Long, Integer> baseVersions, Instant createdAt) {
+        this(planId, cause, items, conflicts, warnings, baseVersions, createdAt, List.of());
+    }
 
     public SchedulePreview {
         Objects.requireNonNull(planId, "planId");
@@ -45,6 +57,7 @@ public record SchedulePreview(
         warnings = List.copyOf(warnings);
         baseVersions = Map.copyOf(baseVersions);
         createdAt = createdAt == null ? Instant.now() : createdAt;
+        normalizedTaskPks = normalizedTaskPks == null ? List.of() : List.copyOf(normalizedTaskPks);
     }
 
     /** 受影响的任务数（去重）。 */
@@ -58,6 +71,9 @@ public record SchedulePreview(
         for (PreviewItem item : items) {
             pks.add(item.taskPk());
         }
+        // 归一行的来源列也要写回：即使时间恰好没变（无 items），它仍是本次受影响的行，
+        // 必须一起做版本比对，否则归一可能落到「别人刚改过」的行上
+        pks.addAll(normalizedTaskPks);
         return List.copyOf(pks);
     }
 

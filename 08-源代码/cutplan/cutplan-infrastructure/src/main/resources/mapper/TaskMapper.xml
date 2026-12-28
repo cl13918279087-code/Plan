@@ -264,6 +264,25 @@
   </update>
 
   <!--
+    归一后的来源落库（S-13e2b2，需求 4.26 决策②-1）：只有被静默归一的种子行进这条语句。
+    带 version 条件、不递增 version：version 由同一次应用的 updateScheduleBatch 推过一格。
+    约束一并清成 ASAP：只改内存不落库，下次重算仍会按 MSO 钉在人工那一刻。
+  -->
+  <update id="normalizeTimeSource">
+    UPDATE task SET
+      time_source = 'SCHEDULED',
+      time_source_by = NULL,
+      time_source_at = NULL,
+      constraint_type = 'ASAP',
+      constraint_date = NULL,
+      updated_at = now(),
+      updated_by = #{operatorId}
+    WHERE id = ANY(
+      CAST(#{ids,typeHandler=com.bank.cutplan.infrastructure.task.persistence.PgArrayTypeHandler} AS bigint[])
+    ) <include refid="notDeleted"/>
+  </update>
+
+  <!--
     按主键批量读关键路径派生字段（S-05，需求 4.13.3）：一次 ANY 数组，不逐条查库。
     is_critical 列 NOT NULL DEFAULT false，读出时仍兜底：老库或未来加列期间可能为 NULL。
     total_float_minutes 保持可为 NULL（未排期/尚未计算），不在此处当 0。

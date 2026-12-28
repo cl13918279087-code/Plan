@@ -106,6 +106,23 @@ public interface TaskRepository {
     int updateDerivedBatch(List<DerivedUpdate> updates, long operatorId);
 
     /**
+     * 归一后的来源落库（S-13e2b2，需求 4.26 决策②-1）：只对传入的行把
+     * {@code time_source} 退回 SCHEDULED、清 {@code time_source_by/at}，并把 MSO 约束清成 ASAP。
+     *
+     * <p>只写来源与约束两事，**不递增 version**（version 已由同一次应用的
+     * {@link #updateScheduleBatch} 推过一格）。
+     *
+     * <p>只传被归一的种子主键：同批次其他行（含同一次重算里的人工种子）来源一概不碰。
+     *
+     * @param taskPks    待归一的任务主键；空表直接返回 0
+     * @param operatorId 操作人
+     * @return 实际更新的行数
+     */
+    default int normalizeTimeSource(List<Long> taskPks, long operatorId) {
+        throw new UnsupportedOperationException("normalizeTimeSource 未实现");
+    }
+
+    /**
      * 一条派生字段写回：临界标记 + 总时差（工作日分钟，null 表示尚未计算/不可计算）。
      *
      * @param taskPk             任务主键
