@@ -5,6 +5,7 @@ import TreeNode from './TreeNode.vue'
 import { useTaskStore } from '@/stores/taskStore'
 import { useEditLock } from '@/composables/useEditLock'
 import type { FormulaColumnVO } from '@/api/formula'
+import { deviationBadge, type DiffRow } from '@/utils/baselineDiffView'
 import { measureFormulaColumns, type TreeColumnLayout } from '@/utils/treeColumnLayout'
 
 /**
@@ -30,11 +31,14 @@ const props = withDefaults(defineProps<{
   formulaValues?: Map<number, Record<string, number | null>>
   /** 每行的公式求值失败原因（taskPk→列键→原因），只用于格子悬浮提示。 */
   formulaFailures?: Map<number, Record<string, string>>
+  /** 基线偏差行（S-34，4.18.2）：空表表示未取到/无基线，行内不挂偏差徽标。 */
+  deviations?: Map<number, DiffRow>
 }>(), {
   rowHeight: 32,
   formulaColumns: () => [],
   formulaValues: () => new Map<number, Record<string, number | null>>(),
   formulaFailures: () => new Map<number, Record<string, string>>(),
+  deviations: () => new Map<number, DiffRow>(),
 })
 
 const taskStore = useTaskStore()
@@ -186,6 +190,7 @@ onBeforeUnmount(() => {
           :formula-columns="props.formulaColumns"
           :formula-values="props.formulaValues.get(taskStore.flatRows[index])"
           :formula-failures="props.formulaFailures.get(taskStore.flatRows[index])"
+          :deviation="deviationBadge(props.deviations.get(taskStore.flatRows[index]))"
           @toggle="onToggle"
           @select="onSelect"
         />

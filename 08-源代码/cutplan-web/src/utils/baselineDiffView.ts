@@ -220,6 +220,37 @@ function breakdownText(dev: DiffTask['deviation']): string {
   return `自身 ${minutesText(dev.selfMinutes)} / 传导 ${minutesText(dev.propagatedMinutes)}`
 }
 
+/**
+ * 任务树行内偏差徽标（需求 4.18.2，切片 S-34）。
+ *
+ * <p>三条口径：不可比/新增/删除没有对照物 → 返回 null（树上不挂徽标，
+ * 而不是挂一个「—」让人以为偏差算出来是空值）；三项偏差全缺 → 同样 null；
+ * 文本只取开始偏差（与偏差面板的分解主轴、汇总结论同一口径），完成/工期
+ * 与自身传导分解放进悬浮提示，避免把一行任务撑爆。
+ */
+export interface DeviationBadge {
+  /** 徽标文本：开始偏差（如「+2h30m」）。 */
+  text: string
+  /** 悬浮提示：开始/完成/工期，可比且有分解时再拼自身/传导。 */
+  tooltip: string
+  tone: DeviationTone
+}
+
+export function deviationBadge(row: DiffRow | null | undefined): DeviationBadge | null {
+  if (!row || row.kind !== 'COMPARABLE') {
+    return null
+  }
+  const missing = (s: string): boolean => s === '—'
+  if (missing(row.start) && missing(row.finish) && missing(row.duration)) {
+    return null
+  }
+  const parts = [`开始偏差 ${row.start}`, `完成偏差 ${row.finish}`, `工期偏差 ${row.duration}`]
+  if (row.breakdown && row.breakdown !== '—') {
+    parts.push(row.breakdown)
+  }
+  return { text: row.start, tooltip: parts.join(' / '), tone: row.tone }
+}
+
 /** 无对照物（不可比/新增/删除）行不进双层条：幽灵条只画 COMPARABLE 且基线有窗口的。 */
 export function ghostCandidates(diff: BaselineDiffView): Array<{ taskPk: number; start: number; finish: number }> {
   const out: Array<{ taskPk: number; start: number; finish: number }> = []

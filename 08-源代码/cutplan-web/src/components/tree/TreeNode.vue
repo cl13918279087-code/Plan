@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import EditLockHint from '@/components/gantt/EditLockHint.vue'
 import type { LockView } from '@/composables/useEditLock'
 import { formatFormulaValue } from '@/composables/useFormulaValues'
+import type { DeviationBadge } from '@/utils/baselineDiffView'
 import type { FormulaColumnVO } from '@/api/formula'
 import type { TaskVO } from '@/types'
 
@@ -28,6 +29,8 @@ const props = defineProps<{
   formulaValues?: Record<string, number | null>
   /** 本行的公式求值失败原因（列键→原因）：格子照旧显「—」，原因只进悬浮提示。 */
   formulaFailures?: Record<string, string>
+  /** 行内基线偏差徽标（S-34，4.18.2）：不可比行由父层给 null，不挂空壳。 */
+  deviation?: DeviationBadge | null
 }>()
 
 const emit = defineEmits<{
@@ -86,6 +89,13 @@ const cells = computed(() => {
       title="任务已停用（不参与排程与汇总）" data-test="inactive-badge">停用</span>
     <span v-if="task?.timeLocked" class="tree-node__badge" title="时间已锁定">锁</span>
     <span v-if="task?.isMilestone" class="tree-node__badge" title="里程碑">◆</span>
+    <span
+      v-if="deviation"
+      class="tree-node__badge tree-node__deviation"
+      :class="`tree-node__deviation--${deviation.tone}`"
+      :title="deviation.tooltip"
+      data-test="deviation-badge"
+    >{{ deviation.text }}</span>
     <EditLockHint v-if="lock" :lock="lock" compact />
     <span class="tree-node__duration">{{ task?.durationMinutes }} 分</span>
     <span
@@ -177,6 +187,31 @@ const cells = computed(() => {
   flex: 0 0 auto;
   color: #5b6472;
   font-size: 12px;
+}
+
+/* 偏差徽标（S-34）：色阶与偏差面板同一套 tone，提前绿/准时灰/晚红/超 1 天深红。 */
+.tree-node__deviation {
+  font-family: "SF Mono", Menlo, Consolas, monospace;
+}
+.tree-node__deviation--none {
+  background: #eef1f6;
+  color: #5b6472;
+}
+.tree-node__deviation--early {
+  background: #e6f4ea;
+  color: #1e8449;
+}
+.tree-node__deviation--ontime {
+  background: #eef1f6;
+  color: #1f3864;
+}
+.tree-node__deviation--late {
+  background: #fdf1e3;
+  color: #b9770e;
+}
+.tree-node__deviation--severe {
+  background: #fdecea;
+  color: #c0392b;
 }
 
 /* 公式格：固定宽度（不只是 min-width）+ 右对齐。

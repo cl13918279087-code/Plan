@@ -15,6 +15,8 @@ import BaselineDiffPanel from '@/components/gantt/BaselineDiffPanel.vue'
 import FormulaPanel from '@/components/common/FormulaPanel.vue'
 import FormulaSummaryRow from '@/components/common/FormulaSummaryRow.vue'
 import type { TreeColumnLayout } from '@/utils/treeColumnLayout'
+import { fetchBaselineDiff } from '@/api/baseline'
+import { toDiffRows, type DiffRow } from '@/utils/baselineDiffView'
 import CustomFieldPanel from '@/components/common/CustomFieldPanel.vue'
 import ReportPanel from '@/components/common/ReportPanel.vue'
 import FilterToolbar from '@/components/common/FilterToolbar.vue'
@@ -137,6 +139,8 @@ onMounted(async () => {
     await taskStore.loadPlan(planId.value)
     // 公式列值单独取：它只影响树里的附加列，算不出来也不该拖住甘特
     void loadFormulaValues(planId.value)
+    // 基线偏差单独取（S-34）：无基线是常态，取不到就不挂徽标，不拦主流程
+    void loadDeviations()
     // 真实计划很少就在今天：视窗若不跟着任务走，用户打开甘特只能看到空时间轴。
     ganttStore.focusOn(
       taskStore.flatRows
@@ -183,6 +187,8 @@ function scheduleReload(): void {
         // 不在这里重取的话，撤销或重排之后树里会挂着一屏「昨天的数」，
         // 而界面又刚刚整体刷新过——这种「看起来是新的、其实是旧数」最难被发现。
         void loadFormulaValues(planId.value)
+        // 偏差是「基线 vs 当前」：当前时间变了，徽标必须跟着重算（S-34）
+        void loadDeviations()
       })
       .catch((e: unknown) => {
         error.value = e instanceof Error ? e.message : String(e)
@@ -337,6 +343,32 @@ const showDiff = ref(false)
 const showReport = ref(false)
 /** 双层条的基线幽灵条（S-12b）：面板勾选后推上来，关面板/关开关推空数组。 */
 const ghostBars = ref<Array<{ taskPk: number; start: number; finish: number }>>([])
+/**
+ * 树行基线偏差（S-34，4.18.2）：key=taskPk。
+ *
+ * <p>无基线（E30222）是常态，空表即可——不能当错误弹给用户。
+ * 偏差只对「可比」任务有意义，不可比行由 `deviationBadge` 返回 null。
+ */
+const deviations = ref<Map<number, DiffRow>>(new Map())
+/** 取数序号：晚到的响应直接丢，不能拿旧计划的偏差去标新计划的行。 */
+let deviationSeq = 0
+
+async function loadDeviations(): Promise<void> {
+  const seq = ++deviationSeq
+  try {
+    const view = await fetchBaselineDiff(planId.value)
+    if (seq !== deviationSeq) {
+      return
+    }
+    deviations.value = new Map(toDiffRows(view.tasks).map(row => [row.taskPk, row]))
+  } catch {
+    // 无基线/网络失败都不报错（已有错误提示由主流程给）：清空徽标
+    if (seq !== deviationSeq) {
+      return
+    }
+    deviations.value = new Map()
+  }
+}
 
 function onImported(): void {
   // 弹窗本身不关：里面还显示着「新增 12、更新 3」的结果，关不关由用户决定
@@ -524,6 +556,7 @@ function onConflictCancel(): void {
           :formula-columns="visibleFormulaColumns"
           :formula-values="formulaValues"
           :formula-failures="formulaFailures"
+          :deviations="deviations"
           @layout-change="treeColumnLayout = $event"
         />
       </aside>
@@ -575,7 +608,7 @@ function onConflictCancel(): void {
       v-if="showBaseline"
       :plan-id="planId"
       @close="showBaseline = false"
-      @changed="scheduleReload"
+      @changed="scheduleReload; loadDeviations()"
     />
 
     <BaselineDiffPanel v-if="showDiff" :plan-id="planId"

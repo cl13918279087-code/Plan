@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  deviationBadge,
   deviationTone,
   ghostCandidates,
   kindLabel,
@@ -176,5 +177,38 @@ describe('ghostCandidates', () => {
     const ghosts = ghostCandidates(diff)
     expect(ghosts.map((g) => g.taskPk)).toEqual([1])
     expect(ghosts[0].finish - ghosts[0].start).toBe(8 * 3600_000)
+  })
+})
+
+describe('deviationBadge（S-34 树行偏差徽标）', () => {
+  function row(over: Partial<ReturnType<typeof toDiffRows>[number]> = {}) {
+    return {
+      taskPk: 1, wbs: '1', name: 'A', kind: 'COMPARABLE' as const, kindText: '可比',
+      baselineText: '', currentText: '', start: '+2h', finish: '+1h', duration: '0',
+      breakdown: '自身 30m / 传导 1h30m', tone: 'late' as const, ...over,
+    }
+  }
+
+  it('不可比/新增/删除没有对照物 → 不挂徽标（不显示成「—」偏差）', () => {
+    expect(deviationBadge(row({ kind: 'ADDED', kindText: '新增' }))).toBeNull()
+    expect(deviationBadge(row({ kind: 'UNCOMPARABLE' }))).toBeNull()
+    expect(deviationBadge(undefined)).toBeNull()
+  })
+
+  it('三项偏差全缺 → 不挂徽标（否则会出现空文本的气泡）', () => {
+    expect(deviationBadge(row({ start: '—', finish: '—', duration: '—' }))).toBeNull()
+  })
+
+  it('文本取开始偏差，完成/工期与自身传导只进悬浮提示', () => {
+    const badge = deviationBadge(row())!
+    expect(badge.text).toBe('+2h')
+    expect(badge.tone).toBe('late')
+    expect(badge.tooltip).toBe('开始偏差 +2h / 完成偏差 +1h / 工期偏差 0 / 自身 30m / 传导 1h30m')
+  })
+
+  it('只有开始偏差也可显示；分解缺失时提示不拼空段', () => {
+    const badge = deviationBadge(row({ finish: '—', duration: '—', breakdown: '—' }))!
+    expect(badge.text).toBe('+2h')
+    expect(badge.tooltip).toBe('开始偏差 +2h / 完成偏差 — / 工期偏差 —')
   })
 })

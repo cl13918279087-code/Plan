@@ -239,4 +239,29 @@ describe('任务树虚拟滚动', () => {
       HTMLElement.prototype.getBoundingClientRect = original
     }
   })
+
+  it('基线偏差（S-34）：可比行挂徽标显示开始偏差，不可比行不挂空壳', async () => {
+    setup(3)
+    const deviations = new Map<number, never>([
+      [1000, {
+        taskPk: 1000, wbs: '1', name: '任务 1', kind: 'COMPARABLE', kindText: '可比',
+        baselineText: '', currentText: '', start: '+2h', finish: '+1h', duration: '0',
+        breakdown: '—', tone: 'late',
+      } as never],
+      [1001, {
+        taskPk: 1001, wbs: '2', name: '任务 2', kind: 'ADDED', kindText: '新增',
+        baselineText: '', currentText: '', start: '—', finish: '—', duration: '—',
+        breakdown: '—', tone: 'none',
+      } as never],
+    ])
+    const wrapper = mount(TaskTree, { props: { planId: 1, deviations } })
+    await wrapper.vm.$nextTick()
+
+    const rows = wrapper.findAll('.tree-node')
+    expect(rows[0].find('[data-test="deviation-badge"]').text()).toBe('+2h')
+    expect(rows[0].find('[data-test="deviation-badge"]').attributes('title'))
+      .toContain('开始偏差 +2h')
+    // 新增任务没有对照物：整行不出现徽标，而不是出现一个「—」
+    expect(rows[1].find('[data-test="deviation-badge"]').exists()).toBe(false)
+  })
 })
