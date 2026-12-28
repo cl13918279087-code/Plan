@@ -501,6 +501,29 @@ describe('服务端筛选切换（S-30b）', () => {
     expect(Object.keys(server.mock.calls[1]![1])).toEqual(['startFrom', 'startTo'])
   })
 
+  it('关键词随条件下推服务端且不再交本地残余过滤；超长关键词不推、留本地（S-32b）', async () => {
+    const store = useTaskStore()
+    const server = vi.spyOn(store, 'loadPlanServer').mockResolvedValue(undefined)
+    vi.spyOn(store, 'loadPlan').mockResolvedValue(undefined)
+    const ctl = useTaskFilter(93)
+
+    // 关键词单独不切服务端（本地态已载全量），跟着里程碑条件一起下推
+    ctl.state.milestoneOnly = true
+    ctl.state.keyword = ' 验收 '
+    await nextTick()
+    const call = server.mock.calls[server.mock.calls.length - 1]!
+    expect(call[1]).toEqual({ milestone: 'true', keyword: '验收' })
+    // 已下推的关键词不能再交本地残余过滤（服务端已按同口径筛过，再判一次会误杀）
+    expect(call[2]).toBe('')
+
+    // 超 100 字：服务端会判 E10001 把整页打成空表，故不推，原样留本地过滤
+    ctl.state.keyword = 'x'.repeat(101)
+    await nextTick()
+    const over = server.mock.calls[server.mock.calls.length - 1]!
+    expect(over[1]).toEqual({ milestone: 'true' })
+    expect(over[2]).toBe('x'.repeat(101))
+  })
+
   it('存储里的非法时间区间退回不限（不让脏值把整页打成 E10001）', () => {
     const restored = normalizeFilter({ timeRange: 'nextMonth' })
     expect(restored.timeRange).toBe('')

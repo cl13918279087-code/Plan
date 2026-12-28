@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  attachOrphans, isoWithOffset, needsServerQuery, residualFilter, toServerParams, zonedWeekRange,
+  attachOrphans, isoWithOffset, MAX_KEYWORD_LENGTH, needsServerQuery, residualFilter, serverKeyword,
+  toServerParams, zonedWeekRange,
 } from '@/utils/taskServerFilter'
 import type { TaskVO } from '@/types'
 
@@ -96,6 +97,21 @@ describe('taskServerFilter', () => {
     expect(out.map((t) => t.parentPk)).toEqual([0, 10, null])
     // 不改原数组元素（store 里按新对象建索引）
     expect(rows[0].parentPk).toBe(9)
+  })
+
+  it('关键词下推服务端（S-32b）：去空白、空串不推、超 100 字不推也不截断', () => {
+    expect(toServerParams({ ...base, criticalOnly: true, keyword: ' 验收 ' }))
+      .toEqual({ keyword: '验收', critical: 'true' })
+    expect(toServerParams({ ...base, milestoneOnly: true, keyword: '   ' }))
+      .toEqual({ milestone: 'true' })
+    expect(serverKeyword('x'.repeat(MAX_KEYWORD_LENGTH))).toHaveLength(MAX_KEYWORD_LENGTH)
+    // 超长不截断：截断会悄悄扩大命中范围；交给本地过滤
+    expect(serverKeyword('x'.repeat(MAX_KEYWORD_LENGTH + 1))).toBe('')
+    expect(toServerParams({ ...base, milestoneOnly: true, keyword: 'x'.repeat(101) }))
+      .toEqual({ milestone: 'true' })
+    // 关键词单独不切服务端态（本地态已是全量，无翻页残缺）；空白/超长也不影响判定
+    expect(needsServerQuery({ ...base, keyword: ' 验收 ' })).toBe(false)
+    expect(needsServerQuery({ ...base, milestoneOnly: true, keyword: ' 验收 ' })).toBe(true)
   })
 
   it('残余过滤只管服务端表达不了的：关键词 + 非法数字，合法数字与空条件不重复判', () => {

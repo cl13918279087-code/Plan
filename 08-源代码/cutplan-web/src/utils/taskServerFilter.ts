@@ -8,9 +8,24 @@ import { DEFAULT_TIME_ZONE, startOfZonedWeek, zoneOffsetMs } from '@/utils/time'
  * 里程碑是计划层任务属性，前端只有当前页的行、看不到全量。这两类条件必须下推服务端
  * （`GET /plans/{planId}/tasks?milestone=true&critical=true`），不能再套一层前端谓词冒充。
  *
- * <p>服务端没有 keyword 参数（需求 4.17.2 的关键词是前端模糊匹配口径），所以关键词仍在本地滤。
+ * <p>关键词自 S-32b 起下推服务端（`keyword` 参数，按名称/编号/WBS 包含匹配）：
+ * 只在本地滤会把「本页命中」当成「全计划命中」，翻到第 2 页时结果残缺（G-30b3-1）。
  * 服务端返回的是**扁平页**：父节点可能不在本页，父缺的行必须挂到虚拟根，否则整行不显示。
  */
+
+/** 后端 `TaskListQueryParser` 对 keyword 的长度上限（超过判 E10001 把整页打成空表）。 */
+export const MAX_KEYWORD_LENGTH = 100
+
+/**
+ * 能下推服务端的关键词：去空白、空串不限、超长不推。
+ *
+ * <p>超长不推而不是截断：截断会悄悄扩大命中范围（用户搜「A…B」变成只搜「A…」），
+ * 这类静默多出行比明确地留在本地过滤更糟。调用方对超长关键词继续走本地过滤。
+ */
+export function serverKeyword(kw: string | undefined): string {
+  const v = (kw ?? '').trim()
+  return v.length > 0 && v.length <= MAX_KEYWORD_LENGTH ? v : ''
+}
 
 /**
  * 时间区间三类（S-30b2，需求 4.17.1，口径 Q30-2：本周按**计划时区**算）。
@@ -25,6 +40,8 @@ export interface ServerFilterFlags {
   criticalOnly: boolean
   /** 时间区间；缺省视为不限（旧视图存储里没有该字段）。 */
   timeRange?: TimeRangeKind
+  /** 关键词（S-32b）：可下推（1..100 字）时随其它条件一起走服务端，跨页命中才完整。 */
+  keyword?: string
 }
 
 /** 是否必须走服务端筛选（任一服务端专属条件成立）。 */
@@ -32,6 +49,12 @@ export function needsServerQuery(f: ServerFilterFlags): boolean {
   return f.milestoneOnly === true || f.criticalOnly === true
     || (f.timeRange !== undefined && f.timeRange !== '')
 }
+
+/*
+ * 关键词**单独**不触发服务端态：本地态已经载入全量任务（`loadPlan`），本地过滤不存在翻页
+ * 残缺问题；强行切服务端会多一次请求、且把「全量已经被筛选压成一行」的既有本地语义换掉。
+ * 关键词只在已经走服务端的情况下（里程碑/关键/时间区间）跟着下推。
+ */
 
 const MS_DAY = 86_400_000
 
@@ -69,16 +92,21 @@ function numericOrNull(raw: string): string | null {
 /**
  * 把前端筛选态翻成服务端查询参数（`TaskListQueryParser` 的已知参数名）。
  *
- * <p>只翻**能被服务端精确表达**的部分：status / ownerId / stageId / timeLocked / milestone / critical。
- * keyword、非法数字的 ownerId/stageId 由调用方留在本地过滤（`residualFilter`）。
+ * <p>只翻**能被服务端精确表达**的部分：status / ownerId / stageId / timeLocked / milestone / critical /
+ * keyword（≤100 字）/ 时间区间。非法数字的 ownerId/stageId 与超长关键词由调用方留在本地过滤。
  */
 export function toServerParams(f: ServerFilterFlags & {
   status?: string
   ownerId?: string
   stageId?: string
   lockedOnly?: boolean
+  keyword?: string
 }, opts: { nowMs?: number, timeZone?: string } = {}): Record<string, string> {
   const p: Record<string, string> = {}
+  const kw = serverKeyword(f.keyword)
+  if (kw) {
+    p.keyword = kw
+  }
   if (f.milestoneOnly) {
     p.milestone = 'true'
   }
@@ -142,7 +170,10 @@ export function attachOrphans(items: TaskVO[]): TaskVO[] {
 }
 
 /**
- * 本地残余过滤：服务端表达不了的条件（关键词，以及不合法数字的负责人/阶段）。
+ * 本地残余过滤：服务端表达不了的条件（超长关键词，以及不合法数字的负责人/阶段）。
+ *
+ * <p>已下推的关键词不要把原串再传进来（传 `''`）：服务端在本页已按同一口径筛过，
+ * 本地再判一次只会得到相同结果，反而在「服务端按名称命中而本地行缺字段」时误杀。
  *
  * <p>不重复判定服务端已负责的条件（status/milestone/critical/timeLocked）——本地行上的
  * `isCritical` 只在甘特 DTO 上，任务列表行未必带，重复判会误杀。

@@ -1,6 +1,6 @@
 import { reactive, ref, watch } from 'vue'
 import { useTaskStore } from '@/stores/taskStore'
-import { needsServerQuery, toServerParams } from '@/utils/taskServerFilter'
+import { needsServerQuery, serverKeyword, toServerParams } from '@/utils/taskServerFilter'
 import type { TimeRangeKind } from '@/utils/taskServerFilter'
 import type { TaskVO } from '@/types'
 import { deletePlanView, fetchPlanViews, savePlanView } from '@/api/planView'
@@ -277,7 +277,10 @@ export function useTaskFilter(planId: number): TaskFilterController {
         if (key !== lastServerKey) {
           lastServerKey = key
           const extra = chain ? (t: TaskVO) => chain.has(t.taskPk) : null
-          void store.loadPlanServer(planId, params, state.keyword, state.ownerId, state.stageId, extra)
+          // 已下推的关键词不再交本地残余过滤（否则「本页已命中」又被本地判回 0 条）；
+          // 超长关键词（>100 字）服务端拒，原样留给本地过滤，不让用户白查
+          const residualKw = serverKeyword(state.keyword) ? '' : state.keyword
+          void store.loadPlanServer(planId, params, residualKw, state.ownerId, state.stageId, extra)
         }
         return
       }
