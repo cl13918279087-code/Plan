@@ -70,6 +70,26 @@ public final class Scheduler {
                                       List<Dependency> deps,
                                       Collection<Long> seeds,
                                       Instant projectStart) {
+        return forwardPass(order, graph, tasksByPk, deps, seeds, projectStart, List.of());
+    }
+
+    /**
+     * 带「降级重算」名单的正推（需求 4.26 决策②-1：静默归一，前置优先）。
+     *
+     * <p>{@code degraded} 里的种子仍在 {@code seeds} 里（要进闭包，下游照样要级联），
+     * 但不再享受「种子时间就是前提」的早退——按普通节点从前置推导。
+     * 用它的前提是调用方已把该任务的人工标记退掉（{@code markScheduledTime}），
+     * 否则它会在 MANUAL 分支被当成人工值钉住、并报出与前置的冲突。
+     *
+     * @param degraded 进闭包但按非种子推导的种子主键；必须是 {@code seeds} 的子集
+     */
+    public ScheduleResult forwardPass(TopoSort.TopoOrder order,
+                                      DependencyGraph graph,
+                                      Map<Long, Task> tasksByPk,
+                                      List<Dependency> deps,
+                                      Collection<Long> seeds,
+                                      Instant projectStart,
+                                      Collection<Long> degraded) {
         Objects.requireNonNull(order, "order");
         Objects.requireNonNull(graph, "graph");
         Objects.requireNonNull(tasksByPk, "tasksByPk");
@@ -81,6 +101,9 @@ public final class Scheduler {
         BitSet closure = graph.closure(seeds);
         long closureMs = (System.nanoTime() - beginNs) / 1_000_000;
         BitSet seedSet = seedIndexes(graph, seeds);
+        if (degraded != null) {
+            seedSet.andNot(seedIndexes(graph, degraded));
+        }
 
         Pass pass = new Pass(graph, tasksByPk, groupLags(deps), projectStart, n);
         List<TaskShift> changes = new ArrayList<>();

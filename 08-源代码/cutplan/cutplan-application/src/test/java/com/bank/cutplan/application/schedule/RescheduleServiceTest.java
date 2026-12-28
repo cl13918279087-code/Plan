@@ -23,6 +23,7 @@ import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.shared.audit.AuditAction;
 import com.bank.cutplan.shared.audit.InMemoryAuditLogRepository;
 import com.bank.cutplan.task.domain.model.ChangeCause;
+import com.bank.cutplan.task.domain.model.ConstraintType;
 import com.bank.cutplan.task.domain.model.DepType;
 import com.bank.cutplan.task.domain.model.Dependency;
 import com.bank.cutplan.task.domain.model.Task;
@@ -560,32 +561,39 @@ class RescheduleServiceTest {
     }
 
     @Test
-    @DisplayName("人工任务被当作种子拖走：种子值直接生效，与前置矛盾也不报冲突（现状钉死，见 L-88）")
-    void manualSeedTimeWinsWithoutConflict() {
+    @DisplayName("决策②-1：有前置的人工任务被当种子拖走 → 静默归一、不报错，时间按前置推导")
+    void manualSeedTimeOnDependentTaskIsDegradedToDerived() {
         seedChain();
         taskRepo.findById(2L).orElseThrow().markManualTime(7L);
-        // 人工把 B 拖到 09:30 —— 前置 A 10:00 才结束，FS0 下这是矛盾的
-        PreviewResult result = service.preview(PLAN_ID,
-            List.of(SeedChange.withTime(2L, Instant.parse("2026-12-20T09:30:00Z"),
+        // 一次拖两件：A 推到 10:30（真改），B 人工拖到 09:30（应被归一，A 才是前提）
+        PreviewResult result = service.preview(PLAN_ID, List.of(
+            SeedChange.withTime(1L, Instant.parse("2026-12-20T10:30:00Z"),
+                Instant.parse("2026-12-20T11:30:00Z")),
+            SeedChange.withTime(2L, Instant.parse("2026-12-20T09:30:00Z"),
                 Instant.parse("2026-12-20T10:30:00Z"))),
             ChangeCause.MANUAL, 9L);
 
+        // 种子时间被丢掉（一条 09:30 的项也不应出现），B 按前置 A 推到 11:30
+        assertThat(result.items().stream().noneMatch(item -> item.after().contains("09:30")))
+            .isTrue();
         assertThat(result.items()).anySatisfy(item -> {
             assertThat(item.taskPk()).isEqualTo(2L);
             assertThat(item.field()).isEqualTo(ChangeField.PLAN_START);
-            assertThat(item.after()).contains("09:30");
+            assertThat(item.after()).contains("11:30");
         });
         assertThat(result.conflicts()).isEmpty();
         assertThat(result.summary().conflicts()).isZero();
     }
 
     @Test
-    @DisplayName("人工任务被拖走后应用：来源仍 MANUAL、留痕人不变（退回 SCHEDULED 的口径待定）")
-    void applyKeepsManualSourceForSeedTime() {
+    @DisplayName("归一后应用：写回的是前置推导的时间（来源列本次未写，见 S-13e2b2）")
+    void applyWritesDerivedTimeForDegradedManualSeed() {
         seedChain();
         taskRepo.findById(2L).orElseThrow().markManualTime(7L);
-        PreviewResult preview = service.preview(PLAN_ID,
-            List.of(SeedChange.withTime(2L, Instant.parse("2026-12-20T11:30:00Z"),
+        PreviewResult preview = service.preview(PLAN_ID, List.of(
+            SeedChange.withTime(1L, Instant.parse("2026-12-20T10:30:00Z"),
+                Instant.parse("2026-12-20T11:30:00Z")),
+            SeedChange.withTime(2L, Instant.parse("2026-12-20T11:30:00Z"),
                 Instant.parse("2026-12-20T12:30:00Z"))),
             ChangeCause.MANUAL, 9L);
         assertThat(preview.conflicts()).isEmpty();
@@ -593,9 +601,34 @@ class RescheduleServiceTest {
         service.apply(PLAN_ID, preview.previewToken(), true, 9L);
 
         Task b = taskRepo.findById(2L).orElseThrow();
+        // A 10:30–11:30，B 只能从 11:30 起（种子给的 11:30 已被归一，按前置推）
         assertThat(b.planTime().start()).isEqualTo(Instant.parse("2026-12-20T11:30:00Z"));
-        assertThat(b.timeSource()).isEqualTo(TimeSource.MANUAL);
-        assertThat(b.timeSourceBy()).isEqualTo(7L);
+        assertThat(b.planTime().finish()).isEqualTo(Instant.parse("2026-12-20T12:30:00Z"));
+    }
+
+    @Test
+    @DisplayName("脏数据带 MSO 约束：归一后按前置推导，不出约束违背告警")
+    void degradedManualSeedWithMsoConstraintIsTreatedAsAsap() {
+        seedChain();
+        Task b = taskRepo.findById(2L).orElseThrow();
+        b.markManualTime(7L);
+        b.changeConstraint(ConstraintType.MSO, Instant.parse("2026-12-20T09:30:00Z"));
+        taskRepo.save(b);
+
+        PreviewResult result = service.preview(PLAN_ID, List.of(
+            SeedChange.withTime(1L, Instant.parse("2026-12-20T10:30:00Z"),
+                Instant.parse("2026-12-20T11:30:00Z")),
+            SeedChange.withTime(2L, Instant.parse("2026-12-20T09:30:00Z"),
+                Instant.parse("2026-12-20T10:30:00Z"))),
+            ChangeCause.MANUAL, 9L);
+
+        // MSO 已清成 ASAP：不再有「约束钉在 09:30」引发的违背告警
+        assertThat(result.warnings()).isEmpty();
+        assertThat(result.items()).anySatisfy(item -> {
+            assertThat(item.taskPk()).isEqualTo(2L);
+            assertThat(item.field()).isEqualTo(ChangeField.PLAN_START);
+            assertThat(item.after()).contains("11:30");
+        });
     }
 
     /** 预览一次「A 改到 10:30」并返回令牌。 */

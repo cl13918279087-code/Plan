@@ -25,6 +25,7 @@ import com.bank.cutplan.shared.audit.AuditAction;
 import com.bank.cutplan.shared.audit.AuditEntry;
 import com.bank.cutplan.shared.audit.AuditLogRepository;
 import com.bank.cutplan.task.domain.model.ChangeCause;
+import com.bank.cutplan.task.domain.model.ConstraintType;
 import com.bank.cutplan.task.domain.model.Dependency;
 import com.bank.cutplan.task.domain.model.Duration;
 import com.bank.cutplan.task.domain.model.DurationUnit;
@@ -37,9 +38,11 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -120,7 +123,8 @@ public class RescheduleService {
         WorkingTimeCalculator clock = buildClock(plan);
         ConstraintPolicy constraints = new ConstraintResolver(clock);
 
-        List<SeedDiff> seedDiffs = applySeeds(tasks, seeds, cause, clock);
+        SeedEdit seedEdit = applySeeds(tasks, seeds, cause, clock, successorsOf(deps));
+        List<SeedDiff> seedDiffs = seedEdit.diffs();
 
         DependencyGraph graph = DependencyGraph.build(tasks.keySet(), deps);
         long topoBeginNs = System.nanoTime();
@@ -130,7 +134,7 @@ public class RescheduleService {
 
         Scheduler scheduler = new Scheduler(clock, constraints);
         ScheduleResult result = scheduler.forwardPass(order, graph, tasks, deps,
-            seedPks(seedDiffs), plan.cutoverWindow().start());
+            seedPks(seedDiffs), plan.cutoverWindow().start(), seedEdit.degraded());
 
         long serializeBeginNs = System.nanoTime();
         SchedulePreview preview = buildPreview(planId, cause, seedDiffs, result, tasks);
@@ -247,23 +251,64 @@ public class RescheduleService {
      * <p>副本是必须的：原对象一旦被改，「变更前」的值就没了，撤销无从下手；
      * 仓储若缓存了实例（内存替身就是如此），试算结果还会污染下一次读取。
      */
-    private List<SeedDiff> applySeeds(Map<Long, Task> tasks, List<SeedChange> seeds,
-                                      ChangeCause cause, WorkingTimeCalculator clock) {
+    private SeedEdit applySeeds(Map<Long, Task> tasks, List<SeedChange> seeds,
+                                ChangeCause cause, WorkingTimeCalculator clock,
+                                Set<Long> withIncoming) {
         List<SeedDiff> diffs = new ArrayList<>();
+        List<Long> degraded = new ArrayList<>();
         for (SeedChange seed : seeds) {
             Task original = tasks.get(seed.taskPk());
             if (original == null) {
                 throw new BusinessException(ErrorCode.E30222, "任务不存在：" + seed.taskPk());
             }
             Task effective = original.copy();
-            applyProposedTime(effective, seed, cause);
+            if (degradesToDerived(seed, original, withIncoming)) {
+                degradeToDerived(effective);
+                degraded.add(seed.taskPk());
+            } else {
+                applyProposedTime(effective, seed, cause);
+            }
             applyProposedDuration(effective, seed, cause, clock);
             tasks.put(seed.taskPk(), effective);
             diffs.add(new SeedDiff(seed.taskPk(), original.taskId().value(),
                 original.planTime(), effective.planTime(),
                 minutesOf(original), minutesOf(effective)));
         }
-        return diffs;
+        return new SeedEdit(diffs, degraded);
+    }
+
+    /**
+     * 决策②-1（2026-12-28，方案 B）：有入边 + 种子带时间 → 静默归一，前置任务优先。
+     *
+     * <p>不改拒绝路线（E30230），也不改锁定任务（锁定是「重算跳过」的独立语义）
+     * 与非活动任务（4.23：不进正推，不动一个字节）。
+     */
+    private static boolean degradesToDerived(SeedChange seed, Task original,
+                                             Set<Long> withIncoming) {
+        return seed.hasProposedTime() && withIncoming.contains(seed.taskPk())
+            && !original.isTimeLocked() && original.active();
+    }
+
+    /**
+     * 把人工时间降级为推算值：退掉 MANUAL 标记，并把钉住那一瞬的 MSO 约束清成 ASAP。
+     *
+     * <p>不清 MSO 的话，降级只是换了个标签：约束仍把时间钉在人工那一刻，
+     * 正推算出来还是那个值并报一条「约束违背」告警，「前置优先」形同虚设。
+     */
+    private static void degradeToDerived(Task effective) {
+        if (effective.constraintType() == ConstraintType.MSO) {
+            effective.changeConstraint(ConstraintType.ASAP, null);
+        }
+        effective.markScheduledTime();
+    }
+
+    /** 有入边的任务主键（= 依赖边的后继）。 */
+    private static Set<Long> successorsOf(List<Dependency> deps) {
+        Set<Long> pks = new LinkedHashSet<>();
+        for (Dependency dep : deps) {
+            pks.add(dep.successorId());
+        }
+        return pks;
     }
 
     private void applyProposedTime(Task effective, SeedChange seed, ChangeCause cause) {
@@ -564,5 +609,12 @@ public class RescheduleService {
     /** 种子改动前后的对照。 */
     private record SeedDiff(Long taskPk, String taskId, TimeRange before, TimeRange after,
                             Integer beforeDuration, Integer afterDuration) {
+    }
+
+    /**
+     * 种子处理结果：{@code diffs} 是逐条种子的前后值，{@code degraded} 是被静默归一、
+     * 要按前置推导重算的种子主键（进闭包但不再当「用户前提」）。
+     */
+    private record SeedEdit(List<SeedDiff> diffs, List<Long> degraded) {
     }
 }
