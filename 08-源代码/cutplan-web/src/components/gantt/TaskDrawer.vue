@@ -15,7 +15,7 @@ import { createDependency, removeDependency } from '@/api/schedule'
 import { patchActual, setActive, updateTask,
   type ActualAction, type ActualPatch } from '@/api/task'
 import { fromLocalInput, toLocalInput } from '@/utils/deadlineInput'
-import { actualActions, validateCorrection } from '@/utils/actualView'
+import { actualActions, actualTimeText, validateCorrection } from '@/utils/actualView'
 import NameSuggestInput from '@/components/common/NameSuggestInput.vue'
 import { loadAdviceEnabled, loadNameHistory, rememberName, saveAdviceEnabled,
   suggestDependencyDirection } from '@/utils/autocomplete'
@@ -383,7 +383,13 @@ function onDeadlineCleared(): void {
 
 function openCorrection(): void {
   actualError.value = ''
-  correctForm.value = { actualStart: '', actualFinish: '', reason: '' }
+  // 预填已打点的现值（S-33 / L-90）：修正是「改一个时间」，不能逼用户凭记忆重输
+  const t = task.value
+  correctForm.value = {
+    actualStart: toLocalInput(t?.actualStart),
+    actualFinish: toLocalInput(t?.actualFinish),
+    reason: '',
+  }
   correctOpen.value = true
 }
 
@@ -617,6 +623,10 @@ function messageOf(e: unknown): string {
         <button class="btn btn--ghost" type="button" data-test="actual-correct"
           :disabled="actualBusy" @click="openCorrection">修正</button>
       </div>
+
+      <p class="actual__record" data-test="actual-record">
+        实际开始 {{ actualTimeText(task.actualStart) }} · 实际完成 {{ actualTimeText(task.actualFinish) }}
+      </p>
 
       <div v-if="correctOpen" class="actual__dialog" data-test="actual-dialog">
         <label class="field">

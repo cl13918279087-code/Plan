@@ -4,6 +4,7 @@
  * <p>校验只做「提交前能拦住」的那几类，真正的权威判据在服务端（E30227 原因必填、
  * E30228 顺序、E30229 已完成再打点）；这里拦不住的交给服务端报错，界面照实显示。
  */
+import { toLocalInput } from './deadlineInput'
 
 /** 状态判据：与后端「0% 未开始 / 1–99% 进行中 / 100% 已完成」同口径。 */
 export interface ActualState {
@@ -22,8 +23,8 @@ export interface ActualActions {
  *
  * <p>不能只看 progress：里程碑达成与状态机推进可能只动其中一个，
  * 只看一边会让「已完成」的任务仍显示可打点，点了必被 E30229 挡回来。
- * 注意：任务查询 VO 未透出 actualStart/actualFinish，「已点过开始」看不出来，
- * 这里不对「开始」做去重禁用（重复点开始由服务端按既有语义处理）。
+ * 注意：这里不对「开始」做去重禁用（重复点开始由服务端按既有语义处理）；
+ * 已打点的时间由 `actualTimeText` 显示在按钮下方（S-33 起 VO 已透出）。
  */
 function isFinished(state: ActualState): boolean {
   return state.status === 'FINISHED' || state.progress >= 100
@@ -33,6 +34,16 @@ function isFinished(state: ActualState): boolean {
 export function actualActions(state: ActualState): ActualActions {
   const finished = isFinished(state)
   return { canStart: !finished, canFinish: !finished }
+}
+
+/**
+ * 已打点时间的展示文案：本地时区 `YYYY-MM-DD HH:mm`；空值/非法时间给「未打点」。
+ *
+ * <p>只做展示不推算：没打点就是没打点，不能用计划时间或当前时间冒充。
+ */
+export function actualTimeText(iso: string | null | undefined): string {
+  const local = toLocalInput(iso)
+  return local ? local.replace('T', ' ') : '未打点'
 }
 
 /** 修正表单（时间已转 ISO，空串代表「不动这一项」由调用方转 null）。 */

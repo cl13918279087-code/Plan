@@ -206,11 +206,33 @@ class TaskQueryServiceTest {
     }
 
     @Test
+    @DisplayName("实际时间透出：已打点的 actualStart/actualFinish 原样带出，未打点为 null（L-90）")
+    void nodeCarriesActualTimes() {
+        Task started = task("000001", null, "1", 1);
+        started.recordActualStart(T0);
+        taskRepo.save(started);
+        Task corrected = task("000002", null, "2", 2);
+        corrected.correctActual(T0.plusSeconds(60), T0.plusSeconds(120), "录入错误");
+        taskRepo.save(corrected);
+        taskRepo.save(task("000003", null, "3", 3));
+
+        List<TaskQueryService.TaskNode> nodes = service.children(PLAN_ID, null);
+
+        assertThat(nodes.get(0).actualStart()).isEqualTo(T0);
+        assertThat(nodes.get(0).actualFinish()).isNull();
+        assertThat(nodes.get(1).actualStart()).isEqualTo(T0.plusSeconds(60));
+        assertThat(nodes.get(1).actualFinish()).isEqualTo(T0.plusSeconds(120));
+        assertThat(nodes.get(2).actualStart()).isNull();
+        assertThat(nodes.get(2).actualFinish()).isNull();
+    }
+
+    @Test
     @DisplayName("executorIds 为 null：视图归一成空列表（可空性不能漏给前端）")
     void nodeNormalisesNullExecutors() {
         TaskQueryService.TaskNode node = new TaskQueryService.TaskNode(
             1L, "000001", null, "1", 1, "任务", null, null, null, null,
-            0, "MINUTE", false, false, "NOT_STARTED", 0, null, null, 0, false, null, true);
+            0, "MINUTE", false, false, "NOT_STARTED", 0, null, null, 0, false, null, true,
+            null, null);
 
         assertThat(node.executorIds()).isEmpty();
     }

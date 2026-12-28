@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import TaskDrawer from '@/components/gantt/TaskDrawer.vue'
 import { ValidationError, VersionConflictError } from '@/api/client'
 import { resetEditLockState } from '@/composables/useEditLock'
+import { toLocalInput } from '@/utils/deadlineInput'
 import { useTaskStore } from '@/stores/taskStore'
 import type { TaskConflictPayload, TaskVO } from '@/types'
 
@@ -334,6 +335,44 @@ describe('TaskDrawer', () => {
     expect(wrapper.emitted('saved')?.[0]).toEqual([1000])
     // 返回的 TaskUpdated 不是任务快照：store 里不能变成只有 4 个字段的半个任务
     expect(useTaskStore().get(1000)?.name).toBe('切换数据库')
+  })
+
+  it('已打点时间展示在按钮下方，修正弹窗预填现值（L-90 关闭）', async () => {
+    const started = new Date('2026-12-20T01:30:00.000Z')
+    const finished = new Date('2026-12-20T03:00:00.000Z')
+    seed([task({
+      status: 'FINISHED', progress: 100,
+      actualStart: started.toISOString(), actualFinish: finished.toISOString(),
+    })])
+    const wrapper = mountDrawer()
+
+    const startLocal = toLocalInput(started.toISOString())
+    const finishLocal = toLocalInput(finished.toISOString())
+    const record = wrapper.find('[data-test="actual-record"]').text()
+    expect(record).toContain(startLocal.replace('T', ' '))
+    expect(record).toContain(finishLocal.replace('T', ' '))
+    expect(record).not.toContain('未打点')
+
+    await wrapper.find('[data-test="actual-correct"]').trigger('click')
+    expect((wrapper.find('[data-test="actual-start-input"]').element as HTMLInputElement).value)
+      .toBe(startLocal)
+    expect((wrapper.find('[data-test="actual-finish-input"]').element as HTMLInputElement).value)
+      .toBe(finishLocal)
+    // 原因不得预填：旧原因不能当新一次修正的理由静默带过去
+    expect((wrapper.find('[data-test="actual-reason"]').element as HTMLTextAreaElement).value)
+      .toBe('')
+  })
+
+  it('未打点时展示「未打点」且修正弹窗输入为空（不拿计划时间冒充）', async () => {
+    seed([task({ status: 'NOT_STARTED', progress: 0 })])
+    const wrapper = mountDrawer()
+
+    expect(wrapper.find('[data-test="actual-record"]').text()).toBe('实际开始 未打点 · 实际完成 未打点')
+    await wrapper.find('[data-test="actual-correct"]').trigger('click')
+    expect((wrapper.find('[data-test="actual-start-input"]').element as HTMLInputElement).value)
+      .toBe('')
+    expect((wrapper.find('[data-test="actual-finish-input"]').element as HTMLInputElement).value)
+      .toBe('')
   })
 
   it('已完成任务两个打点按钮都禁用', () => {

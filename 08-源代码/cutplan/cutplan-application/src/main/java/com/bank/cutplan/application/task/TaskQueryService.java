@@ -105,7 +105,8 @@ public class TaskQueryService {
             t.duration() == null ? 0 : t.duration().minutes(),
             t.durationUnit() == null ? "MINUTE" : t.durationUnit().name(),
             t.isMilestone(), t.isTimeLocked(), t.status().name(), t.progress(),
-            t.ownerId(), t.executorIds(), t.version(), hasChildren, t.deadline(), t.active());
+            t.ownerId(), t.executorIds(), t.version(), hasChildren, t.deadline(), t.active(),
+            t.actualStart(), t.actualFinish());
     }
 
     /**
@@ -113,6 +114,9 @@ public class TaskQueryService {
      *
      * <p>刻意不返回聚合根对象：领域对象带事件缓冲与行为方法，
      * 直接序列化会把内部状态（含事件列表）泄漏给前端。
+     *
+     * <p>{@code actualStart}/{@code actualFinish} 为 4.14.2 实际打点（末位追加，L-90）：
+     * 前端要据此显示「已打点」并在修正弹窗预填现值；未打点恒为 null。
      */
     public record TaskNode(
         Long taskPk, String taskId, Long parentPk, String wbsCode, int sortNo,
@@ -121,7 +125,8 @@ public class TaskQueryService {
         int durationMinutes, String durationUnit,
         boolean milestone, boolean timeLocked, String status, int progress,
         Long ownerId, List<Long> executorIds, int version, boolean hasChildren,
-        Instant deadline, boolean active
+        Instant deadline, boolean active,
+        Instant actualStart, Instant actualFinish
     ) {
 
         public TaskNode {

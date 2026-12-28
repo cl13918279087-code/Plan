@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { actualActions, validateCorrection } from '@/utils/actualView'
+import { actualActions, actualTimeText, validateCorrection } from '@/utils/actualView'
 
 /**
  * 实际时间展示层口径（S-15c）。
@@ -41,5 +41,16 @@ describe('actualView', () => {
     expect(validateCorrection({
       reason: '补录', actualStart: '2026-12-20T02:00:00.000Z', actualFinish: null,
     })).toBe('')
+  })
+
+  it('已打点时间按本地时区展示，未打点/非法值一律「未打点」', () => {
+    expect(actualTimeText('2026-12-20T01:30:00.000Z'))
+      .toBe(new Date('2026-12-20T01:30:00.000Z')
+        .toLocaleString('sv-SE', { hour12: false }).slice(0, 16).replace('T', ' '))
+    expect(actualTimeText(null)).toBe('未打点')
+    expect(actualTimeText(undefined)).toBe('未打点')
+    expect(actualTimeText('not-a-time')).toBe('未打点')
+    // 约定格式：没有 T、没有秒（否则 datetime-local 的写法会直接湿在界面上）
+    expect(actualTimeText('2026-12-20T01:30:00.000Z')).not.toContain('T')
   })
 })

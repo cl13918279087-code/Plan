@@ -46,6 +46,12 @@ export interface TaskVO {
    * 前端此前没声明；日历视图要用它画「截止红框」。
    */
   deadline?: string | null
+  /**
+   * 实际打点（4.14.2，S-33 关闭 L-90）：后端 `TaskNode.actualStart/actualFinish`。
+   * 未打点为空；抽屉据此显示「已打点」并在修正弹窗预填现值（否则用户只能盲填）。
+   */
+  actualStart?: string | null
+  actualFinish?: string | null
   /** 关键路径标记（4.13.3，S-30a）：仅甘特视窗下发，`loadGantt` 合并回填；任务列表接口不带此字段。 */
   isCritical?: boolean
   /** 总时差（分钟，S-30a）：null 表示尚未计算，负值表示不可行（不混入关键路径）。 */
