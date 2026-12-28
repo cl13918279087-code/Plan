@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
@@ -90,6 +91,36 @@ public class GlobalExceptionHandler {
         log.warn("参数校验失败 traceId={} detail={}", traceId, detail);
         return ResponseEntity.status(code.httpStatus())
             .body(ApiResponse.fail(code.name(), message, null, traceId));
+    }
+
+    /**
+     * 请求体不是合法 JSON / 字段类型对不上（S-30c2 发现）。
+     *
+     * <p>Spring 在进入控制器之前就抛 {@code HttpMessageNotReadableException}，早先落到
+     * {@code Exception} 兜底里回 500「系统繁忙」：客户端少一个引号就被报成服务端故障，
+     * 前端会按 5xx 重试、监控错误率也被拉高。这是调用方的错，回 400 + {@code E10001}。
+     *
+     * <p>消息里只给「第几行第几列」，不回原始报文片段：请求体可能含业务数据，
+     * 而错误响应会进日志与前端提示。
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiResponse<Object>> handleUnreadableBody(
+            HttpMessageNotReadableException ex) {
+        String traceId = TraceIdFilter.current();
+        ErrorCode code = ErrorCode.E10001;
+        String detail = ex.getMostSpecificCause().getMessage() == null ? "请求体不是合法 JSON"
+            : "请求体不是合法 JSON（" + firstLine(ex.getMostSpecificCause().getMessage()) + "）";
+        String message = code.message().replace("{0}", detail);
+        log.warn("请求体解析失败 traceId={} detail={}", traceId, detail);
+        return ResponseEntity.status(code.httpStatus())
+            .body(ApiResponse.fail(code.name(), message, null, traceId));
+    }
+
+    /** Jackson 的解析消息多行带 " at [Source: ...]"，只取首行，避免把报文内容写进响应。 */
+    private static String firstLine(String raw) {
+        int cut = raw.indexOf('\n');
+        String line = cut < 0 ? raw : raw.substring(0, cut);
+        return line.length() > 120 ? line.substring(0, 120) + "…" : line;
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
