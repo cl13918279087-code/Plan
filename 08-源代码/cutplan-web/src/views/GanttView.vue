@@ -383,6 +383,12 @@ function onImported(): void {
   scheduleReload()
 }
 
+/** 基线发布/撤销后：整页重拉（结构锁随之变化）并按新基线重算树行偏差。 */
+function onBaselineChanged(): void {
+  scheduleReload()
+  loadDeviations()
+}
+
 /** 回退成功：变更集已落库，整页重拉；WS 广播最多再来一次，被防抖吃掉。 */
 function onUndone(): void {
   scheduleReload()
@@ -617,7 +623,7 @@ function onConflictCancel(): void {
       v-if="showBaseline"
       :plan-id="planId"
       @close="showBaseline = false"
-      @changed="scheduleReload; loadDeviations()"
+      @changed="onBaselineChanged"
     />
 
     <BaselineDiffPanel v-if="showDiff" :plan-id="planId"
