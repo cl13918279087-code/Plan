@@ -124,6 +124,25 @@ describe('toFactorRows', () => {
     // 未回填时留空串而不是「操作人 #null」
     expect(rows[1].operatorText).toBe('')
   })
+
+  it('给了姓名映射就显姓名，缺一个回落编号（S-39b）', () => {
+    const rows = toFactorRows(view({
+      factors: [
+        {
+          kind: 'MANUAL_CONSTRAINT', relatedTaskPk: null, at: null, gainMinutes: 0,
+          wallDelayMinutes: 0, nonWorkingDates: [], detail: '人工约束', operatorId: 5001,
+        },
+        {
+          kind: 'TIME_LOCK', relatedTaskPk: null, at: null, gainMinutes: 0,
+          wallDelayMinutes: 0, nonWorkingDates: [], detail: '锁定', operatorId: 5002,
+        },
+      ],
+    }), { 5001: '张三' })
+
+    expect(rows[0].operatorText).toBe('操作人 张三')
+    // 没取到姓名不能留空：编号才是真正的标识
+    expect(rows[1].operatorText).toBe('操作人 #5002')
+  })
 })
 
 describe('summaryText', () => {

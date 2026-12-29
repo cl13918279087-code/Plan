@@ -13,9 +13,11 @@
  */
 import { ref, watch } from 'vue'
 import { fetchInspection, type InspectionView } from '@/api/inspection'
+import { fetchUserNames } from '@/api/user'
 import { clearDeadline, updateTask } from '@/api/task'
 import { fromLocalInput, toLocalInput } from '@/utils/deadlineInput'
 import { atText, kindLabel, summaryText, toFactorRows, toWarningRows } from '@/utils/inspectorView'
+import type { NameMap } from '@/utils/userView'
 
 const props = defineProps<{
   planId: number
@@ -36,6 +38,8 @@ const emit = defineEmits<{
 }>()
 
 const view = ref<InspectionView | null>(null)
+/** 操作人编号 → 姓名（S-39b）；取不到就是空表，界面回落「操作人 #编号」。 */
+const names = ref<NameMap>({})
 const loading = ref(false)
 const error = ref('')
 const clearing = ref(false)
@@ -58,12 +62,15 @@ async function load(): Promise<void> {
   const mine = ++seq
   loading.value = true
   error.value = ''
+  // 换了任务先把上一份姓名清掉：否则新任务的因素会挂上旧任务操作人的姓名
+  names.value = {}
   try {
     const res = await fetchInspection(props.planId, props.taskPk)
     if (mine !== seq) {
       return
     }
     view.value = res
+    void loadNames(mine, res)
   } catch (e) {
     if (mine !== seq) {
       return
@@ -74,6 +81,31 @@ async function load(): Promise<void> {
     if (mine === seq) {
       loading.value = false
     }
+  }
+}
+
+/**
+ * 取操作人姓名（S-39b）。
+ *
+ * <p>失败静默回落编号：姓名是锦上添花，不能因为取名接口挂了就把「为什么排在这里」整页
+ * 报错挡住。晚到的响应（已切别的任务）丢弃。
+ */
+async function loadNames(mine: number, res: InspectionView): Promise<void> {
+  const ids = (res.factors ?? []).map((f) => f.operatorId)
+  if (ids.every((id) => id === null || id === undefined)) {
+    return
+  }
+  try {
+    const got = await fetchUserNames(ids)
+    if (mine !== seq) {
+      return
+    }
+    names.value = got
+  } catch {
+    if (mine !== seq) {
+      return
+    }
+    names.value = {}
   }
 }
 
@@ -212,7 +244,7 @@ watch(() => props.deadline, () => {
         </p>
 
         <ul v-else class="inspect__list" data-test="inspect-factors">
-          <li v-for="(row, idx) in toFactorRows(view)" :key="idx" class="inspect__item"
+          <li v-for="(row, idx) in toFactorRows(view, names)" :key="idx" class="inspect__item"
             data-test="inspect-factor" :data-kind="row.kind">
             <div class="inspect__row">
               <span class="tag" data-test="factor-kind">{{ row.kindText }}</span>

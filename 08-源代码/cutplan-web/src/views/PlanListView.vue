@@ -34,6 +34,11 @@ function fromTemplate(): void {
   void router.push({ name: 'template-wizard' })
 }
 
+/** 用户姓名维护页（4.15.1，S-39b）：入口放计划列表，不另做导航栏。 */
+function openUsers(): void {
+  void router.push({ name: 'users' })
+}
+
 /**
  * 后端给的是 ISO 8601 UTC（`2027-01-04T12:00:00Z`），直接摆到表里像技术字段，
  * 用户要的是「什么时候割接」。统一按本地时区显示到分钟。
@@ -58,6 +63,7 @@ function roleText(role?: string): string {
     <h2>计划列表</h2>
     <p>
       <button @click="fromTemplate">从模板建计划</button>
+      <button data-test="open-users" @click="openUsers">用户姓名</button>
     </p>
     <p v-if="loading" class="muted">加载中…</p>
     <p v-else-if="error" class="error">{{ error }}</p>

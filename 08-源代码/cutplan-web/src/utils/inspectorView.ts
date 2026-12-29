@@ -1,4 +1,5 @@
 import type { DeadlineWarningView, FactorView, InspectionView } from '@/api/inspection'
+import { operatorLabel, type NameMap } from '@/utils/userView'
 
 /**
  * 检查器展示层转换（需求 V2.0 · 4.15，切片 S-09）。
@@ -86,7 +87,12 @@ export interface FactorRow {
   operatorText: string
 }
 
-export function toFactorRows(view: InspectionView): FactorRow[] {
+/**
+ * 因素行（S-39b：操作人可显示姓名）。
+ *
+ * <p>`names` 缺省/查不到时回落「操作人 #编号」——不能因为没取到姓名就不显示操作人。
+ */
+export function toFactorRows(view: InspectionView, names?: NameMap | null): FactorRow[] {
   const factors: FactorView[] = view.factors ?? []
   return factors.map((f) => ({
     kind: f.kind,
@@ -98,7 +104,7 @@ export function toFactorRows(view: InspectionView): FactorRow[] {
       ? `跨过非工作日：${(f.nonWorkingDates ?? []).join('、')}`
       : '',
     relatedTaskPk: f.relatedTaskPk ?? null,
-    operatorText: f.operatorId != null ? `操作人 #${f.operatorId}` : '',
+    operatorText: operatorLabel(f.operatorId, names),
   }))
 }
 

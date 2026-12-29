@@ -47,6 +47,12 @@ const routes: RouteRecordRaw[] = [
     props: true,
   },
   {
+    // 用户姓名维护页（4.15.1，S-39b）：列表 + 改名，无新建/删除
+    path: '/users',
+    name: 'users',
+    component: () => import('@/views/UserListView.vue'),
+  },
+  {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: () => import('@/views/NotFoundView.vue'),
