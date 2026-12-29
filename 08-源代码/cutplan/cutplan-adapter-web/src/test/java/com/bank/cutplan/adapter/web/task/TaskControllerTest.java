@@ -340,4 +340,42 @@ class TaskControllerTest {
             .andExpect(jsonPath("$.data.groups").isArray())
             .andExpect(jsonPath("$.data.groups").isEmpty());
     }
+
+    @Test
+    @DisplayName("S-43b cfValue 超 100 字符 400 E10001（截断成「没搜到」是静默错）")
+    void customFieldValueTooLongRejected() throws Exception {
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("cfKey", "vendor")
+                .param("cfValue", "华".repeat(101)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E10001"));
+        verifyNoInteractions(pageQueryService);
+    }
+
+    @Test
+    @DisplayName("S-43b 已知参数全为空白：等同无参走旧全量，不误判成已带筛选")
+    void blankOnlyParamsFallBackToLegacyList() throws Exception {
+        when(queryService.list(1L)).thenReturn(new TaskQueryService.TaskList(0, List.of()));
+
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("cfKey", "  ").param("cfValue", " "))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.page").isEmpty());
+
+        verifyNoInteractions(pageQueryService);
+    }
+
+    @Test
+    @DisplayName("S-43b 带偏移的时间参数按偏移换算成 UTC（前端发 +08:00 形态）")
+    void offsetDateTimeParamParsed() throws Exception {
+        when(pageQueryService.page(eq(1L), any()))
+            .thenReturn(new TaskPageQueryService.TaskPage(0, 1, 20, List.of()));
+        ArgumentCaptor<TaskQueryCriteria> cap = ArgumentCaptor.forClass(TaskQueryCriteria.class);
+
+        mockMvc.perform(get("/api/v1/plans/1/tasks")
+                .param("deadlineFrom", "2026-01-01T00:00:00+08:00"))
+            .andExpect(status().isOk());
+
+        verify(pageQueryService).page(eq(1L), cap.capture());
+        assertEquals(Instant.parse("2025-12-31T16:00:00Z"),
+            cap.getValue().filters().deadline().from());
+    }
 }
