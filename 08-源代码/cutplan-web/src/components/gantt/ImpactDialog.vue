@@ -49,6 +49,24 @@ const rows = computed(() => props.preview.items.map(item => ({
   conflict: conflictByPk.value.get(item.taskPk) ?? '',
 })))
 
+/**
+ * 排程警告（负 lag 被压到前置开始 / 约束被违反）。
+ *
+ * <p>服务端在预览里给了 warnings，此前弹窗一个字都不显示＝用户点「确认应用」时
+ * 并不知道有任务的开始时间被夹取或约束没满足（那些任务在清单里与正常变动长得一样）。
+ */
+const warnings = computed(() => {
+  const idByPk = new Map<number, string>()
+  for (const item of props.preview.items) {
+    idByPk.set(item.taskPk, item.taskId)
+  }
+  return (props.preview.warnings ?? []).map((w, index) => ({
+    key: `${w.taskPk}-${w.code}-${index}`,
+    taskLabel: idByPk.get(w.taskPk) ?? `#${w.taskPk}`,
+    detail: w.detail || w.code,
+  }))
+})
+
 const hasConflict = computed(() => props.preview.conflicts.length > 0)
 
 /** 用户是否勾选了「接受冲突」（默认不勾）。 */
@@ -75,6 +93,12 @@ function onConfirm(): void {
           其中 {{ preview.conflicts.length }} 条存在冲突。
         </span>
       </p>
+
+      <ul v-if="warnings.length" class="warnings" data-test="impact-warnings">
+        <li v-for="w in warnings" :key="w.key">
+          {{ w.taskLabel }}：{{ w.detail }}
+        </li>
+      </ul>
 
       <div class="table-wrap">
         <table>
@@ -150,6 +174,19 @@ h3 {
 
 .danger {
   color: #b3261e;
+}
+
+.warnings {
+  margin: 0 0 12px;
+  padding: 8px 10px 8px 26px;
+  max-height: 96px;
+  overflow: auto;
+  background: rgba(180, 120, 20, 0.08);
+  border: 1px solid rgba(180, 120, 20, 0.32);
+  border-radius: 4px;
+  font-size: 12px;
+  color: #7a5200;
+  word-break: break-all;
 }
 
 .table-wrap {
