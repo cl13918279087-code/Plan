@@ -311,6 +311,10 @@ async function confirmImpact(acceptConflicts: boolean): Promise<void> {
     const applied = await reschedule.confirm(acceptConflicts)
     if (applied) {
       await taskStore.loadPlan(planId.value)
+      // 重算改的是起止/工期：公式列值与基线偏差徽标都跟着变（S-58）。
+      // 只重载任务不重取这两项，界面整体刷新过却挂着旧数——最难被发现的那种错。
+      void loadFormulaValues(planId.value)
+      void loadDeviations()
     }
   } catch (e) {
     commandError.value = e instanceof Error ? e.message : String(e)
