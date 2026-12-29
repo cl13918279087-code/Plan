@@ -48,7 +48,9 @@ import org.springframework.data.redis.core.StringRedisTemplate;
     "com.bank.cutplan.infrastructure.task.persistence",
     "com.bank.cutplan.infrastructure.plan.persistence",
     // 自定义字段映射（S-18b）：仓储实现自己挂 @Component，这里只需扫到 Mapper 接口
-    "com.bank.cutplan.infrastructure.meta.persistence"
+    "com.bank.cutplan.infrastructure.meta.persistence",
+    // 用户姓名映射（S-39）：同样只扫 Mapper 接口，仓储实现自己挂 @Component
+    "com.bank.cutplan.infrastructure.user.persistence"
 })
 public class TaskWiring {
 
