@@ -14,6 +14,8 @@ export const GROUP_BY_OPTIONS: ReadonlyArray<{ value: TaskGroupBy | ''; label: s
   { value: 'stage', label: '阶段' },
   { value: 'owner', label: '负责人' },
   { value: 'status', label: '状态' },
+  // 第 4 维度（S-40b / 需求 4.17.3）还要选具体列键；不选列键后端会报 E10001，界面自己先拦住
+  { value: 'customField', label: '自定义字段' },
 ]
 
 /** 状态枚举的展示名与组序（与后端 TaskStatus 同值；顺序是流程顺序，不是字典序）。 */
@@ -32,6 +34,10 @@ export function nullKeyLabel(groupBy: TaskGroupBy): string {
   }
   if (groupBy === 'owner') {
     return '未分配负责人'
+  }
+  if (groupBy === 'customField') {
+    // 未填与空串在后端合成同一个 null 桶，文案要能同时说清「没填这个字段」
+    return '未设置（未填该字段）'
   }
   return '未设置状态'
 }
@@ -64,13 +70,21 @@ export function sortGroups(groups: TaskGroupVO[],
       const i = STATUS_ORDER.findIndex((s) => s.key === g.key)
       return i < 0 ? STATUS_ORDER.length : i
     }
+    if (groupBy === 'customField') {
+      // 自定义字段的键是**文本值**（「核心」「外围」），按数字排会把它们全归到同一档，
+      // 结果顺序随后端返回漂移；这里按文本比较，保证同一份数据每次排出来一样
+      return Number.MAX_SAFE_INTEGER - 2
+    }
     const n = Number(g.key)
     // 非数字键（脏数据）排在数字之后，不参与数值比较（NaN 比较恒 false 会让排序乱序）
     return Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER - 1
   }
+  const byText = (a: TaskGroupVO, b: TaskGroupVO): number =>
+    String(a.key).localeCompare(String(b.key), 'zh-Hans-CN')
   return groups
     .map((g, i) => ({ g, i, r: rank(g) }))
-    .sort((a, b) => (a.r - b.r) || (a.i - b.i))
+    .sort((a, b) => (a.r - b.r) || (
+      groupBy === 'customField' && a.r === b.r ? byText(a.g, b.g) : 0) || (a.i - b.i))
     .map((x) => x.g)
 }
 

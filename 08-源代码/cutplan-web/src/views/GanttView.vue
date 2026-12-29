@@ -540,7 +540,7 @@ function onConflictCancel(): void {
 
     <GanttLegend :visible="legendVisible" @close="toggleLegend" />
 
-    <TaskGroupHeaders :plan-id="planId" />
+    <TaskGroupHeaders :plan-id="planId" :custom-fields="customFields" />
 
     <FilterToolbar :plan-id="planId" :formula-columns="formulaColumns"
       :custom-fields="customFields" />

@@ -262,7 +262,7 @@ export interface LockBatchRowVO {
  * 展示层必须按「—」画，否则会把里程碑组显示成 0% 已完成。
  */
 export interface TaskGroupVO {
-  groupBy: 'STAGE' | 'OWNER' | 'STATUS'
+  groupBy: 'STAGE' | 'OWNER' | 'STATUS' | 'CUSTOM_FIELD'
   key: string | null
   count: number
   durationSumMinutes: number

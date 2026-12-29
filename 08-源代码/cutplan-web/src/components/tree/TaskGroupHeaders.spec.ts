@@ -121,3 +121,58 @@ describe('TaskGroupHeaders', () => {
     expect(wrapper.findAll('[data-test="group-item"]')).toHaveLength(0)
   })
 })
+
+describe('TaskGroupHeaders 自定义字段维度（S-40b）', () => {
+  // vue-tsc 会检查 spec：列定义只要 fieldKey/fieldName 两个字段，直接宽松声明免得造全量 VO
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const fields: any[] = [
+    { fieldKey: 'priority', fieldName: '优先级' },
+    { fieldKey: 'zone', fieldName: '区域' },
+  ]
+
+  it('选自定义字段维度：自动取第一个列键并带 groupFieldKey 请求，空键桶显「未设置」', async () => {
+    fetchTaskGroups.mockResolvedValue([group({ groupBy: 'CUSTOM_FIELD', key: null, count: 4 })])
+    const wrapper = mount(TaskGroupHeaders, { props: { planId: 7, customFields: fields } })
+    await pick(wrapper, 'customField')
+
+    expect(fetchTaskGroups).toHaveBeenCalledTimes(1)
+    expect(fetchTaskGroups).toHaveBeenCalledWith(7, 'customField', 'priority')
+    expect(wrapper.find('[data-test="group-field-select"]').exists()).toBe(true)
+    const label = wrapper.find('[data-test="group-label"]').text()
+    expect(label).toContain('未设置')
+    expect(label).not.toContain('状态')
+  })
+
+  it('换列键重新取数并清掉旧列键的折叠状态', async () => {
+    fetchTaskGroups.mockResolvedValue([group({ groupBy: 'CUSTOM_FIELD', key: '高' })])
+    const wrapper = mount(TaskGroupHeaders, { props: { planId: 7, customFields: fields } })
+    await pick(wrapper, 'customField')
+    // 折叠当前组，换列键后不应再是折叠的
+    await wrapper.find('.group-headers__toggle').trigger('click')
+    expect(wrapper.find('[data-test="group-detail"]').exists()).toBe(false)
+
+    await wrapper.find('[data-test="group-field-select"]').setValue('zone')
+    await flushPromises()
+    expect(fetchTaskGroups).toHaveBeenLastCalledWith(7, 'customField', 'zone')
+    expect(wrapper.find('[data-test="group-detail"]').exists()).toBe(true)
+  })
+
+  it('计划无自定义字段：不请求、不报「筛选结果为空」', async () => {
+    const wrapper = mount(TaskGroupHeaders, { props: { planId: 7 } })
+    await pick(wrapper, 'customField')
+
+    expect(fetchTaskGroups).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="group-no-fields"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="group-empty"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="group-error"]').exists()).toBe(false)
+  })
+
+  it('其它维度不带列键（多传会被后端当多余参数）', async () => {
+    fetchTaskGroups.mockResolvedValue([group()])
+    const wrapper = mount(TaskGroupHeaders, { props: { planId: 7, customFields: fields } })
+    await pick(wrapper, 'customField')
+    fetchTaskGroups.mockClear()
+    await pick(wrapper, 'owner')
+    expect(fetchTaskGroups).toHaveBeenCalledWith(7, 'owner')
+  })
+})

@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { fetchTaskGroups, type TaskGroupBy } from '@/api/task'
+import type { CustomFieldVO } from '@/api/customField'
+import { buildCfOptions } from '@/utils/customFieldOptions'
 import {
   GROUP_BY_OPTIONS,
   toGroupHeaders,
@@ -14,9 +16,17 @@ import {
  * 取一次 `groups`（size=1，不白拉整页任务），不复用树的行数据。
  * 小计不受前端筛选影响（筛选口径在后端），这一点与后端一致。
  */
-const props = defineProps<{ planId: number }>()
+const props = withDefaults(defineProps<{ planId: number; customFields?: CustomFieldVO[] }>(), {
+  // 列定义由视图（已调 useCustomFieldDefs）传入：同一个数据源，不在这里再发一次取数
+  customFields: () => [],
+})
 
 const groupBy = ref<TaskGroupBy | ''>('')
+/** 自定义字段维度的列键（其他维度忽略）；空 = 还没选列键。 */
+const fieldKey = ref('')
+const cfOptions = computed(() => buildCfOptions(props.customFields))
+/** 选了自定义字段维度但还没有可选列键：不请求（后端会 E10001），也不报「筛选结果为空」。 */
+const awaitingField = computed(() => groupBy.value === 'customField' && fieldKey.value === '')
 const rows = ref<GroupHeaderRow[]>([])
 /** 折叠的组 id（默认全部展开）。 */
 const collapsed = ref<Set<string>>(new Set())
@@ -38,9 +48,16 @@ async function load(): Promise<void> {
     loading.value = false
     return
   }
+  if (dim === 'customField' && fieldKey.value === '') {
+    rows.value = []
+    loading.value = false
+    return
+  }
   loading.value = true
   try {
-    const groups = await fetchTaskGroups(props.planId, dim)
+    const groups = dim === 'customField'
+      ? await fetchTaskGroups(props.planId, dim, fieldKey.value)
+      : await fetchTaskGroups(props.planId, dim)
     if (mySeq !== seq) {
       return
     }
@@ -76,7 +93,35 @@ function toggle(id: string): void {
 watch(groupBy, () => {
   // 换维度后折叠状态作废：旧维度的 id 不会再出现，留着只会让新组意外是折叠的
   collapsed.value = new Set()
+  if (groupBy.value === 'customField'
+    && !cfOptions.value.some((o) => o.fieldKey === fieldKey.value)) {
+    // 没选过列键、或上次选的列键已被删：默认取第一个，由 fieldKey 的 watch 去取数
+    // （这里再调 load 会与 watch 撞成两次请求）
+    const first = cfOptions.value[0]?.fieldKey ?? ''
+    if (first !== fieldKey.value) {
+      fieldKey.value = first
+      return
+    }
+  }
   void load()
+})
+
+watch(fieldKey, (next, prev) => {
+  if (next === prev || groupBy.value !== 'customField') {
+    return
+  }
+  collapsed.value = new Set()
+  void load()
+})
+
+watch(cfOptions, (list) => {
+  if (groupBy.value !== 'customField') {
+    return
+  }
+  if (!list.some((o) => o.fieldKey === fieldKey.value)) {
+    // 字段被删：不能继续拿已删的列键去分组（后端会当合法列键返回一个全空桶的假结果）
+    fieldKey.value = list[0]?.fieldKey ?? ''
+  }
 })
 
 onMounted(() => {
@@ -95,12 +140,22 @@ onMounted(() => {
       </select>
     </label>
 
+    <label v-if="groupBy === 'customField'" class="group-headers__pick">
+      字段
+      <select v-model="fieldKey" data-test="group-field-select" :disabled="cfOptions.length === 0">
+        <option v-for="o in cfOptions" :key="o.fieldKey" :value="o.fieldKey">{{ o.label }}</option>
+      </select>
+    </label>
+
+    <span v-if="groupBy === 'customField' && cfOptions.length === 0" class="muted"
+      data-test="group-no-fields">该计划尚无自定义字段</span>
     <span v-if="loading" class="muted" data-test="group-loading">加载中…</span>
     <span v-else-if="error" class="error" data-test="group-error">{{ error }}</span>
     <span v-else-if="unsupported" class="muted" data-test="group-unsupported">
       当前服务端未返回分组小计
     </span>
-    <span v-else-if="groupBy !== '' && rows.length === 0" class="muted" data-test="group-empty">
+    <span v-else-if="groupBy !== '' && !awaitingField && rows.length === 0" class="muted"
+      data-test="group-empty">
       筛选结果为空，无分组小计
     </span>
 

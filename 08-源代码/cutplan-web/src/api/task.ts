@@ -27,8 +27,9 @@ interface TaskListBody {
   groups?: TaskGroupVO[]
 }
 
-/** 分组维度（4.17.3）：对外是枚举名，与后端 `TaskGroup.GroupBy` 同值。 */
-export type TaskGroupBy = 'stage' | 'owner' | 'status'
+/** 分组维度（4.17.3）：对外是枚举名，与后端 `TaskGroup.GroupBy` 同值。
+ * `customField` 是第 4 维度（S-40b），必须同时传 `groupFieldKey`（列键）。 */
+export type TaskGroupBy = 'stage' | 'owner' | 'status' | 'customField'
 
 /**
  * 列表分组小计（S-06d3 用）。
@@ -38,11 +39,18 @@ export type TaskGroupBy = 'stage' | 'owner' | 'status'
  * 未请求或后端未下发（旧版本）→ 返回 `null`，由调用方区分「不支持」与「空结果」。
  */
 export async function fetchTaskGroups(planId: number,
-                                      groupBy: TaskGroupBy): Promise<TaskGroupVO[] | null> {
+                                      groupBy: TaskGroupBy,
+                                      fieldKey?: string): Promise<TaskGroupVO[] | null> {
+  const params: Record<string, string | number> = { groupBy, page: 1, size: 1 }
+  // 列键只在自定义字段维度下发：其它维度带上会被后端当多余参数，
+  // 而自定义维度漏了就是 E10001（不静默）
+  if (groupBy === 'customField') {
+    params.groupFieldKey = (fieldKey ?? '').trim()
+  }
   const body = await request<TaskListBody>({
     url: `/plans/${planId}/tasks`,
     method: 'GET',
-    params: { groupBy, page: 1, size: 1 },
+    params,
   })
   return body?.groups ?? null
 }

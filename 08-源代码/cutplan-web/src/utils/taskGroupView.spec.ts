@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TaskGroupVO } from '@/types'
 import {
+  GROUP_BY_OPTIONS,
   formatDurationSum,
   formatWeightedProgress,
   groupLabel,
@@ -106,5 +107,31 @@ describe('taskGroupView 分组头', () => {
       ['2', 5, '1 小时 30 分钟', '33%'],
       ['10', 2, '0 分钟', '—'],
     ])
+  })
+})
+
+describe('taskGroupView 自定义字段维度（S-40b）', () => {
+  it('空键文案不是「未设置状态」，也不与其它维度撞', () => {
+    const cf = nullKeyLabel('customField')
+    expect(cf).toContain('未设置')
+    expect(cf).not.toContain('状态')
+    expect(cf).not.toBe(nullKeyLabel('stage'))
+    expect(cf).not.toBe(nullKeyLabel('owner'))
+  })
+
+  it('文本键按文本升序（不是字典序翻转/数字档），空键永远最后', () => {
+    const rows = toGroupHeaders([
+      g({ groupBy: 'CUSTOM_FIELD', key: null }),
+      g({ groupBy: 'CUSTOM_FIELD', key: '外围' }),
+      g({ groupBy: 'CUSTOM_FIELD', key: '核心' }),
+    ], 'customField')
+    expect(rows[rows.length - 1].label).toBe(nullKeyLabel('customField'))
+    expect(rows.map((r) => r.id)).toEqual([
+      'customField:核心', 'customField:外围', `∅:customField`,
+    ])
+  })
+
+  it('维度选项里有自定义字段', () => {
+    expect(GROUP_BY_OPTIONS.map((o) => o.value)).toContain('customField')
   })
 })
