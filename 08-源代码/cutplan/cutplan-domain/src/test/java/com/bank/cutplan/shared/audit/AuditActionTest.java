@@ -34,22 +34,25 @@ class AuditActionTest {
         // 失败也要留痕：这一条是「谁试图做什么但没成」的唯一出口
         assertThat(AuditAction.REQUEST_FAILED.module()).isEqualTo("SYSTEM");
         assertThat(AuditAction.REQUEST_FAILED.action()).isEqualTo("REQUEST_FAILED");
+        // S-39a2：维护页改名（人工改过的姓名要能追溯到谁改的）
+        assertThat(AuditAction.USER_CHANGE.module()).isEqualTo("USER");
+        assertThat(AuditAction.USER_CHANGE.action()).isEqualTo("USER_CHANGE");
     }
 
     @Test
-    @DisplayName("七个动作齐全，且动作名不重复（重复会让按动作筛选永远分不开两类事件）")
+    @DisplayName("八个动作齐全，且动作名不重复（重复会让按动作筛选永远分不开两类事件）")
     void allActionsAreDistinct() {
         AuditAction[] all = AuditAction.values();
 
-        assertThat(all).hasSize(7);
+        assertThat(all).hasSize(8);
         assertThat(Arrays.stream(all).map(AuditAction::action).distinct().count())
             .isEqualTo(all.length);
     }
 
     @Test
-    @DisplayName("模块归属是闭集：只允许 SCHEDULE / BASELINE / TASK / IO / SYSTEM 五个")
+    @DisplayName("模块归属是闭集：只允许 SCHEDULE / BASELINE / TASK / IO / SYSTEM / USER 六个")
     void modulesAreClosedSet() {
         assertThat(Arrays.stream(AuditAction.values()).map(AuditAction::module).distinct())
-            .containsExactlyInAnyOrder("SCHEDULE", "BASELINE", "TASK", "IO", "SYSTEM");
+            .containsExactlyInAnyOrder("SCHEDULE", "BASELINE", "TASK", "IO", "SYSTEM", "USER");
     }
 }

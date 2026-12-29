@@ -35,7 +35,10 @@ public enum AuditAction {
      * <p>失败也要有审计：只记成功就等于只记「做了什么」，记不下「谁试图做什么但没成」——
      * 而后者往往才是追责与排查时真正要看的那一半。
      */
-    REQUEST_FAILED("SYSTEM", "REQUEST_FAILED");
+    REQUEST_FAILED("SYSTEM", "REQUEST_FAILED"),
+
+    /** 用户姓名维护页改名（切片 S-39a2；改后 source 固定 MANUAL） */
+    USER_CHANGE("USER", "USER_CHANGE");
 
     private final String module;
     private final String action;

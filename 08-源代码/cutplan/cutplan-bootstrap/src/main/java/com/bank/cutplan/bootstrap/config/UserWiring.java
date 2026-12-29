@@ -1,6 +1,7 @@
 package com.bank.cutplan.bootstrap.config;
 
 import com.bank.cutplan.application.user.UserNameService;
+import com.bank.cutplan.shared.audit.AuditLogRepository;
 import com.bank.cutplan.user.domain.repository.UserRepository;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -15,7 +16,7 @@ import org.springframework.context.annotation.Configuration;
 public class UserWiring {
 
     @Bean
-    public UserNameService userNameService(UserRepository repository) {
-        return new UserNameService(repository);
+    public UserNameService userNameService(UserRepository repository, AuditLogRepository auditLog) {
+        return new UserNameService(repository, auditLog);
     }
 }
