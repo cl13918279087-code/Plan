@@ -222,4 +222,52 @@ class CalendarCalculatorTest {
         assertThat(work.nonWorkingDatesBetween(at(21, 9, 0), at(21, 9, 0), CAL_ID)).isEmpty();
         assertThat(work.nonWorkingDatesBetween(at(21, 10, 0), at(21, 9, 0), CAL_ID)).isEmpty();
     }
+
+    @Test
+    @DisplayName("7×24 工时统计走墙上时钟：跨 3 天不少算每日那 1 分钟")
+    void workingMinutesAlwaysOnUsesWallClock() {
+        PlanCalendar always = PlanCalendar.continuous(1L, "全天候");
+        always.restoreIdentity(CAL_ID);
+        // 12-26 03:17 → 12-28 05:47 = 2 天 + 2 小时 30 分 = 3030 分钟
+        assertThat(calc(always).workingMinutesBetween(at(26, 3, 17), at(28, 5, 47), CAL_ID))
+            .isEqualTo(3030L);
+        assertThat(calc(always).workingMinutesBetween(at(26, 3, 17), at(28, 5, 47), CAL_ID))
+            .isEqualTo(WorkingTimeCalculator.continuous()
+                .workingMinutesBetween(at(26, 3, 17), at(28, 5, 47), CAL_ID));
+    }
+
+    @Test
+    @DisplayName("工作日历工时统计：只算两端落在时段内的部分，周末与夜间不计")
+    void workingMinutesBetweenClipsToWorkPeriods() {
+        // 周五 17:00→18:00 计 60 分钟；周六周日全天不计；周一 09:00→10:00 计 60 分钟
+        assertThat(calc(workCalendar(List.of()))
+            .workingMinutesBetween(at(25, 17, 0), at(28, 10, 0), CAL_ID))
+            .isEqualTo(120L);
+    }
+
+    @Test
+    @DisplayName("工时统计区间超过防守上限：报「日历区间过长」而不是白跑十年")
+    void workingMinutesBetweenThrowsOverMaxRange() {
+        Instant from = at(21, 9, 0);
+        Instant to = LocalDateTime.of(2046, 12, 21, 9, 0).atZone(ZONE).toInstant();
+
+        assertThatThrownBy(() -> calc(workCalendar(List.of()))
+            .workingMinutesBetween(from, to, CAL_ID))
+            .isInstanceOf(BusinessException.class)
+            .satisfies(e -> assertThat(((BusinessException) e).renderMessage())
+                .contains("日历区间过长，无法统计工作分钟"));
+    }
+
+    @Test
+    @DisplayName("非工作日清单区间超过防守上限：报「日历区间过长，无法统计非工作日」")
+    void nonWorkingDatesThrowsOverMaxRange() {
+        Instant from = at(21, 9, 0);
+        Instant to = LocalDateTime.of(2046, 12, 21, 9, 0).atZone(ZONE).toInstant();
+
+        assertThatThrownBy(() -> calc(workCalendar(List.of()))
+            .nonWorkingDatesBetween(from, to, CAL_ID))
+            .isInstanceOf(BusinessException.class)
+            .satisfies(e -> assertThat(((BusinessException) e).renderMessage())
+                .contains("日历区间过长，无法统计非工作日"));
+    }
 }
