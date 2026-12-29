@@ -24,6 +24,7 @@ import com.bank.cutplan.task.domain.model.WbsCode;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import com.bank.cutplan.task.domain.repository.InMemoryDependencyRepository;
 import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
+import com.bank.cutplan.task.domain.repository.ScheduleUpdate;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
 import java.time.Clock;
 import java.time.Duration;
@@ -435,6 +436,48 @@ class UndoServiceTest {
         assertThat(taskRepo.derivedFlags().get(2L).critical()).isFalse();
         assertThat(taskRepo.derivedFlags().get(2L).totalFloatMinutes()).isEqualTo(60);
         assertThat(taskRepo.derivedFlags().get(4L).critical()).isTrue();
+    }
+
+    @Test
+    @DisplayName("S-43d：写回时库只落了部分行（校验通过后并发改动）→ 报 E30403，不标已撤销、不记撤销审计、不刷派生字段")
+    void partialWriteIsRejected() {
+        // 库只写回第一行：模拟「版本校验之后、批量写回之前」有人改了另一行（数据库行数少于待写行数）
+        taskRepo = new HalfWritingTaskRepository();
+        service = newService(20);
+        seedTask(1L, 1, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        seedTask(2L, 1, "2026-12-20T11:00:00Z", "2026-12-20T12:00:00Z");
+        // 故意留一个错的旧标记（无依赖 ⇒ 刷新后必然为 false）：刷新若被调到就会把它抹掉
+        taskRepo.updateDerivedBatch(List.of(
+            new TaskRepository.DerivedUpdate(1L, true, 0)), 9L);
+        ChangeSet set = ChangeSet.record(PLAN_ID, ChangeCause.MANUAL, null, 9L, List.of(
+            ChangeItem.ofTime(1L, ChangeField.PLAN_START,
+                Instant.parse("2026-12-20T09:00:00Z"), Instant.parse("2026-12-20T10:00:00Z"), 1),
+            ChangeItem.ofTime(1L, ChangeField.PLAN_FINISH,
+                Instant.parse("2026-12-20T10:00:00Z"), Instant.parse("2026-12-20T11:00:00Z"), 1),
+            ChangeItem.ofTime(2L, ChangeField.PLAN_START,
+                Instant.parse("2026-12-20T10:00:00Z"), Instant.parse("2026-12-20T11:00:00Z"), 1),
+            ChangeItem.ofTime(2L, ChangeField.PLAN_FINISH,
+                Instant.parse("2026-12-20T11:00:00Z"), Instant.parse("2026-12-20T12:00:00Z"), 1)));
+        changeSetRepo.save(set);
+        UndoPreview preview = service.preview(PLAN_ID, 9L);
+
+        assertThatThrownBy(() -> service.undo(PLAN_ID, preview.previewToken(), set.id(), true, 9L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30403);
+
+        // 未走「撤销成功」的收尾：原变更集未标已撤销、没有撤销审计、派生字段仍是旧标记
+        assertThat(changeSetRepo.findById(set.id()).orElseThrow().isUndone()).isFalse();
+        assertThat(auditLog.countOf(AuditAction.UNDO)).isZero();
+        assertThat(taskRepo.derivedFlags().get(1L).critical()).isTrue();
+    }
+
+    /** 只写回第一行：模拟批里有一行版本对不上、库只写了一部分的情形。 */
+    private static final class HalfWritingTaskRepository extends InMemoryTaskRepository {
+        @Override
+        public int updateScheduleBatch(List<ScheduleUpdate> updates, long operatorId) {
+            return super.updateScheduleBatch(updates.subList(0, 1), operatorId);
+        }
     }
 
     // ------------------------------------------------------------------
