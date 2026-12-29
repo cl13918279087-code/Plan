@@ -827,6 +827,63 @@ class RescheduleServiceTest {
             .isEqualTo(Instant.parse("2026-12-20T09:10:00Z"));
     }
 
+    @Test
+    @DisplayName("S-43c：未排期任务只改工期 → 正推会把它当种子排到项目起点，工期一并落库")
+    void durationOnlySeedOnUnscheduledTaskGetsScheduledAndPersisted() {
+        seedChain();
+        taskRepo.save(unscheduledTask(9L));
+
+        PreviewResult preview = service.preview(PLAN_ID,
+            List.of(SeedChange.withDuration(9L, 120)), ChangeCause.MANUAL, 9L);
+
+        // 只给了工期，起止是排程器补的：预览必须显式给出开始/完成，否则界面只看到「工期变了」
+        assertThat(preview.items()).anySatisfy(item -> {
+            assertThat(item.taskPk()).isEqualTo(9L);
+            assertThat(item.field()).isEqualTo(ChangeField.DURATION_MINUTES);
+            assertThat(item.after()).isEqualTo("120");
+        });
+        assertThat(preview.items()).anySatisfy(item -> {
+            assertThat(item.taskPk()).isEqualTo(9L);
+            assertThat(item.field()).isEqualTo(ChangeField.PLAN_FINISH);
+        });
+
+        service.apply(PLAN_ID, preview.previewToken(), true, 9L);
+
+        Task after = taskRepo.findById(9L).orElseThrow();
+        assertThat(after.planTime()).isNotNull();
+        assertThat(after.duration().minutes()).isEqualTo(120);
+    }
+
+    @Test
+    @DisplayName("S-43c：前身未排期的种子带时间 → 静默归一后仍被排期，来源与时间同时落库")
+    void normalizedSeedWithUnscheduledPredecessorStillGetsWritten() {
+        seedChain();
+        taskRepo.save(unscheduledTask(8L));
+        taskRepo.save(unscheduledTask(9L));
+        depRepo.seed(1L, PLAN_ID, 8L, 9L, 0);
+
+        PreviewResult preview = service.preview(PLAN_ID, List.of(
+            SeedChange.withTime(9L, Instant.parse("2026-12-20T09:30:00Z"),
+                Instant.parse("2026-12-20T10:30:00Z"))),
+            ChangeCause.MANUAL, 9L);
+
+        service.apply(PLAN_ID, preview.previewToken(), true, 9L);
+
+        Task after = taskRepo.findById(9L).orElseThrow();
+        // 前身未排期时按零工期节点处理：时间由正推给出（不保留人工 09:30）
+        assertThat(after.planTime()).isNotNull();
+        assertThat(after.planTime().start()).isNotEqualTo(Instant.parse("2026-12-20T09:30:00Z"));
+        assertThat(after.timeSource()).isEqualTo(TimeSource.SCHEDULED);
+        assertThat(changeSetRepo.findRecent(PLAN_ID, 10)).isNotEmpty();
+    }
+
+    private static Task unscheduledTask(long pk) {
+        Task t = Task.create(PLAN_ID, TaskId.ofSequence(pk + 1), "未排期任务" + pk, null,
+            WbsCode.root((int) pk), (int) pk);
+        t.restoreIdentity(pk, 0);
+        return t;
+    }
+
     private void seedChain() {
         Task a = task(1L, "任务A", "2026-12-20T09:00:00Z", "2026-12-20T10:00:00Z");
         Task b = task(2L, "任务B", "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
