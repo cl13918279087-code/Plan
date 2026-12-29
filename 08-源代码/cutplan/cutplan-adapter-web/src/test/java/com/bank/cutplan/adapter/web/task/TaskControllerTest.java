@@ -293,6 +293,34 @@ class TaskControllerTest {
     }
 
     @Test
+    @DisplayName("S-40 groupBy=customField 走自定义列分组（列键下推、不去碰白名单 groups）；缺列键/超长 400 且不打库")
+    void groupByCustomFieldAttachesGroups() throws Exception {
+        when(pageQueryService.page(eq(1L), any()))
+            .thenReturn(new TaskPageQueryService.TaskPage(3, 1, 20, List.of()));
+        when(pageQueryService.groupsByCustomField(eq(1L), any(), eq("cf_region")))
+            .thenReturn(List.of(TaskGroup.of(TaskGroup.GroupBy.CUSTOM_FIELD, null, 1, 60, 3000)));
+
+        mockMvc.perform(get("/api/v1/plans/1/tasks")
+                .param("page", "1").param("size", "20")
+                .param("groupBy", " CustomField ").param("groupFieldKey", " cf_region "))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.groups[0].groupBy").value("CUSTOM_FIELD"))
+            .andExpect(jsonPath("$.data.groups[0].key").doesNotExist())
+            .andExpect(jsonPath("$.data.groups[0].count").value(1));
+        verify(pageQueryService, org.mockito.Mockito.never())
+            .groups(eq(1L), any(), any());
+
+        mockMvc.perform(get("/api/v1/plans/1/tasks").param("groupBy", "customField"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E10001"));
+        mockMvc.perform(get("/api/v1/plans/1/tasks")
+                .param("groupBy", "customField").param("groupFieldKey", "x".repeat(51)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E10001"));
+        verify(pageQueryService, org.mockito.Mockito.times(1)).page(eq(1L), any());
+    }
+
+    @Test
     @DisplayName("S-06d2 非法 groupBy 400 E10001，不先打库；空库返回空 groups 数组而非 null")
     void groupByRejectsUnknownValue() throws Exception {
         mockMvc.perform(get("/api/v1/plans/1/tasks").param("groupBy", "priority"))

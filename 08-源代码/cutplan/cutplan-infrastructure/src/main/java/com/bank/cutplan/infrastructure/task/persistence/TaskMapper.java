@@ -135,6 +135,24 @@ public interface TaskMapper {
                              @Param("keyword") String keyword,
                              @Param("cf") com.bank.cutplan.task.domain.query.TaskQueryCriteria.CustomFieldFilter cf);
 
+    /**
+     * 按自定义字段列分组小计（S-40）：分组键取自 {@code task_custom_value.values ->> fieldKey}。
+     *
+     * <p>列键只作绑定参数，不进 SQL 文本。未填（无有值或空串）的任务归入 {@code group_key=null} 桶。
+     *
+     * @param planId   计划主键
+     * @param f        筛选条件
+     * @param fieldKey 自定义字段列键
+     * @param keyword  关键词
+     * @param cf       自定义字段筛选
+     * @return 分组聚合行
+     */
+    List<GroupRow> groupCustomPage(@Param("planId") Long planId,
+                                   @Param("f") com.bank.cutplan.task.domain.query.TaskQueryCriteria.Filters f,
+                                   @Param("fieldKey") String fieldKey,
+                                   @Param("keyword") String keyword,
+                                   @Param("cf") com.bank.cutplan.task.domain.query.TaskQueryCriteria.CustomFieldFilter cf);
+
     List<TaskRow> findSubtree(@Param("planId") Long planId, @Param("prefix") String prefix);
 
     String findWbsCode(@Param("id") Long id);

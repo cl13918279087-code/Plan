@@ -80,11 +80,37 @@ public class TaskPageQueryService {
             throw new BusinessException(ErrorCode.E20002);
         }
         planRepo.findById(planId).orElseThrow(() -> new BusinessException(ErrorCode.E20002));
-        if (groupBy == null) {
+        if (groupBy == null || groupBy.column() == null) {
+            // CUSTOM_FIELD 没有固定列，走 groupsByCustomField；这里静默放行会把 null 拼进 SQL
             throw new BusinessException(ErrorCode.E10001);
         }
         TaskQueryCriteria q = criteria == null ? TaskQueryCriteria.unpaged() : criteria;
         return queryPort.groupBy(planId, q, groupBy);
+    }
+
+    /**
+     * 按自定义字段列分组小计（S-40，需求 4.17.3 第 4 维度）。
+     *
+     * <p>口径与 {@link #groups} 完全一致（基数 = 筛选后的全部任务，分页不影响），
+     * 只多一步：列键必须给且不超长。列键为空时不能默默退化成「不分组」——
+     * 页面会显示没有分组头，用户只会以为功能没生效。
+     *
+     * @param planId   计划主键；不存在抛 E20002
+     * @param criteria 筛选条件（null 视为不限）；排序与分页被忽略
+     * @param fieldKey 自定义字段列键（非空、≤ 50 字符，否则 E10001）
+     * @return 分组小计；未填该列的任务归入 {@code key=null} 桶
+     */
+    public List<TaskGroup> groupsByCustomField(Long planId, TaskQueryCriteria criteria, String fieldKey) {
+        if (planId == null) {
+            throw new BusinessException(ErrorCode.E20002);
+        }
+        planRepo.findById(planId).orElseThrow(() -> new BusinessException(ErrorCode.E20002));
+        String key = fieldKey == null ? null : fieldKey.trim();
+        if (key == null || key.isEmpty() || key.length() > TaskQueryCriteria.CustomFieldFilter.MAX_KEY_LENGTH) {
+            throw new BusinessException(ErrorCode.E10001);
+        }
+        TaskQueryCriteria q = criteria == null ? TaskQueryCriteria.unpaged() : criteria;
+        return queryPort.groupByCustom(planId, q, key);
     }
 
     private static Integer pageOf(TaskQueryCriteria q) {

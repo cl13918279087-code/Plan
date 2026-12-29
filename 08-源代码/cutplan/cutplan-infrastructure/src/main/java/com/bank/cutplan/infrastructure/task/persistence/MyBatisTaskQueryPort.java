@@ -60,4 +60,22 @@ public class MyBatisTaskQueryPort implements TaskQueryPort {
         }
         return out;
     }
+
+    @Override
+    public List<TaskGroup> groupByCustom(long planId, TaskQueryCriteria query, String fieldKey) {
+        if (fieldKey == null || fieldKey.isBlank()) {
+            throw new IllegalArgumentException("自定义字段分组列键不能为空");
+        }
+        TaskQueryCriteria q = query == null ? TaskQueryCriteria.unpaged() : query;
+        List<TaskMapper.GroupRow> rows = mapper.groupCustomPage(planId, q.filters(), fieldKey,
+            q.keyword(), q.customField());
+        List<TaskGroup> out = new ArrayList<>(rows.size());
+        for (TaskMapper.GroupRow row : rows) {
+            out.add(TaskGroup.of(TaskGroup.GroupBy.CUSTOM_FIELD, row.groupKey,
+                row.cnt == null ? 0 : row.cnt,
+                row.durationSum == null ? 0L : row.durationSum,
+                row.weightedSum == null ? 0L : row.weightedSum));
+        }
+        return out;
+    }
 }

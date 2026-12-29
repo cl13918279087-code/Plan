@@ -92,13 +92,15 @@ public class TaskController {
         }
         TaskQueryCriteria criteria = TaskListQueryParser.parse(params);
         // 先校验分组维度再取数：非法参数不该先打一次库再报错
-        TaskGroup.GroupBy groupBy = TaskListQueryParser.groupBy(params.get("groupBy"));
+        TaskListQueryParser.GroupSpec groupSpec = TaskListQueryParser.groupSpec(params);
         TaskPageQueryService.TaskPage page = pageQueryService.page(planId, criteria);
-        if (groupBy == null) {
+        if (groupSpec == null) {
             return ApiResponse.ok(page, TraceIdFilter.current());
         }
         // 小计与 total 同基数（筛选后的全部任务），分页只影响 items
-        List<TaskGroup> groups = pageQueryService.groups(planId, criteria, groupBy);
+        List<TaskGroup> groups = groupSpec.groupBy() == TaskGroup.GroupBy.CUSTOM_FIELD
+            ? pageQueryService.groupsByCustomField(planId, criteria, groupSpec.fieldKey())
+            : pageQueryService.groups(planId, criteria, groupSpec.groupBy());
         return ApiResponse.ok(new TaskPageQueryService.TaskPage(page.total(), page.page(),
             page.size(), page.items(), groups), TraceIdFilter.current());
     }

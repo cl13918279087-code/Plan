@@ -28,7 +28,7 @@ final class TaskListQueryParser {
     /** 认识的参数名（其余忽略，交给 Spring 的其他用途或前端缓存参数）。 */
     static final List<String> KNOWN = List.of("status", "ownerId", "stageId", "milestone",
         "timeLocked", "critical", "startFrom", "startTo", "deadlineFrom", "deadlineTo",
-        "keyword", "sort", "page", "size", "groupBy", "cfKey", "cfValue");
+        "keyword", "sort", "page", "size", "groupBy", "groupFieldKey", "cfKey", "cfValue");
 
     /** 关键词长度上限：与前端输入框 maxlength 同数量级，过长只会拖慢全表扫描。 */
     static final int KEYWORD_MAX = 100;
@@ -210,6 +210,45 @@ final class TaskListQueryParser {
         } catch (IllegalArgumentException ex) {
             throw bad("groupBy", raw);
         }
+    }
+
+    /**
+     * 分组规格（S-40，需求 4.17.3 第 4 维度）：{@code groupBy=stage|owner|status} 或
+     * {@code groupBy=customField&groupFieldKey=<列键>}。
+     *
+     * @param groupBy 分组维度
+     * @param fieldKey 自定义字段列键；非自定义维度恒为 null
+     */
+    record GroupSpec(TaskGroup.GroupBy groupBy, String fieldKey) {
+    }
+
+    /**
+     * 解析分组规格。
+     *
+     * <p>自定义字段维度要求在 {@code groupBy=customField}（大小写不敏感，也接受
+     * {@code custom}/{@code custom_field}）的同时给 {@code groupFieldKey}：
+     * 只给维度不给列键、或列键超长，一律 E10001——静默成「不分组」会让用户
+     * 以为分组功能没生效。
+     *
+     * @param params 全部查询参数
+     * @return 分组规格；未传 {@code groupBy} 返回 null
+     */
+    static GroupSpec groupSpec(Map<String, String> params) {
+        String raw = params == null ? null : params.get("groupBy");
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String norm = raw.trim().toUpperCase(Locale.ROOT);
+        if ("CUSTOM".equals(norm) || "CUSTOM_FIELD".equals(norm) || "CUSTOMFIELD".equals(norm)) {
+            String key = params.get("groupFieldKey");
+            String trimmed = key == null ? null : key.trim();
+            if (trimmed == null || trimmed.isEmpty()
+                || trimmed.length() > TaskQueryCriteria.CustomFieldFilter.MAX_KEY_LENGTH) {
+                throw bad("groupFieldKey", key);
+            }
+            return new GroupSpec(TaskGroup.GroupBy.CUSTOM_FIELD, trimmed);
+        }
+        return new GroupSpec(groupBy(raw), null);
     }
 
     /**

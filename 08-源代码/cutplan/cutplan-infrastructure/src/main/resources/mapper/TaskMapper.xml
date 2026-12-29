@@ -197,6 +197,28 @@
     ORDER BY count(1) DESC, group_key ASC NULLS LAST
   </select>
 
+  <!--
+    按自定义字段列分组小计（S-40，需求 4.17.3 第 4 维度）。
+    列键只作绑定参数（values ->> #{fieldKey}），不拼进 SQL；
+    task_custom_value 以 task_pk 为主键（一任务至多一行），LEFT JOIN 不会放大条数，
+    且用 LEFT 才能让「未填该列」的任务留在结果里（归入 group_key IS NULL 的未设置桶）。
+    空串与 NULL 归并：新建列后常存空串，分两个桶会让用户看到两个「未设置」。
+  -->
+  <select id="groupCustomPage" resultMap="GroupRowMap">
+    SELECT NULLIF(v.values ->> #{fieldKey}, '') AS group_key,
+           count(1) AS cnt,
+           coalesce(sum(task.duration_minutes), 0) AS duration_sum,
+           coalesce(sum(task.duration_minutes::bigint * task.progress), 0) AS weighted_sum
+    FROM task
+    LEFT JOIN task_custom_value v ON v.task_pk = task.id
+    WHERE task.plan_id = #{planId} <include refid="notDeleted"/>
+    <include refid="pageFilter"/>
+    <!-- 按序位置分组（GROUP BY 1）：PG 不会把两个独立占位符的同一表达式当成相等，
+         重写一遍 NULLIF(v.values ->> #{fieldKey}, '') 会报 must appear in GROUP BY。 -->
+    GROUP BY 1
+    ORDER BY count(1) DESC, group_key ASC NULLS LAST
+  </select>
+
   <!-- 按主键批量取（重算应用前做版本校验）：一次 IN 查询代替 N 次 findById -->
   <select id="findByIds" resultMap="TaskRowMap">
     SELECT <include refid="cols"/> FROM task

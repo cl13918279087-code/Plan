@@ -205,6 +205,42 @@ class TaskPageQueryIT {
         assertThat(out).extracting(TaskGroup::count).containsExactly(3, 3);
     }
 
+    @Test
+    @DisplayName("S-40 自定义字段分组：按列值分桶、空串与未填同归 null 桶、筛选同时生效、不存在的列键单桶而非空表")
+    void 自定义字段分组() throws Exception {
+        seedTwelve();
+        String p = String.valueOf(planId);
+        sql("INSERT INTO task_custom_value (task_pk, plan_id, values) SELECT id, plan_id,"
+            + " '{\"cf_region\":\"华东\"}'::jsonb FROM task WHERE plan_id = " + p
+            + " AND sort_no IN (1, 2, 3)");
+        sql("INSERT INTO task_custom_value (task_pk, plan_id, values) SELECT id, plan_id,"
+            + " '{\"cf_region\":\"华北\"}'::jsonb FROM task WHERE plan_id = " + p
+            + " AND sort_no IN (4, 5)");
+        sql("INSERT INTO task_custom_value (task_pk, plan_id, values) SELECT id, plan_id,"
+            + " '{\"cf_region\":\"\"}'::jsonb FROM task WHERE plan_id = " + p
+            + " AND sort_no = 6");
+        session.clearCache();
+
+        List<TaskGroup> out = queryPort.groupByCustom(planId, TaskQueryCriteria.unpaged(), "cf_region");
+
+        assertThat(out).extracting(TaskGroup::key).as("未填/空串合一个 null 桶，否则会出两个「未设置」")
+            .containsExactly(null, "华东", "华北");
+        assertThat(out).extracting(TaskGroup::count).containsExactly(7, 3, 2);
+        assertThat(out).extracting(TaskGroup::groupBy).containsOnly(TaskGroup.GroupBy.CUSTOM_FIELD);
+        assertThat(out.stream().mapToInt(TaskGroup::count).sum()).as("基数与 total 同口径：全部 12 条")
+            .isEqualTo(12);
+
+        List<TaskGroup> filtered = queryPort.groupByCustom(planId,
+            new TaskQueryCriteria(TaskQueryCriteria.Filters.ofOwner(7L), null, null), "cf_region");
+        assertThat(filtered).as("负人=7 时：空串/未填 4 条，华东 1（sort 2），华北 1（sort 4）")
+            .extracting(TaskGroup::count).containsExactly(4, 1, 1);
+
+        List<TaskGroup> missing = queryPort.groupByCustom(planId, TaskQueryCriteria.unpaged(), "cf_nope");
+        assertThat(missing).as("列键不存在时全部归 null 一个桶，而不是空表")
+            .hasSize(1);
+        assertThat(missing.get(0).count()).isEqualTo(12);
+    }
+
     private static List<Long> pks(List<Task> tasks) {
         List<Long> out = new ArrayList<>();
         for (Task t : tasks) {

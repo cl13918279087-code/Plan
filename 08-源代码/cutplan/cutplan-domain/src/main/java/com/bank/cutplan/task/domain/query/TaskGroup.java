@@ -43,11 +43,19 @@ public record TaskGroup(GroupBy groupBy, String key, int count,
         return new TaskGroup(groupBy, key, count, durationSum, pct);
     }
 
-    /** 分组维度白名单：枚举名对外（Web 参数），列名对内（SQL 拼接）。 */
+    /**
+     * 分组维度白名单：枚举名对外（Web 参数），列名对内（SQL 拼接）。
+     *
+     * <p>{@code CUSTOM_FIELD}（切片 S-40，需求 4.17.3 第 4 维度）没有固定列：分组键是
+     * 自定义字段列键，必须由调用方另行传入（{@link TaskQueryPort#groupByCustom}）。
+     * 这里不给它列名，是为了让「拿 column() 直接拼 SQL」的路径在自定义字段上失效——
+     * 拼进用户传来的列键才是真事故。
+     */
     public enum GroupBy {
         STAGE("stage_id"),
         OWNER("owner_id"),
-        STATUS("status");
+        STATUS("status"),
+        CUSTOM_FIELD(null);
 
         private final String column;
 
@@ -55,7 +63,11 @@ public record TaskGroup(GroupBy groupBy, String key, int count,
             this.column = column;
         }
 
-        /** 列名（仅白名单值，可直接进 SQL GROUP BY）。 */
+        /**
+         * 列名（仅白名单值，可直接进 SQL GROUP BY）。
+         *
+         * @return 列名；{@link #CUSTOM_FIELD} 返回 null（须走 {@code groupByCustom}）
+         */
         public String column() {
             return column;
         }

@@ -210,6 +210,46 @@ class TaskPageQueryServiceTest {
         assertThat(port.calls).isZero();
     }
 
+    @Test
+    @DisplayName("自定义字段分组：列键去空白后下推，不静默回落成不分组；超长/空列键 E10001 且不打库")
+    void groupsByCustomField() {
+        java.util.List<com.bank.cutplan.task.domain.query.TaskGroup> out =
+            service.groupsByCustomField(PLAN_ID, TaskQueryCriteria.unpaged(), "  cf_region  ");
+
+        assertThat(out).hasSize(1);
+        assertThat(port.lastGroupBy)
+            .isEqualTo(com.bank.cutplan.task.domain.query.TaskGroup.GroupBy.CUSTOM_FIELD);
+        assertThat(port.lastFieldKey).as("列键首尾空白必须去掉，否则 SQL 取不到值").isEqualTo("cf_region");
+
+        int before = port.calls;
+        assertThatThrownBy(() -> service.groupsByCustomField(PLAN_ID, TaskQueryCriteria.unpaged(), "  "))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E10001);
+        assertThatThrownBy(() -> service.groupsByCustomField(PLAN_ID, TaskQueryCriteria.unpaged(), null))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E10001);
+        assertThatThrownBy(() -> service.groupsByCustomField(PLAN_ID, TaskQueryCriteria.unpaged(),
+            "x".repeat(com.bank.cutplan.task.domain.query.TaskQueryCriteria.CustomFieldFilter
+                .MAX_KEY_LENGTH + 1)))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E10001);
+        assertThat(port.calls).as("非法列键不能先打一次库").isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("分组：CUSTOM_FIELD 不能走 groups（无固定列），否则 null 会被拼进 SQL")
+    void groupsRejectsCustomFieldWithoutKey() {
+        assertThatThrownBy(() -> service.groups(PLAN_ID, TaskQueryCriteria.unpaged(),
+            com.bank.cutplan.task.domain.query.TaskGroup.GroupBy.CUSTOM_FIELD))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E10001);
+        assertThat(port.calls).isZero();
+    }
+
     /** 记录型端口替身：记住最后一次条件与调用次数。 */
     private static final class RecordingQueryPort implements TaskQueryPort {
 
@@ -217,6 +257,7 @@ class TaskPageQueryServiceTest {
         private int count;
         private TaskQueryCriteria lastQuery;
         private com.bank.cutplan.task.domain.query.TaskGroup.GroupBy lastGroupBy;
+        private String lastFieldKey;
         private final List<com.bank.cutplan.task.domain.query.TaskGroup> groups = List.of(
             com.bank.cutplan.task.domain.query.TaskGroup.of(
                 com.bank.cutplan.task.domain.query.TaskGroup.GroupBy.OWNER, "7", 2, 120, 180));
@@ -243,6 +284,16 @@ class TaskPageQueryServiceTest {
                 com.bank.cutplan.task.domain.query.TaskGroup.GroupBy groupBy) {
             lastQuery = query;
             lastGroupBy = groupBy;
+            calls++;
+            return groups;
+        }
+
+        @Override
+        public List<com.bank.cutplan.task.domain.query.TaskGroup> groupByCustom(long planId,
+                TaskQueryCriteria query, String fieldKey) {
+            lastQuery = query;
+            lastFieldKey = fieldKey;
+            lastGroupBy = com.bank.cutplan.task.domain.query.TaskGroup.GroupBy.CUSTOM_FIELD;
             calls++;
             return groups;
         }

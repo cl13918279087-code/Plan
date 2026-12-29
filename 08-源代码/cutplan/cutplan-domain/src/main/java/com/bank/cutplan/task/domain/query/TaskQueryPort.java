@@ -43,4 +43,23 @@ public interface TaskQueryPort {
      * @return 分组小计；无任务时为空表
      */
     List<TaskGroup> groupBy(long planId, TaskQueryCriteria query, TaskGroup.GroupBy groupBy);
+
+    /**
+     * 按自定义字段列分组小计（S-40，需求 4.17.3 第 4 维度）。
+     *
+     * <p>为什么另开方法而不是给 {@link #groupBy} 加参数：{@code stage/owner/status} 的列名
+     * 来自枚举白名单，可拼进 SQL；自定义字段的列键是用户输入，只能作为 jsonb 取值参数
+     * （{@code values ->> #{key}}）。混在一条 SQL 里，白名单这道防线就会被磨掉。
+     *
+     * <p>默认实现直接抛：新增抽象方法会让所有假仓储当场编译失败，而这类“忘了实现”
+     * 一旦被默认成“返空表”，页面会显示「没有分组」而不是报错。
+     *
+     * @param planId   计划主键
+     * @param query    只取其中的 filters
+     * @param fieldKey 自定义字段列键（非空、≤ {@code CustomFieldFilter.MAX_KEY_LENGTH}）
+     * @return 分组小计；未填该列的任务归入 {@code key=null} 的「未设置」桶
+     */
+    default List<TaskGroup> groupByCustom(long planId, TaskQueryCriteria query, String fieldKey) {
+        throw new UnsupportedOperationException("自定义字段分组未实现");
+    }
 }
