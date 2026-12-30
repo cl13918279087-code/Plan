@@ -79,7 +79,8 @@ describe('ImportDialog', () => {
       ...PREVIEW_OK,
       errorRows: 1,
       errorCount: 1,
-      errors: [{ row: 12, column: '工期', message: '不是数字' }],
+      // 服务端 ImportRowError.column 给的是字段键，不是中文列名（旧夹具写「工期」把缺陷遮成正常）
+      errors: [{ row: 12, column: 'duration_minutes', message: '工期不能为负数' }],
     })
     const wrapper = mountDialog()
     await pickFile(wrapper)
@@ -89,7 +90,33 @@ describe('ImportDialog', () => {
     expect(wrapper.get('[data-test="import-apply"]').attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('12')
     expect(wrapper.text()).toContain('工期')
-    expect(wrapper.text()).toContain('不是数字')
+    expect(wrapper.text()).toContain('工期不能为负数')
+    // 列名要跟用户在 Excel 里看到的表头一致，不能把内部键名摆给用户
+    const cells = wrapper.findAll('[data-test="import-preview"] tbody tr td')
+    expect(cells[1].text()).toBe('工期')
+    expect(wrapper.text()).not.toContain('duration_minutes')
+  })
+
+  it('整行问题与未登记的列键：整行给中文、未知键原样、空列给「—」', async () => {
+    uploadImport.mockResolvedValue({
+      ...PREVIEW_OK,
+      errorRows: 3,
+      errorCount: 3,
+      errors: [
+        { row: 3, column: 'row', message: 'plan_start：无法解析为时间' },
+        { row: 4, column: 'new_field_key', message: '未登记字段' },
+        { row: 5, column: '', message: '列名为空' },
+      ],
+    })
+    const wrapper = mountDialog()
+    await pickFile(wrapper)
+    await wrapper.get('[data-test="import-upload"]').trigger('click')
+    await flushPromises()
+
+    const rows = wrapper.findAll('[data-test="import-preview"] tbody tr')
+    expect(rows[0].findAll('td')[1].text()).toBe('整行')
+    expect(rows[1].findAll('td')[1].text()).toBe('new_field_key')
+    expect(rows[2].findAll('td')[1].text()).toBe('—')
   })
 
   it('应用时带预览令牌与 confirmed，并把结果抛给父级', async () => {

@@ -17,6 +17,7 @@ import {
   type ImportPreview,
   type ImportStrategy,
 } from '@/api/io'
+import { importColumnLabel } from '@/utils/importView'
 
 const props = defineProps<{ planId: number }>()
 
@@ -149,7 +150,7 @@ async function doApply(): Promise<void> {
           </thead>
           <tbody>
             <tr v-for="(err, idx) in preview.errors" :key="idx">
-              <td>{{ err.row }}</td><td>{{ err.column }}</td><td>{{ err.message }}</td>
+              <td>{{ err.row }}</td><td>{{ importColumnLabel(err.column) }}</td><td>{{ err.message }}</td>
             </tr>
           </tbody>
         </table>
