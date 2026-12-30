@@ -74,6 +74,22 @@ export function operatorLabel(
   return name ? `操作人 ${name}` : `操作人 #${operatorId}`
 }
 
+/**
+ * 表格里的一格「人名」：查到姓名显姓名，查不到回落 `#编号`（编号才是真标识，不能把这一格留空）。
+ *
+ * <p>与 `operatorLabel` 的区别是不带「操作人」前缀——列头已经写着发布人了。
+ */
+export function personLabel(
+  userId: number | null | undefined,
+  names?: NameMap | null,
+): string {
+  if (userId === null || userId === undefined) {
+    return '—'
+  }
+  const name = names ? names[userId] : undefined
+  return name || `#${userId}`
+}
+
 /** 改名提交前的本地校验：返回空串＝可提交，否则是给用户看的原因。 */
 export function renameError(raw: string | null | undefined): string {
   const name = (raw ?? '').trim()

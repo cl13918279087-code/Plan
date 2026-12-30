@@ -15,6 +15,8 @@ import {
   revokeBaseline,
   type BaselineSummary,
 } from '@/api/baseline'
+import { fetchUserNames } from '@/api/user'
+import { personLabel, type NameMap } from '@/utils/userView'
 
 const props = defineProps<{ planId: number }>()
 
@@ -32,6 +34,10 @@ const revokingId = ref<number | null>(null)
 const revokeReason = ref('')
 const error = ref('')
 const notice = ref('')
+/** 发布人编号 → 姓名（S-67）：取不到就回落 `#编号`，取名接口挂了不让整个面板报错。 */
+const names = ref<NameMap>({})
+/** 取数序号：晚到的旧响应（已重新 load 过）必须丢弃，否则会把上一份名单的姓名挂到新行上。 */
+let seq = 0
 
 onMounted(load)
 
@@ -44,14 +50,50 @@ function showTime(raw: string | null): string {
 }
 
 async function load(): Promise<void> {
+  const mine = ++seq
   loading.value = true
   error.value = ''
   try {
-    baselines.value = await listBaselines(props.planId)
+    const rows = await listBaselines(props.planId)
+    if (mine !== seq) {
+      return
+    }
+    baselines.value = rows
+    void loadNames(rows, mine)
   } catch (e) {
+    if (mine !== seq) {
+      return
+    }
     error.value = e instanceof Error ? e.message : '读取基线失败'
   } finally {
-    loading.value = false
+    if (mine === seq) {
+      loading.value = false
+    }
+  }
+}
+
+/**
+ * 取发布人姓名（S-67）。
+ *
+ * <p>失败静默回落编号：发布人是「谁做的这条基线」的锦上添花，不能因为取名接口挂了
+ * 就把基线列表整块报错挡住（撤销按钮也跟着没了）。
+ */
+async function loadNames(rows: BaselineSummary[], mine: number): Promise<void> {
+  const ids = rows.map((r) => r.publishedBy)
+  if (ids.every((id) => id === null || id === undefined)) {
+    return
+  }
+  try {
+    const got = await fetchUserNames(ids)
+    if (mine !== seq) {
+      return
+    }
+    names.value = got
+  } catch {
+    if (mine !== seq) {
+      return
+    }
+    names.value = {}
   }
 }
 
@@ -156,7 +198,7 @@ async function confirmRevoke(): Promise<void> {
                 {{ item.status === 'ACTIVE' ? '生效中' : '已撤销' }}
               </span>
             </td>
-            <td>{{ item.publishedBy }}</td>
+            <td data-test="baseline-publisher">{{ personLabel(item.publishedBy, names) }}</td>
             <td>{{ showTime(item.publishedAt) }}</td>
             <td>
               <button
