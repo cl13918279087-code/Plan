@@ -16,10 +16,21 @@ describe('actualView', () => {
   })
 
   it('状态或进度任一说已完成就都禁用（不能只信 progress）', () => {
-    expect(actualActions({ status: 'FINISHED', progress: 0 }))
+    // 状态值必须是后端 TaskStatus 真枚举值 DONE（S-70：原夹具写的是不存在的 FINISHED，把缺陷遮住了）
+    expect(actualActions({ status: 'DONE', progress: 0 }))
       .toEqual({ canStart: false, canFinish: false })
     expect(actualActions({ status: 'IN_PROGRESS', progress: 100 }))
       .toEqual({ canStart: false, canFinish: false })
+  })
+
+  it('DONE 但进度未到 100 仍两键禁用（旧缺陷：FINISHED 永不命中，界面放行必撞 E30229）', () => {
+    expect(actualActions({ status: 'DONE', progress: 60 }))
+      .toEqual({ canStart: false, canFinish: false })
+  })
+
+  it('已取消任务只禁「完成」（后端 E10001 直拒），「开始」不替服务端加严', () => {
+    expect(actualActions({ status: 'CANCELLED', progress: 0 }))
+      .toEqual({ canStart: true, canFinish: false })
   })
 
   it('空白原因（含全空格）不通过', () => {

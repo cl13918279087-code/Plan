@@ -23,17 +23,25 @@ export interface ActualActions {
  *
  * <p>不能只看 progress：里程碑达成与状态机推进可能只动其中一个，
  * 只看一边会让「已完成」的任务仍显示可打点，点了必被 E30229 挡回来。
+ * 状态值只认后端 `TaskStatus` 的 `DONE`（S-70 修正：原写 `FINISHED`，
+ * 该值不在枚举里、永远不成立，等于只看 progress）。
  * 注意：这里不对「开始」做去重禁用（重复点开始由服务端按既有语义处理）；
  * 已打点的时间由 `actualTimeText` 显示在按钮下方（S-33 起 VO 已透出）。
  */
 function isFinished(state: ActualState): boolean {
-  return state.status === 'FINISHED' || state.progress >= 100
+  return state.status === 'DONE' || state.progress >= 100
 }
 
-/** 「开始 / 完成」按钮可点性（汇总任务由服务端 E30204 挡，不在前端猜）。 */
+/**
+ * 「开始 / 完成」按钮可点性（汇总任务由服务端 E30204 挡，不在前端猜）。
+ *
+ * <p>「完成」对已取消任务也禁用：后端 `recordActualFinish` 对 `CANCELLED`
+ * 直接抛 E10001（「已取消的任务不能记录实际完成」），点了必错；
+ * 「开始」后端不拦已取消，故只禁「完成」，不替服务端加严。
+ */
 export function actualActions(state: ActualState): ActualActions {
   const finished = isFinished(state)
-  return { canStart: !finished, canFinish: !finished }
+  return { canStart: !finished, canFinish: !finished && state.status !== 'CANCELLED' }
 }
 
 /**

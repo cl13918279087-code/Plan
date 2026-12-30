@@ -196,7 +196,7 @@ describe('TaskDrawer', () => {
   })
 
   it('已完成任务显示二次确认勾选框（改时间需确认，E30208）', () => {
-    seed([task({ progress: 100, status: 'FINISHED' })])
+    seed([task({ progress: 100, status: 'DONE' })])
     const wrapper = mountDrawer()
 
     expect(wrapper.find('[data-test="confirm-finished"]').exists()).toBe(true)
@@ -341,7 +341,7 @@ describe('TaskDrawer', () => {
     const started = new Date('2026-12-20T01:30:00.000Z')
     const finished = new Date('2026-12-20T03:00:00.000Z')
     seed([task({
-      status: 'FINISHED', progress: 100,
+      status: 'DONE', progress: 100,
       actualStart: started.toISOString(), actualFinish: finished.toISOString(),
     })])
     const wrapper = mountDrawer()
@@ -375,8 +375,18 @@ describe('TaskDrawer', () => {
       .toBe('')
   })
 
+  it('状态 DONE 而进度未到 100：两个打点按钮同样禁用（S-70）', () => {
+    seed([task({ status: 'DONE', progress: 40 })])
+    const wrapper = mountDrawer()
+
+    expect((wrapper.find('[data-test="actual-start"]').element as HTMLButtonElement).disabled)
+      .toBe(true)
+    expect((wrapper.find('[data-test="actual-finish"]').element as HTMLButtonElement).disabled)
+      .toBe(true)
+  })
+
   it('已完成任务两个打点按钮都禁用', () => {
-    seed([task({ status: 'FINISHED', progress: 100 })])
+    seed([task({ status: 'DONE', progress: 100 })])
     const wrapper = mountDrawer()
 
     expect((wrapper.find('[data-test="actual-start"]').element as HTMLButtonElement).disabled)
