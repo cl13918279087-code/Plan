@@ -9,9 +9,11 @@
  * <p>令牌只有 3 分钟、且与 changeSet 绑定：过期就重新打开，不自动重试。
  * 自动重试会跳过一次用户确认——那正是这个弹窗存在的理由。
  */
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { PreviewExpiredError } from '@/api/client'
 import { executeUndo, previewUndo } from '@/api/schedule'
+import { fetchUserNames } from '@/api/user'
+import { operatorLabel, type NameMap } from '@/utils/userView'
 import type { UndoPreviewVO, UndoResultVO } from '@/types'
 
 const props = defineProps<{ planId: number }>()
@@ -22,6 +24,8 @@ const emit = defineEmits<{
 }>()
 
 const preview = ref<UndoPreviewVO | null>(null)
+/** 操作人编号 → 姓名（S-68）：取不到回落 `操作人 #编号`，取名接口挂了不拖住预览。 */
+const names = ref<NameMap>({})
 const loading = ref(false)
 const submitting = ref(false)
 const done = ref<UndoResultVO | null>(null)
@@ -38,12 +42,35 @@ function showTime(raw: string): string {
 
 onMounted(load)
 
+/** 元信息行里的操作人（「操作人 张三」/「操作人 #5001」/ 无操作人空串）。 */
+const operatorText = computed(() => operatorLabel(preview.value?.operatorId, names.value))
+
+/**
+ * 取操作人姓名（S-68）。
+ *
+ * <p>**不 await**：姓名是锦上添花，不能因为取名接口慢或挂了就把「谁的哪一步」
+ * 这一步代价挡在门外（确认按钮随预览一起就绪）。失败静默回落 `操作人 #编号`。
+ */
+async function loadNames(operatorId: number | null | undefined): Promise<void> {
+  if (operatorId === null || operatorId === undefined) {
+    return
+  }
+  try {
+    names.value = await fetchUserNames([operatorId])
+  } catch {
+    names.value = {}
+  }
+}
+
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   done.value = null
+  names.value = {}
   try {
-    preview.value = await previewUndo(props.planId)
+    const got = await previewUndo(props.planId)
+    preview.value = got
+    void loadNames(got.operatorId)
   } catch (e) {
     preview.value = null
     // 「没有可撤销的变更」是正常状态：后端原话已足够清楚，不另编一套文案。
@@ -92,7 +119,7 @@ async function confirm(): Promise<void> {
           将回退 <b>{{ preview.cause }}</b>：{{ preview.summary }}
         </p>
         <p class="muted" data-test="undo-meta">
-          操作人 {{ preview.operatorId }} · {{ showTime(preview.operatedAt) }}
+          <template v-if="operatorText">{{ operatorText }} · </template>{{ showTime(preview.operatedAt) }}
           · 影响 {{ preview.affectedCount }} 个任务
         </p>
         <p v-if="preview.interveningCount > 0" class="warn" data-test="undo-intervening">

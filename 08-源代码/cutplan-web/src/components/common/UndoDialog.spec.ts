@@ -12,10 +12,15 @@ import { PreviewExpiredError } from '@/api/client'
 
 const previewUndo = vi.fn()
 const executeUndo = vi.fn()
+const fetchUserNames = vi.fn()
 
 vi.mock('@/api/schedule', () => ({
   previewUndo: (...args: unknown[]) => previewUndo(...args),
   executeUndo: (...args: unknown[]) => executeUndo(...args),
+}))
+
+vi.mock('@/api/user', () => ({
+  fetchUserNames: (...args: unknown[]) => fetchUserNames(...args),
 }))
 
 function preview(extra: Record<string, unknown> = {}) {
@@ -43,6 +48,8 @@ async function mountDialog() {
 describe('UndoDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    // 默认：查不到姓名 → 回落 `操作人 #编号`（各用例需要显姓名时自行覆写）
+    fetchUserNames.mockResolvedValue({})
   })
 
   it('打开即展示操作人、摘要与影响范围', async () => {
@@ -109,5 +116,50 @@ describe('UndoDialog', () => {
     expect(previewUndo).toHaveBeenCalledTimes(1)
     expect(wrapper.get('[data-test="undo-confirm"]').attributes('disabled')).toBeDefined()
     expect(wrapper.emitted('undone')).toBeUndefined()
+  })
+
+  it('查得到姓名时元信息行显姓名而不是裸编号（并只拿这一个编号去取）', async () => {
+    previewUndo.mockResolvedValue(preview())
+    fetchUserNames.mockResolvedValue({ 5001: '张三' })
+
+    const wrapper = await mountDialog()
+
+    const meta = wrapper.get('[data-test="undo-meta"]').text()
+    expect(meta).toContain('操作人 张三')
+    expect(meta).not.toContain('5001')
+    // 取一次、只带这一个编号（多带就白查，带脏编号会让整批 E10001）
+    expect(fetchUserNames).toHaveBeenCalledTimes(1)
+    expect(fetchUserNames).toHaveBeenCalledWith([5001])
+  })
+
+  it('取名接口挂了静默回落 `操作人 #编号`，回退照常可确认', async () => {
+    previewUndo.mockResolvedValue(preview())
+    fetchUserNames.mockRejectedValue(new Error('E10004 服务暂不可用'))
+    executeUndo.mockResolvedValue({
+      undoChangeSetId: 92, undoneChangeSetId: 91, affectedTaskCount: 4, affectedItemCount: 1,
+    })
+
+    const wrapper = await mountDialog()
+
+    // 不能让取名失败把整个预览变成错误态（那样「谁的哪一步」就看不见了）
+    expect(wrapper.find('[data-test="undo-error"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="undo-meta"]').text()).toContain('操作人 #5001')
+    expect(wrapper.get('[data-test="undo-confirm"]').attributes('disabled')).toBeUndefined()
+
+    await wrapper.get('[data-test="undo-confirm"]').trigger('click')
+    await flushPromises()
+    expect(executeUndo).toHaveBeenCalledWith(7, 'tok-undo', 91, true)
+    expect(wrapper.get('[data-test="undo-result"]').text()).toContain('4 个任务')
+  })
+
+  it('取名还没返回时预览与确认已就绪（不被取名接口拖住）', async () => {
+    previewUndo.mockResolvedValue(preview())
+    fetchUserNames.mockReturnValue(new Promise(() => {}))
+
+    const wrapper = await mountDialog()
+
+    expect(wrapper.get('[data-test="undo-meta"]').text()).toContain('操作人 #5001')
+    expect(wrapper.get('[data-test="undo-confirm"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('[data-test="undo-preview"]').exists()).toBe(true)
   })
 })
