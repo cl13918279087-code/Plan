@@ -5,6 +5,7 @@ import com.bank.cutplan.schedule.domain.model.ScheduleResult.ConflictType;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult.ScheduleConflict;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult.ScheduleWarning;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult.TaskShift;
+import com.bank.cutplan.task.domain.model.ConstraintType;
 import com.bank.cutplan.task.domain.model.Dependency;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TimeRange;
@@ -171,6 +172,16 @@ public final class Scheduler {
         }
         for (String detail : constraints.violations(task, after)) {
             warnings.add(new ScheduleWarning(pass.graph.pkAt(i), WARN_CONSTRAINT_VIOLATED, detail));
+        }
+        // MSO「必须开始于」把任务硬按到约束日：若该日早于前置要求，排出的开始早于前置完成
+        // 却一片安静（需求 4.4.6 时序冲突、4.4.2 冲突应告警而非静默覆盖）→ 只告警不改排程
+        if (task.constraintType() == ConstraintType.MSO) {
+            Instant required = clock.alignStart(earliest.start(), task.calendarId());
+            if (start.isBefore(required)) {
+                warnings.add(new ScheduleWarning(pass.graph.pkAt(i), WARN_CONSTRAINT_VIOLATED,
+                    "必须开始于约束把开始排到 " + start + "，早于前置要求的 " + required
+                        + "（" + Duration.between(start, required).toMinutes() + " 分钟）"));
+            }
         }
     }
 

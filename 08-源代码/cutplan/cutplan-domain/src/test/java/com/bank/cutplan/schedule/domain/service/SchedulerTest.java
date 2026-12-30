@@ -6,6 +6,7 @@ import com.bank.cutplan.plan.domain.PlanCalendar;
 import com.bank.cutplan.plan.domain.WorkPeriod;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult;
 import com.bank.cutplan.schedule.domain.model.ScheduleResult.TaskShift;
+import com.bank.cutplan.schedule.domain.model.ScheduleResult.ScheduleWarning;
 import com.bank.cutplan.task.domain.model.ChangeCause;
 import com.bank.cutplan.task.domain.model.ConstraintType;
 import com.bank.cutplan.task.domain.model.DepType;
@@ -360,6 +361,41 @@ class SchedulerTest {
         assertThat(after(result, 2).start()).isEqualTo(Instant.parse("2026-12-20T10:30:00Z"));
         assertThat(result.warnings()).hasSize(1);
         assertThat(result.warnings().get(0).code()).isEqualTo(Scheduler.WARN_CONSTRAINT_VIOLATED);
+    }
+
+    @Test
+    @DisplayName("MSO 约束日早于前置要求：告警但排程仍按约束日（G-77-1）")
+    void msoBeforePredecessorWarns() {
+        Task a = task(1, "2026-12-20T09:00:00Z", "2026-12-20T10:30:00Z");
+        Task b = task(2, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        b.changeConstraint(ConstraintType.MSO, Instant.parse("2026-12-20T09:00:00Z"));
+        ScheduleResult result = runWithPolicy(
+            new ConstraintResolver(WorkingTimeCalculator.continuous()), a, b, List.of(1L));
+
+        // 仍按 MSO 排到约束日（只告警不改排），但必须出告警且写明早 90 分钟
+        assertThat(after(result, 2).start()).isEqualTo(Instant.parse("2026-12-20T09:00:00Z"));
+        assertThat(result.warnings()).hasSize(1);
+        assertThat(result.warnings().get(0).code()).isEqualTo(Scheduler.WARN_CONSTRAINT_VIOLATED);
+        assertThat(result.warnings().get(0).detail()).contains("早于前置要求").contains("90 分钟");
+    }
+
+    @Test
+    @DisplayName("MSO 约束日早于计划开始：被抬到计划开始并告警，不再静默改约束（G-77-1）")
+    void msoBeforeProjectStartWarns() {
+        Task a = task(1, "2026-12-20T09:00:00Z", "2026-12-20T10:30:00Z");
+        Task b = task(2, "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z");
+        b.changeConstraint(ConstraintType.MSO, Instant.parse("2026-12-19T09:00:00Z"));
+        ScheduleResult result = runWithPolicy(
+            new ConstraintResolver(WorkingTimeCalculator.continuous()), a, b, List.of(1L));
+
+        assertThat(after(result, 2).start()).isEqualTo(Instant.parse("2026-12-20T09:00:00Z"));
+        // 两条告警各自属实：① 完成比约束日晚 1440 分钟；② 被抬后仍早于前置要求 90 分钟
+        assertThat(result.warnings()).hasSize(2);
+        assertThat(result.warnings()).allMatch(
+            w -> w.code().equals(Scheduler.WARN_CONSTRAINT_VIOLATED));
+        assertThat(result.warnings()).extracting(ScheduleWarning::detail)
+            .anyMatch(d -> d.contains("晚 1440 分钟"))
+            .anyMatch(d -> d.contains("早于前置要求"));
     }
 
     @Test

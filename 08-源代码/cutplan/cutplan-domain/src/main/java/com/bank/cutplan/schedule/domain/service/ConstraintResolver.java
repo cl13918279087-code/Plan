@@ -47,17 +47,41 @@ public final class ConstraintResolver implements ConstraintPolicy {
 
     @Override
     public List<String> violations(Task task, TimeRange planned) {
-        if (task.constraintType() != ConstraintType.FNLT
-            || task.constraintDate() == null
-            || planned == null) {
+        ConstraintType type = task.constraintType();
+        if (type == null || task.constraintDate() == null || planned == null) {
             return List.of();
         }
-        Instant deadline = task.constraintDate();
-        if (!planned.finish().isAfter(deadline)) {
-            return List.of();
-        }
-        return List.of("不晚于完成约束为 " + deadline + "，当前排到 " + planned.finish()
-            + "，超出 " + Duration.between(deadline, planned.finish()).toMinutes() + " 分钟");
+        Instant date = task.constraintDate();
+        return switch (type) {
+            // FNLT：超过截止时刻才告警（原有口径，不动排程）
+            case FNLT -> {
+                if (!planned.finish().isAfter(date)) {
+                    yield List.of();
+                }
+                yield List.of("不晚于完成约束为 " + date + "，当前排到 " + planned.finish()
+                    + "，超出 " + Duration.between(date, planned.finish()).toMinutes() + " 分钟");
+            }
+            // MSO：约束要求「必须开始于」该日工作时刻，排出来却晚于它（典型：约束日早于前置
+            // 要求，或倒推早于计划开始被 notBeforeProject 抬起）→ 只告警，不改排程
+            case MSO -> {
+                Instant expected = clock.alignStart(date, task.calendarId());
+                if (!planned.start().isAfter(expected)) {
+                    yield List.of();
+                }
+                yield List.of("必须开始于约束为 " + expected + "，当前排到 " + planned.start()
+                    + "，晚 " + Duration.between(expected, planned.start()).toMinutes() + " 分钟");
+            }
+            // MFO：约束要求「必须完成于」该时刻，排出来却晚于它（典型：约束日早于计划开始）
+            case MFO -> {
+                if (!planned.finish().isAfter(date)) {
+                    yield List.of();
+                }
+                yield List.of("必须完成于约束为 " + date + "，当前排到 " + planned.finish()
+                    + "，晚 " + Duration.between(date, planned.finish()).toMinutes() + " 分钟");
+            }
+            // SNET/ASAP：只抬下界或自由排，不存在「被违反」的语义
+            case SNET, ASAP -> List.of();
+        };
     }
 
     /** SNET：取较晚者，再顺延到工作时刻。 */

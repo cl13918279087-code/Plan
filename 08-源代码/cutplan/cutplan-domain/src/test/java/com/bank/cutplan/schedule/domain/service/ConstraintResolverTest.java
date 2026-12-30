@@ -145,4 +145,43 @@ class ConstraintResolverTest {
 
         assertThat(resolver().violations(snET, planned)).isEmpty();
     }
+
+    @Test
+    @DisplayName("MSO 被抬到约束日之后：告警写明晚多少分钟（G-77-1）")
+    void msoLaterThanConstraintWarns() {
+        // 约束日早于计划开始，被 notBeforeProject 抬到计划开始 —— 不再「必须开始于」而无告警
+        Task t = task(1, 60, ConstraintType.MSO, at(21, 9, 0));
+        TimeRange planned = TimeRange.of(at(21, 12, 0), at(21, 13, 0));
+
+        assertThat(resolver().violations(t, planned)).hasSize(1);
+        assertThat(resolver().violations(t, planned).get(0)).contains("晚 180 分钟");
+    }
+
+    @Test
+    @DisplayName("MSO 正好落在约束日：没有告警")
+    void msoOnConstraintIsSilent() {
+        Task t = task(1, 60, ConstraintType.MSO, at(21, 10, 0));
+        TimeRange planned = TimeRange.of(at(21, 10, 0), at(21, 11, 0));
+
+        assertThat(resolver().violations(t, planned)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("MFO 完成晚于约束时刻：告警写明晚多少分钟（G-77-1）")
+    void mfoLaterThanConstraintWarns() {
+        Task t = task(1, 60, ConstraintType.MFO, at(21, 11, 0));
+        TimeRange planned = TimeRange.of(at(21, 10, 0), at(21, 11, 30));
+
+        assertThat(resolver().violations(t, planned)).hasSize(1);
+        assertThat(resolver().violations(t, planned).get(0)).contains("晚 30 分钟");
+    }
+
+    @Test
+    @DisplayName("MFO 按时完成：没有告警")
+    void mfoOnTimeIsSilent() {
+        Task t = task(1, 60, ConstraintType.MFO, at(21, 11, 0));
+        TimeRange planned = TimeRange.of(at(21, 10, 0), at(21, 11, 0));
+
+        assertThat(resolver().violations(t, planned)).isEmpty();
+    }
 }
