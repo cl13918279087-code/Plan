@@ -214,6 +214,31 @@ describe('FilterToolbar', () => {
     expect(server.mock.calls[0]![1]).toEqual({ cfKey: 'cutover_window' })
   })
 
+  it('状态下拉只列 TaskStatus 枚举五值：选受阻/已取消真的命中，不再有枚举外的「暂停」', async () => {
+    const store = useTaskStore()
+    const tasks = [
+      task({ taskPk: 1, name: '卡住的任务', status: 'BLOCKED' }),
+      task({ taskPk: 2, name: '撤掉的任务', status: 'CANCELLED' }),
+      task({ taskPk: 3, name: '正常任务', status: 'IN_PROGRESS' }),
+    ]
+    store.orderedPks = [1, 2, 3]
+    store.merge(tasks)
+    const wrapper = mount(FilterToolbar, { props: { planId: 7 } })
+    const select = wrapper.find('[data-test="filter-status"]')
+    const optionValues = select.findAll('option').map((o) => (o.element as HTMLOptionElement).value)
+    expect(optionValues).toEqual(['', 'NOT_STARTED', 'IN_PROGRESS', 'DONE', 'BLOCKED', 'CANCELLED'])
+    // 取值必须在后端 TaskStatus 里，否则服务端 TaskListQueryParser 直接报 E10001（选「暂停」必报）
+    expect(optionValues).not.toContain('PAUSED')
+
+    await select.setValue('BLOCKED')
+    await nextTick()
+    expect(store.flatRows).toEqual([1])
+
+    await select.setValue('CANCELLED')
+    await nextTick()
+    expect(store.flatRows).toEqual([2])
+  })
+
   it('自定义字段没有列定义时退回手填输入框', () => {
     seed()
     const wrapper = mount(FilterToolbar, { props: { planId: 7 } })

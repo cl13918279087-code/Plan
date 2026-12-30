@@ -138,7 +138,8 @@ function nextPage(): void {
         <option value="NOT_STARTED">未开始</option>
         <option value="IN_PROGRESS">进行中</option>
         <option value="DONE">已完成</option>
-        <option value="PAUSED">暂停</option>
+        <option value="BLOCKED">受阻</option>
+        <option value="CANCELLED">已取消</option>
       </select>
     </label>
     <label>
