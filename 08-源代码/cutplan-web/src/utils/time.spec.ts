@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useGanttStore } from '@/stores/ganttStore'
 import {
-  generateTicks, keepCenterTime, SCALES, SCALE_ORDER, snapToMinutes, zonedParts,
+  generateTicks, keepCenterTime, SCALES, SCALE_LABEL, SCALE_ORDER, scaleLabel, snapToMinutes, zonedParts,
   startOfZonedDay, startOfZonedWeek, startOfZonedMonth,
 } from '@/utils/time'
 
@@ -169,5 +169,22 @@ describe('吸附', () => {
     const t = Date.parse('2026-12-20T10:07:00+08:00')
     expect(snapToMinutes(t, 15) % (15 * 60000)).toBe(0)
     expect(snapToMinutes(t, 60) % (60 * 60000)).toBe(0)
+  })
+})
+
+describe('档位中文名（S-72）', () => {
+  it('五档都有中文名，不再把内部编码 L? 播给用户', () => {
+    expect(SCALE_ORDER.map(scaleLabel)).toEqual(['15 分钟', '小时', '日', '周', '月'])
+    // 档位表新增一档而忘给中文名时，这里会红（而不是界面静默出现 L6）
+    expect(Object.keys(SCALE_LABEL).sort()).toEqual(Object.keys(SCALES).sort())
+    for (const level of SCALE_ORDER) {
+      expect(scaleLabel(level)).not.toBe(level)
+      expect(scaleLabel(level).startsWith('L')).toBe(false)
+    }
+  })
+
+  it('未知档位原样返回，不猜成某一档', () => {
+    expect(scaleLabel('L6')).toBe('L6')
+    expect(scaleLabel('')).toBe('')
   })
 })

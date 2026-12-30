@@ -62,6 +62,26 @@ export const SCALES: Record<ScaleLevel, ScaleSpec> = {
 /** 由细到粗的档位顺序，用于「放大/缩小」按钮。 */
 export const SCALE_ORDER: ScaleLevel[] = ['L5', 'L4', 'L3', 'L2', 'L1']
 
+/**
+ * 档位给人看的名字（S-72）。
+ *
+ * <p>用户在工具条上看到的是「当前档位 L?」，`L1`~`L5` 是内部编码，读者无从
+ * 判断「一格代表多久」。按主刻度的自然语言命名（月 / 周 / 日 / 小时 / 15 分钟），
+ * 与 4.1 读图口径的五档说法一致；未知档位原样返回，不猜。
+ */
+export const SCALE_LABEL: Record<ScaleLevel, string> = {
+  L1: '月',
+  L2: '周',
+  L3: '日',
+  L4: '小时',
+  L5: '15 分钟',
+}
+
+/** 档位中文名：未知档位原样返回（不猜成某一档）。 */
+export function scaleLabel(level: string): string {
+  return SCALE_LABEL[level as ScaleLevel] ?? level
+}
+
 /** 默认时区：计划默认在 Asia/Shanghai（设计 §2.7）。 */
 export const DEFAULT_TIME_ZONE = 'Asia/Shanghai'
 

@@ -33,6 +33,7 @@ import { moveTask, updateTask } from '@/api/task'
 import { ApiError } from '@/api/client'
 import { downloadPlanPdf } from '@/api/pdf'
 import { describePdfExportError, pdfExportSavedText } from '@/utils/pdfExportView'
+import { scaleLabel } from '@/utils/time'
 import { useEditLock } from '@/composables/useEditLock'
 import { useFormulaValues } from '@/composables/useFormulaValues'
 import { useReschedule } from '@/composables/useReschedule'
@@ -522,7 +523,7 @@ function onConflictCancel(): void {
     <div class="toolbar">
       <button class="secondary" @click="ganttStore.zoomOut()">缩小</button>
       <button class="secondary" @click="ganttStore.zoomIn()">放大</button>
-      <span class="muted">当前档位 {{ ganttStore.scale }}
+      <span class="muted" data-test="scale-current">当前档位 {{ scaleLabel(ganttStore.scale) }}
         （{{ ganttStore.scaleSpec.pixelsPerHour }} 像素/小时）</span>
       <span class="muted">共 {{ taskStore.total }} 个任务，展开后 {{ taskStore.flatRows.length }} 行</span>
       <span v-if="committing" class="muted">处理中…</span>
