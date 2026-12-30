@@ -51,7 +51,19 @@ function fmt(iso: string): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
-const ROLE_TEXT: Record<string, string> = { EDITOR: '编辑', VIEWER: '查看' }
+/**
+ * 「我的角色」四种计划角色（PlanRole：OWNER/EDITOR/VIEWER/AUDITOR）。
+ *
+ * <p>只翻 EDITOR/VIEWER 是不够的：计划负责人看到的会是英文 `OWNER`，审计人看到 `AUDITOR`，
+ * 同一列里中英混排，用户会以为那是另一种东西（角色口径见手册 2.1：按 plan_member 授予，
+ * 无全局管理员）。未知值仍原样显示，不写死成「查看」。
+ */
+const ROLE_TEXT: Record<string, string> = {
+  OWNER: '所有者',
+  EDITOR: '编辑',
+  VIEWER: '查看',
+  AUDITOR: '审计',
+}
 function roleText(role?: string): string {
   if (!role) return '—'
   return ROLE_TEXT[role] ?? role
