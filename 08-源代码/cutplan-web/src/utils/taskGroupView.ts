@@ -1,5 +1,6 @@
 import type { TaskGroupVO } from '@/types'
 import type { TaskGroupBy } from '@/api/task'
+import { personLabel, type NameMap } from '@/utils/userView'
 
 /**
  * 任务列表分组展示层（S-06d3，需求 4.17.3）。
@@ -42,8 +43,14 @@ export function nullKeyLabel(groupBy: TaskGroupBy): string {
   return '未设置状态'
 }
 
-/** 组的展示名：空键用维度专属文案；状态翻中文；阶段/负责人键就是主键文本原样。 */
-export function groupLabel(group: TaskGroupVO, groupBy: TaskGroupBy): string {
+/**
+ * 组的展示名：空键用维度专属文案；状态翻中文；负责人键是 `app_user.id`，
+ * 显姓名（S-73），查不到回落 `#编号`；阶段键就是阶段主键、原样显示。
+ *
+ * <p>负责人组名原样摆裸编号时，读者只看到「5001」——认不出是谁（与基线发布人、
+ * 撤销操作人同一口径）。非数字键（脏数据）原样不猜。
+ */
+export function groupLabel(group: TaskGroupVO, groupBy: TaskGroupBy, names?: NameMap | null): string {
   if (group.key === null || group.key === '') {
     return nullKeyLabel(groupBy)
   }
@@ -51,6 +58,12 @@ export function groupLabel(group: TaskGroupVO, groupBy: TaskGroupBy): string {
     const hit = STATUS_ORDER.find((s) => s.key === group.key)
     // 后端新增枚举值时不能吞掉：原样显示，免得「新状态都显示成未开始」
     return hit ? hit.label : group.key
+  }
+  if (groupBy === 'owner') {
+    const id = Number(group.key)
+    if (Number.isInteger(id) && id > 0) {
+      return personLabel(id, names)
+    }
   }
   return group.key
 }
@@ -139,10 +152,11 @@ export interface GroupHeaderRow {
 
 /** 分组结果 → 有序分组头；空键桶 id 用 `∅:<维度>` 前缀避免与真实键撞车。 */
 export function toGroupHeaders(groups: TaskGroupVO[],
-                               groupBy: TaskGroupBy): GroupHeaderRow[] {
+                               groupBy: TaskGroupBy,
+                               names?: NameMap | null): GroupHeaderRow[] {
   return sortGroups(groups, groupBy).map((g) => ({
     id: g.key === null || g.key === '' ? `∅:${groupBy}` : `${groupBy}:${g.key}`,
-    label: groupLabel(g, groupBy),
+    label: groupLabel(g, groupBy, names),
     count: g.count,
     durationText: formatDurationSum(g.durationSumMinutes),
     progressText: formatWeightedProgress(g.progressWeightedPct, g.durationSumMinutes),

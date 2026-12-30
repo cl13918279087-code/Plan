@@ -12,8 +12,12 @@ import type { TaskGroupVO } from '@/types'
  */
 
 const fetchTaskGroups = vi.fn()
+const fetchUserNames = vi.fn()
 vi.mock('@/api/task', () => ({
   fetchTaskGroups: (...args: unknown[]) => fetchTaskGroups(...args),
+}))
+vi.mock('@/api/user', () => ({
+  fetchUserNames: (...args: unknown[]) => fetchUserNames(...args),
 }))
 
 function group(over: Partial<TaskGroupVO> = {}): TaskGroupVO {
@@ -39,6 +43,8 @@ function deferred<T>() {
 
 afterEach(() => {
   fetchTaskGroups.mockReset()
+  fetchUserNames.mockReset()
+  fetchUserNames.mockResolvedValue({})
   vi.restoreAllMocks()
 })
 
@@ -119,6 +125,26 @@ describe('TaskGroupHeaders', () => {
     await pick(wrapper, 'stage')
     expect(wrapper.find('[data-test="group-error"]').text()).toContain('E10001')
     expect(wrapper.findAll('[data-test="group-item"]')).toHaveLength(0)
+  })
+})
+
+describe('TaskGroupHeaders 负责人组显姓名（S-73）', () => {
+  it('负责人组名显姓名并只带这些编号取名；取名挂了回落 #编号不把整行变错误态', async () => {
+    fetchTaskGroups.mockResolvedValue([group({ key: '5001', count: 2 })])
+    fetchUserNames.mockResolvedValueOnce({ 5001: '张三' })
+    const wrapper = mount(TaskGroupHeaders, { props: { planId: 7 } })
+    await pick(wrapper, 'owner')
+
+    expect(fetchUserNames).toHaveBeenCalledWith([5001])
+    expect(wrapper.find('[data-test="group-label"]').text()).toBe('张三')
+
+    fetchUserNames.mockRejectedValueOnce(new Error('E10001 参数 userIds 非法'))
+    await pick(wrapper, 'status')
+    fetchTaskGroups.mockResolvedValue([group({ key: '5001', count: 2 })])
+    await pick(wrapper, 'owner')
+    expect(wrapper.find('[data-test="group-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="group-label"]').text()).toBe('#5001')
+    expect(wrapper.find('[data-test="group-count"]').text()).toBe('2 条')
   })
 })
 

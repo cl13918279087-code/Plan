@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { fetchTaskGroups, type TaskGroupBy } from '@/api/task'
+import { fetchUserNames } from '@/api/user'
 import type { CustomFieldVO } from '@/api/customField'
+import type { TaskGroupVO } from '@/types'
+import type { NameMap } from '@/utils/userView'
 import { buildCfOptions } from '@/utils/customFieldOptions'
 import {
   GROUP_BY_OPTIONS,
@@ -38,6 +41,33 @@ const unsupported = ref(false)
 /** 晚到的响应丢弃：连切两次维度时，先发的响应可能后到，会把新维度的小计覆盖掉。 */
 let seq = 0
 
+/** 负责人编号→姓名（S-73）：取不到就回落 `#编号`，不能让分组小计整块报错。 */
+const names = ref<NameMap>({})
+const rawGroups = ref<TaskGroupVO[]>([])
+
+async function loadOwnerNames(mine: number, dim: TaskGroupBy, groups: TaskGroupVO[]): Promise<void> {
+  const ids = groups
+    .map((g) => Number(g.key))
+    .filter((id) => Number.isInteger(id) && id > 0)
+  if (ids.length === 0) {
+    return
+  }
+  try {
+    const got = await fetchUserNames(ids)
+    if (mine !== seq) {
+      return
+    }
+    names.value = got
+  } catch {
+    if (mine !== seq) {
+      return
+    }
+    // 取名失败静默回落编号：小计本身是好了的，不能因锦上添花的姓名把整行变错误态
+    names.value = {}
+  }
+  rows.value = toGroupHeaders(rawGroups.value, dim, names.value)
+}
+
 async function load(): Promise<void> {
   const mySeq = ++seq
   const dim = groupBy.value
@@ -54,6 +84,8 @@ async function load(): Promise<void> {
     return
   }
   loading.value = true
+  names.value = {}
+  rawGroups.value = []
   try {
     const groups = dim === 'customField'
       ? await fetchTaskGroups(props.planId, dim, fieldKey.value)
@@ -65,7 +97,11 @@ async function load(): Promise<void> {
       unsupported.value = true
       rows.value = []
     } else {
-      rows.value = toGroupHeaders(groups, dim)
+      rawGroups.value = groups
+      rows.value = toGroupHeaders(groups, dim, names.value)
+      if (dim === 'owner') {
+        void loadOwnerNames(mySeq, dim, groups)
+      }
     }
   } catch (e) {
     if (mySeq !== seq) {

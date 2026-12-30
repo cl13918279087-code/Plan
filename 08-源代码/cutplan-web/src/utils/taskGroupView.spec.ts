@@ -65,7 +65,17 @@ describe('taskGroupView 文案', () => {
     expect(groupLabel(g({ groupBy: 'STATUS', key: 'IN_PROGRESS' }), 'status')).toBe('进行中')
     expect(groupLabel(g({ groupBy: 'STATUS', key: 'PAUSED' }), 'status')).toBe('PAUSED')
     expect(groupLabel(g({ key: '' }), 'owner')).toBe('未分配负责人')
-    expect(groupLabel(g({ key: '12' }), 'owner')).toBe('12')
+    expect(groupLabel(g({ key: '12' }), 'owner')).toBe('#12')
+  })
+
+  it('负责人组名显姓名，查不到回落 #编号；非数字键原样不猜', () => {
+    expect(groupLabel(g({ groupBy: 'OWNER', key: '5001' }), 'owner', { 5001: '张三' })).toBe('张三')
+    expect(groupLabel(g({ groupBy: 'OWNER', key: '5001' }), 'owner')).toBe('#5001')
+    expect(groupLabel(g({ groupBy: 'OWNER', key: '某部门' }), 'owner', { 5001: '张三' }))
+      .toBe('某部门')
+    // 阶段键是主键文本，不参与姓名翻译
+    expect(groupLabel(g({ groupBy: 'STAGE', key: '5001' }), 'stage', { 5001: '张三' }))
+      .toBe('5001')
   })
 })
 
@@ -104,8 +114,8 @@ describe('taskGroupView 分组头', () => {
       g({ key: '2', count: 5, durationSumMinutes: 90, progressWeightedPct: 33 }),
     ], 'owner')
     expect(rows.map((r) => [r.label, r.count, r.durationText, r.progressText])).toEqual([
-      ['2', 5, '1 小时 30 分钟', '33%'],
-      ['10', 2, '0 分钟', '—'],
+      ['#2', 5, '1 小时 30 分钟', '33%'],
+      ['#10', 2, '0 分钟', '—'],
     ])
   })
 })
