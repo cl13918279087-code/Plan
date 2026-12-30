@@ -68,6 +68,24 @@ function roleText(role?: string): string {
   if (!role) return '—'
   return ROLE_TEXT[role] ?? role
 }
+
+/**
+ * 计划生命周期状态（PlanStatus：DRAFT/REVIEW/APPROVED/ARCHIVED）。
+ *
+ * <p>后端原样下发枚举名，照摆就是英文列（「状态」一栏写着 APPROVED，用户读不出是已批复）。
+ * 取值为「草稿 / 评审中 / 已审批 / 已归档」，与手册 2.1「只有草稿与评审中可改结构」同一套词；
+ * 未知值原样显示，不猜成某一个状态。
+ */
+const STATUS_TEXT: Record<string, string> = {
+  DRAFT: '草稿',
+  REVIEW: '评审中',
+  APPROVED: '已审批',
+  ARCHIVED: '已归档',
+}
+function statusText(status?: string): string {
+  if (!status) return '—'
+  return STATUS_TEXT[status] ?? status
+}
 </script>
 
 <template>
@@ -98,7 +116,7 @@ function roleText(role?: string): string {
             <td>{{ plan.planCode }}</td>
             <td>{{ plan.planName }}</td>
             <td>{{ plan.batchNo }}</td>
-            <td>{{ plan.status }}</td>
+            <td data-test="plan-status">{{ statusText(plan.status) }}</td>
             <td>{{ roleText(plan.role) }}</td>
             <td class="muted">{{ fmt(plan.cutoverStart) }} ~ {{ fmt(plan.cutoverFinish) }}</td>
             <td>

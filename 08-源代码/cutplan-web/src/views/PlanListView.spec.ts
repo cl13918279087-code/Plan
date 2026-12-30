@@ -86,6 +86,29 @@ describe('PlanListView 我的角色', () => {
   })
 })
 
+describe('PlanListView 计划状态', () => {
+  it('四种生命周期状态翻成中文，不留英文枚举名', async () => {
+    state.plans = [
+      plan({ id: 1, status: 'DRAFT' }),
+      plan({ id: 2, status: 'REVIEW' }),
+      plan({ id: 3, status: 'APPROVED' }),
+      plan({ id: 4, status: 'ARCHIVED' }),
+    ]
+    state.total = 4
+    const wrapper = await mountView()
+    const cells = wrapper.findAll('tbody tr').map((tr) => tr.findAll('td')[3].text())
+    expect(cells).toEqual(['草稿', '评审中', '已审批', '已归档'])
+  })
+
+  it('状态缺失显破折号、未知值原样显示（不猜成草稿）', async () => {
+    state.plans = [plan({ id: 1, status: '' }), plan({ id: 2, status: 'CANCELLED' })]
+    state.total = 2
+    const wrapper = await mountView()
+    const cells = wrapper.findAll('tbody tr').map((tr) => tr.findAll('td')[3].text())
+    expect(cells).toEqual(['—', 'CANCELLED'])
+  })
+})
+
 describe('PlanListView 割接窗口与状态', () => {
   it('割接窗口按本地时区显示到分钟，空值留空不显 Invalid Date', async () => {
     state.plans = [plan({ id: 1, cutoverStart: '', cutoverFinish: '' })]
