@@ -14,6 +14,7 @@ import { PreviewExpiredError } from '@/api/client'
 import { executeUndo, previewUndo } from '@/api/schedule'
 import { fetchUserNames } from '@/api/user'
 import { operatorLabel, type NameMap } from '@/utils/userView'
+import { changeCauseLabel, changeFieldLabel, changeSummaryText } from '@/utils/changeLabels'
 import type { UndoPreviewVO, UndoResultVO } from '@/types'
 
 const props = defineProps<{ planId: number }>()
@@ -44,6 +45,11 @@ onMounted(load)
 
 /** 元信息行里的操作人（「操作人 张三」/「操作人 #5001」/ 无操作人空串）。 */
 const operatorText = computed(() => operatorLabel(preview.value?.operatorId, names.value))
+
+/** 成因与摘要（S-69）：成因翻中文，自动摘要里重复的 `{cause}：` 头剥掉，不出现中英并列。 */
+const causeText = computed(() => changeCauseLabel(preview.value?.cause))
+const summaryText = computed(() =>
+  changeSummaryText(preview.value?.summary, preview.value?.cause))
 
 /**
  * 取操作人姓名（S-68）。
@@ -116,7 +122,7 @@ async function confirm(): Promise<void> {
 
       <section v-else-if="preview" data-test="undo-preview">
         <p>
-          将回退 <b>{{ preview.cause }}</b>：{{ preview.summary }}
+          将回退 <b>{{ causeText }}</b><template v-if="summaryText">：{{ summaryText }}</template>
         </p>
         <p class="muted" data-test="undo-meta">
           <template v-if="operatorText">{{ operatorText }} · </template>{{ showTime(preview.operatedAt) }}
@@ -134,7 +140,7 @@ async function confirm(): Promise<void> {
             <tbody>
               <tr v-for="(item, idx) in preview.items" :key="idx">
                 <td>{{ item.taskId }}</td>
-                <td>{{ item.field }}</td>
+                <td data-test="undo-item-field">{{ changeFieldLabel(item.field) }}</td>
                 <td>{{ item.after ?? '—' }}</td>
                 <td>{{ item.before ?? '—' }}</td>
               </tr>

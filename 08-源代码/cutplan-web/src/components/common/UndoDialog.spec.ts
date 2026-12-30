@@ -30,8 +30,8 @@ function preview(extra: Record<string, unknown> = {}) {
     expiresInSeconds: 180,
     operatorId: 5001,
     operatedAt: '2026-12-16T10:30:00+08:00',
-    cause: 'DRAG_MOVE',
-    summary: '移动任务 T-0007 至 3.2 下',
+    cause: 'MANUAL',
+    summary: 'MANUAL：4 个任务、1 项变更',
     items: [{ taskPk: 7, taskId: 'T-0007', field: 'plan_start', before: null, after: null }],
     affectedCount: 4,
     interveningCount: 0,
@@ -59,8 +59,8 @@ describe('UndoDialog', () => {
 
     expect(previewUndo).toHaveBeenCalledWith(7)
     const text = wrapper.get('[data-test="undo-preview"]').text()
-    expect(text).toContain('DRAG_MOVE')
-    expect(text).toContain('移动任务 T-0007')
+    expect(text).toContain('人工修改')
+    expect(text).toContain('4 个任务、1 项变更')
     expect(wrapper.get('[data-test="undo-meta"]').text()).toContain('5001')
     expect(wrapper.get('[data-test="undo-meta"]').text()).toContain('4 个任务')
     expect(wrapper.find('[data-test="undo-intervening"]').exists()).toBe(false)
@@ -161,5 +161,41 @@ describe('UndoDialog', () => {
     expect(wrapper.get('[data-test="undo-meta"]').text()).toContain('操作人 #5001')
     expect(wrapper.get('[data-test="undo-confirm"]').attributes('disabled')).toBeUndefined()
     expect(wrapper.find('[data-test="undo-preview"]').exists()).toBe(true)
+  })
+
+  it('成因翻中文、摘要剥掉重复前缀、字段列显中文（S-69）', async () => {
+    previewUndo.mockResolvedValue(preview({
+      cause: 'CASCADE',
+      summary: 'CASCADE：2 个任务、3 项变更',
+      items: [
+        { taskPk: 7, taskId: 'T-0007', field: 'plan_start', before: 'a', after: 'b' },
+        { taskPk: 7, taskId: 'T-0007', field: 'duration_minutes', before: '60', after: '120' },
+      ],
+    }))
+
+    const wrapper = await mountDialog()
+
+    const text = wrapper.get('[data-test="undo-preview"]').text()
+    expect(text).toContain('依赖连带')
+    // 剥前缀：不出现「依赖连带：CASCADE：」，也不出现英文枚举
+    expect(text).not.toContain('CASCADE')
+    expect(text).toContain('2 个任务、3 项变更')
+    const fields = wrapper.findAll('[data-test="undo-item-field"]').map((c) => c.text())
+    expect(fields).toEqual(['开始时间', '工期'])
+  })
+
+  it('自定义摘要原样保留；未知/缺失的成因与字段不猜', async () => {
+    previewUndo.mockResolvedValue(preview({
+      cause: 'SOMETHING_NEW',
+      summary: '移动任务 T-0007 至 3.2 下',
+      items: [{ taskPk: 7, taskId: 'T-0007', field: '', before: null, after: null }],
+    }))
+
+    const wrapper = await mountDialog()
+
+    const text = wrapper.get('[data-test="undo-preview"]').text()
+    expect(text).toContain('SOMETHING_NEW')
+    expect(text).toContain('移动任务 T-0007 至 3.2 下')
+    expect(wrapper.get('[data-test="undo-item-field"]').text()).toBe('—')
   })
 })

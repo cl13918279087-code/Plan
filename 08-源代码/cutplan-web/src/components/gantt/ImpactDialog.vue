@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { PreviewResultVO } from '@/types'
+import { changeFieldLabel } from '@/utils/changeLabels'
 
 /**
  * 重算影响面板（T-S3-07 的「预览后应用」环节）。
@@ -22,13 +23,6 @@ const emit = defineEmits<{
   (e: 'cancel'): void
 }>()
 
-/** 字段名给人看的说法：接口里是列名，用户认的是中文。 */
-const FIELD_LABEL: Record<string, string> = {
-  plan_start: '开始时间',
-  plan_finish: '完成时间',
-  duration_minutes: '工期',
-}
-
 /** 任务主键 → 冲突说明。冲突在服务端是独立数组，渲染时才并到行上。 */
 const conflictByPk = computed(() => {
   const map = new Map<number, string>()
@@ -43,7 +37,7 @@ const rows = computed(() => props.preview.items.map(item => ({
   key: `${item.taskPk}-${item.field}`,
   taskPk: item.taskPk,
   taskId: item.taskId,
-  field: FIELD_LABEL[item.field] ?? item.field,
+  field: changeFieldLabel(item.field),
   before: item.before ?? '—',
   after: item.after ?? '—',
   conflict: conflictByPk.value.get(item.taskPk) ?? '',
