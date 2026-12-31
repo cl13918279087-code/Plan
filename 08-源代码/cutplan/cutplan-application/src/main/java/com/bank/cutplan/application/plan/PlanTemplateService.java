@@ -3,7 +3,6 @@ package com.bank.cutplan.application.plan;
 import com.bank.cutplan.meta.domain.model.CustomField;
 import com.bank.cutplan.plan.domain.Plan;
 import com.bank.cutplan.plan.domain.PlanCalendar;
-import com.bank.cutplan.plan.domain.PlanMember;
 import com.bank.cutplan.plan.domain.PlanRole;
 import com.bank.cutplan.plan.domain.PlanTemplate;
 import com.bank.cutplan.plan.domain.TemplateStructure;
@@ -24,7 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>只做两件事：从计划现状<b>导出骨架</b>、把骨架<b>存成新版本</b>。
  * <ul>
  *   <li><b>导出</b>：只取「换窗口还能复用」的部分（任务树/依赖/默认日历规则，见
- *       {@link TemplateStructure}），成员与自定义字段定义一并带出（S-20b2b/S-20b2c）；
+ *       {@link TemplateStructure}）与自定义字段定义一并带出（S-20b2b/S-20b2c）；
+ *       成员<b>不</b>带出（G-83-1 / S-88：模板全局只读，带成员等于扩散他人计划的人员与可见范围）；
  *       绝<b>不</b>把计划时间、截止/实际时间、基线与审计带进模板，
  *       否则套用到新窗口只会得到「时间全错但看不出错」的计划。</li>
  *   <li><b>保存</b>：版本号一律取库内 max+1（含软删行），不信任调用方给的版本号；
@@ -70,10 +70,12 @@ public class PlanTemplateService {
             .orElseThrow(() -> new BusinessException(ErrorCode.E20002));
         List<Task> tasks = sources.tasks().findByPlan(planId);
         List<Dependency> dependencies = sources.dependencies().findByPlan(planId);
-        List<PlanMember> members = sources.members().listByPlan(planId);
         List<CustomField> fields = sources.fields().listByPlan(planId);
         PlanCalendar calendar = defaultCalendar(plan);
-        return codec.write(TemplateStructure.of(tasks, dependencies, calendar, members, fields));
+        // 成员一律不入模板（G-83-1 / S-88，陈黎 2026-12-31 17:21 定）：模板库跨项目全局只读，
+        // 骨架里带成员 userId/dataScope 等于把某一计划的人员与可见范围复制到别的项目。
+        // 骨架只留任务结构（任务树/工期/依赖/日历规则/自定义字段定义）。
+        return codec.write(TemplateStructure.of(tasks, dependencies, calendar, List.of(), fields));
     }
 
     /**

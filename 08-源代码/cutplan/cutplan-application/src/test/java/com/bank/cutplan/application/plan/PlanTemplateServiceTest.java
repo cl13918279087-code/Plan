@@ -111,10 +111,8 @@ class PlanTemplateServiceTest {
         assertThat(s.calendar.calName).isEqualTo("工作日历");
         assertThat(s.calendar.dayMinutes).isEqualTo(480);
         assertThat(s.calendar.periods).containsExactly("08:00-12:00");
-        assertThat(s.members).hasSize(2);
-        assertThat(s.members.get(1).userId).isEqualTo(9L);
-        assertThat(s.members.get(1).role).isEqualTo("VIEWER");
-        assertThat(s.members.get(1).dataScope).isEqualTo("SYS-1");
+        // 成员不入模板（G-83-1 / S-88）：夹具里种了 7/9 两名成员，骨架仍为空
+        assertThat(s.members).isEmpty();
         assertThat(s.fields).hasSize(1);
         assertThat(s.fields.get(0).fieldKey).isEqualTo("cutover_team");
         assertThat(s.fields.get(0).fieldType).isEqualTo("NUMBER");
@@ -489,6 +487,8 @@ class PlanTemplateServiceTest {
         assertThat(templateRepo.inserted.structure()).isEqualTo("{\"stub\":true}");
         assertThat(templateRepo.inserted.remark()).isEqualTo("演练");
         assertThat(codec.written.tasks).hasSize(1);
+        // 落库骨架不带成员（G-83-1 / S-88）：源计划持有人 1001 是成员，但模板里不得出现
+        assertThat(codec.written.members).isEmpty();
     }
 
     @Test
