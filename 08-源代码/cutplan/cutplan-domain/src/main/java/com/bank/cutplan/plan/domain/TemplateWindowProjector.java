@@ -6,7 +6,10 @@ import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -24,7 +27,12 @@ import java.util.Objects;
  *   <li>后继起点 = 各前置「完成时刻 + lag」的最大值；
  *       负 lag 退化为「不早于前置开始」（同 Scheduler 负 lag 夹取口径）；</li>
  *   <li>完成时刻 = 起点累加<b>工作日历</b>上的工期（跨夜/周末/节假日自动跳过）；</li>
- *   <li>里程碑工期 0，起止相等。</li>
+ *   <li>里程碑工期 0，起止相等；</li>
+ *   <li><b>汇总任务的工期不吃骨架里存的值</b>（G-91-1）：平台口径（I-6，见
+ *       {@code DurationAggregator}）是「汇总工期是子任务读时派生，不是存储事实」，
+ *       骨架里带的 {@code durationMinutes} 只是来源计划当年的存量缓存——来源计划是
+ *       界面建的时候汇总任务的存量工期为 0，套用后汇总条会缩成一个点、盖不住子任务。
+ *       故这里按子孙叶子的工期之和重算汇总工期，里程碑按 0 计。</li>
  * </ul>
  *
  * <p>刻意<b>不</b>假设模板任务表按拓扑序排列（{@code TemplateStructure.of} 按现有任务顺序导出，
@@ -54,6 +62,7 @@ public final class TemplateWindowProjector {
         List<TemplateStructure.TemplateDependency> deps =
             structure.dependencies == null ? List.of() : structure.dependencies;
 
+        Map<String, Integer> durations = effectiveDurations(tasks);
         Map<String, Instant> start = new HashMap<>();
         Map<String, Instant> finish = new HashMap<>();
         // 松弛上限：无环图上最长链最多 n 轮收敛，多跑一轮用来发现「还在变」= 有环。
@@ -65,7 +74,7 @@ public final class TemplateWindowProjector {
                     projectStart);
                 Instant aligned = clock.alignStart(best, calendarId);
                 Instant done = clock.addWorking(aligned,
-                    Duration.ofMinutes(durationOf(t)), calendarId);
+                    Duration.ofMinutes(durations.getOrDefault(t.ref, durationOf(t))), calendarId);
                 if (!aligned.equals(start.get(t.ref)) || !done.equals(finish.get(t.ref))) {
                     start.put(t.ref, aligned);
                     finish.put(t.ref, done);
@@ -84,6 +93,60 @@ public final class TemplateWindowProjector {
 
     private static int durationOf(TemplateStructure.TemplateTask t) {
         return t.milestone ? 0 : t.durationMinutes;
+    }
+
+    /**
+     * 每个节点的<b>有效工期</b>：有子节点的按「子节点有效工期之和」（与 {@code DurationAggregator}
+     * 同口径，自底向上），里程碑恒 0，叶子取骨架里带的工期。
+     *
+     * <p>父链环已被 {@link TemplateStructure#validate()} 拒绝，下面算深度时的长度上界纯属防御
+     * （真出现环时不会死循环，最坏把该节点当叶子取自身工期）。
+     */
+    private static Map<String, Integer> effectiveDurations(
+        List<TemplateStructure.TemplateTask> tasks) {
+        Map<String, TemplateStructure.TemplateTask> byRef = new HashMap<>();
+        for (TemplateStructure.TemplateTask t : tasks) {
+            byRef.put(t.ref, t);
+        }
+        Map<String, List<TemplateStructure.TemplateTask>> children = new HashMap<>();
+        for (TemplateStructure.TemplateTask t : tasks) {
+            if (t.parentRef != null) {
+                children.computeIfAbsent(t.parentRef, k -> new ArrayList<>()).add(t);
+            }
+        }
+        Map<String, Integer> depth = new HashMap<>();
+        List<TemplateStructure.TemplateTask> ordered = new ArrayList<>(tasks);
+        for (TemplateStructure.TemplateTask t : tasks) {
+            int d = 0;
+            String cursor = t.parentRef;
+            while (cursor != null && d <= tasks.size()) {
+                d++;
+                TemplateStructure.TemplateTask p = byRef.get(cursor);
+                cursor = p == null ? null : p.parentRef;
+            }
+            depth.put(t.ref, d);
+        }
+        // 深度大的（子孙）先算，父层拿到的必是已算好的子层有效工期。
+        ordered.sort(Comparator.comparingInt((TemplateStructure.TemplateTask t) ->
+            depth.get(t.ref)).reversed());
+        Map<String, Integer> memo = new LinkedHashMap<>();
+        for (TemplateStructure.TemplateTask t : ordered) {
+            List<TemplateStructure.TemplateTask> kids = children.get(t.ref);
+            int value;
+            if (t.milestone) {
+                value = 0;
+            } else if (kids == null || kids.isEmpty()) {
+                value = t.durationMinutes;
+            } else {
+                int sum = 0;
+                for (TemplateStructure.TemplateTask k : kids) {
+                    sum += memo.getOrDefault(k.ref, 0);
+                }
+                value = sum;
+            }
+            memo.put(t.ref, value);
+        }
+        return memo;
     }
 
     private static Instant earliestCandidate(TemplateStructure.TemplateTask t,

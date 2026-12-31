@@ -99,6 +99,55 @@ class TemplateWindowProjectorTest {
         assertThat(ranges.get("M").start()).isEqualTo(ranges.get("M").finish());
     }
 
+    @Test
+    @DisplayName("汇总任务：骨架里带的陈旧工期不用，按子孙工期之和推（G-91-1）")
+    void summaryIgnoresStaleSkeletonDuration() {
+        List<TemplateStructure.TemplateTask> tasks = new ArrayList<>();
+        tasks.add(task("S", null, 60, false));       // 骨架里存的是来源计划的旧汇总值
+        tasks.add(task("S1", "S", 120, false));
+        tasks.add(task("S2", "S", 180, false));
+        TemplateStructure s = skeleton(tasks);
+
+        Map<String, TimeRange> ranges = TemplateWindowProjector.project(s, WINDOW_START,
+            clock(DEFAULT), null);
+
+        assertThat(ranges.get("S").durationMinutes()).isEqualTo(300);
+        assertThat(ranges.get("S").start()).isEqualTo(WINDOW_START);
+    }
+
+    @Test
+    @DisplayName("汇总任务：界面建的计划汇总存量为 0，套用后仍盖得住子任务（不缩成一个点）")
+    void summaryWithZeroStoredDurationStillCoversChildren() {
+        List<TemplateStructure.TemplateTask> tasks = new ArrayList<>();
+        tasks.add(task("S", null, 0, false));
+        tasks.add(task("S1", "S", 120, false));
+        TemplateStructure s = skeleton(tasks);
+
+        Map<String, TimeRange> ranges = TemplateWindowProjector.project(s, WINDOW_START,
+            clock(DEFAULT), null);
+
+        assertThat(ranges.get("S").durationMinutes()).isEqualTo(120);
+        assertThat(ranges.get("S").finish()).isNotEqualTo(ranges.get("S").start());
+    }
+
+    @Test
+    @DisplayName("汇总任务：嵌套两层与里程碑叶子逐层累加，里程碑计 0")
+    void nestedSummarySumsDescendantsAndMilestoneCountsZero() {
+        List<TemplateStructure.TemplateTask> tasks = new ArrayList<>();
+        tasks.add(task("R", null, 30, false));
+        tasks.add(task("S", "R", 45, false));
+        tasks.add(task("L1", "S", 60, false));
+        tasks.add(task("L2", "S", 120, false));
+        tasks.add(task("M", "R", 0, true));
+        TemplateStructure s = skeleton(tasks);
+
+        Map<String, TimeRange> ranges = TemplateWindowProjector.project(s, WINDOW_START,
+            clock(DEFAULT), null);
+
+        assertThat(ranges.get("S").durationMinutes()).isEqualTo(180);
+        assertThat(ranges.get("R").durationMinutes()).isEqualTo(180);
+    }
+
     private static final PlanCalendar DEFAULT = PlanCalendar.continuous(1L, "全天候");
 
     private static CalendarCalculator clock(PlanCalendar c) {
