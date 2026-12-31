@@ -205,4 +205,74 @@ class PlanTemplateControllerTest {
             .andExpect(jsonPath("$.code").value("E30509"))
             .andExpect(jsonPath("$.data").doesNotExist());
     }
+
+    @Test
+    @DisplayName("存为模板：planId/标识/名称/备注透传，版本号不由请求给；请求体多带 version 直接 400")
+    void saveTemplatePassesFields() throws Exception {
+        TemplatePlanCreationService creation = mock(TemplatePlanCreationService.class);
+        PlanTemplateService templateService = mock(PlanTemplateService.class);
+        when(templateService.saveFromPlan(anyLong(), anyString(), anyString(), anyString(),
+            anyLong())).thenReturn(
+                new PlanTemplateService.SavedVersion(88L, "TPL-A", "割接模板", 3));
+
+        mvc(creation, templateService).perform(post("/api/v1/plan-templates")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-User-Id", "1001")
+                .content(("{\"planId\":8192,\"templateKey\":\"TPL-A\",\"templateName\":\"割接模板\","
+                    + "\"remark\":\"演练\"}").getBytes(StandardCharsets.UTF_8)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.id").value(88))
+            .andExpect(jsonPath("$.data.templateKey").value("TPL-A"))
+            .andExpect(jsonPath("$.data.version").value(3));
+
+        verify(templateService).saveFromPlan(8192L, "TPL-A", "割接模板", "演练", 1001L);
+        verifyNoInteractions(creation);
+        // 请求体不能自定版本号：多带 version 字段被当未知字段拒 400（不允许覆盖已有版本的旁路）
+        mvc(creation, templateService).perform(post("/api/v1/plan-templates")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(("{\"planId\":8192,\"templateKey\":\"TPL-A\",\"templateName\":\"割接模板\","
+                    + "\"version\":1}").getBytes(StandardCharsets.UTF_8)))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("存为模板：缺 planId 或标识为空白 → 400，不触服务（不能让 null 流进仓储查计划）")
+    void saveTemplateValidatesBody() throws Exception {
+        TemplatePlanCreationService creation = mock(TemplatePlanCreationService.class);
+        PlanTemplateService templateService = mock(PlanTemplateService.class);
+
+        mvc(creation, templateService).perform(post("/api/v1/plan-templates")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"templateKey\":\"TPL-A\",\"templateName\":\"割接模板\"}"
+                    .getBytes(StandardCharsets.UTF_8)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E10001"));
+        mvc(creation, templateService).perform(post("/api/v1/plan-templates")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"planId\":1,\"templateKey\":\" \",\"templateName\":\"割接模板\"}"
+                    .getBytes(StandardCharsets.UTF_8)))
+            .andExpect(status().isBadRequest());
+        verifyNoInteractions(templateService);
+    }
+
+    @Test
+    @DisplayName("版本列表：新→旧透出，未知 key 的 E30509 透成 400 不变成空列表")
+    void versionsList() throws Exception {
+        TemplatePlanCreationService creation = mock(TemplatePlanCreationService.class);
+        PlanTemplateService templateService = mock(PlanTemplateService.class);
+        when(templateService.listVersions("TPL-A")).thenReturn(List.of(
+            new PlanTemplateService.TemplateSummary("TPL-A", "割接模板", 2, "新", 3, 1),
+            new PlanTemplateService.TemplateSummary("TPL-A", "割接模板", 1, null, 2, 0)));
+        when(templateService.listVersions("TPL-X")).thenThrow(
+            new BusinessException(ErrorCode.E30509, "模板不存在或已删除：TPL-X"));
+
+        mvc(creation, templateService).perform(get("/api/v1/plan-templates/TPL-A/versions"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.length()").value(2))
+            .andExpect(jsonPath("$.data[0].version").value(2))
+            .andExpect(jsonPath("$.data[1].version").value(1));
+        mvc(creation, templateService).perform(get("/api/v1/plan-templates/TPL-X/versions"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E30509"));
+    }
 }

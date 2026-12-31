@@ -269,6 +269,16 @@ class PlanTemplateServiceTest {
         private boolean duplicate;
         private PlanTemplate inserted;
         private final List<PlanTemplate> latest = new ArrayList<>();
+        private final List<PlanTemplate> byKey = new ArrayList<>();
+
+        void seedVersion(PlanTemplate template) {
+            byKey.add(template);
+        }
+
+        @Override
+        public List<PlanTemplate> listByKey(String templateKey) {
+            return byKey.stream().filter(t -> t.templateKey().equals(templateKey)).toList();
+        }
 
         void seedLatest(PlanTemplate template) {
             latest.add(template);
@@ -461,5 +471,58 @@ class PlanTemplateServiceTest {
     @DisplayName("列表：无模板时返回空列表不报错（新环境首次打开向导）")
     void listLatestEmptyWhenNoTemplate() {
         assertThat(service.listLatest()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("存为模板：导出的骨架就是落库那一版，版本取库内 max+1，返回主键与版本号")
+    void saveFromPlanStoresExportedSkeleton() {
+        taskRepo.save(task(1L, "周三割接", null, 120));
+        templateRepo.maxVersion = 2;
+
+        PlanTemplateService.SavedVersion saved = service.saveFromPlan(
+            PLAN_ID, "TPL-CUTOVER", " 割接模板 ", "演练", 1001L);
+
+        assertThat(saved).isEqualTo(
+            new PlanTemplateService.SavedVersion(500L, "TPL-CUTOVER", "割接模板", 3));
+        // 落库的必须是本次导出的骨架，不能是空壳/占位（写错列会存成空模板）
+        assertThat(templateRepo.inserted.structure()).isEqualTo("{\"stub\":true}");
+        assertThat(templateRepo.inserted.remark()).isEqualTo("演练");
+        assertThat(codec.written.tasks).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("存为模板：计划不存在 → E20002，不落任何版本")
+    void saveFromPlanUnknownPlan() {
+        assertThatThrownBy(() -> service.saveFromPlan(
+                PLAN_ID - 1, "TPL-CUTOVER", "割接模板", null, 1001L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code()).isEqualTo(ErrorCode.E20002);
+        assertThat(templateRepo.inserted).isNull();
+    }
+
+    @Test
+    @DisplayName("版本列表：同 key 多版全部列出且不自作排序/不混入别的 key")
+    void listVersionsFiltersByKey() {
+        templateRepo.seedVersion(PlanTemplate.versioned("TPL-A", "割接模板", 2,
+            "{\"stub\":true}", null).withId(11L));
+        templateRepo.seedVersion(PlanTemplate.versioned("TPL-A", "割接模板", 1,
+            "{\"stub\":true}", null).withId(10L));
+        templateRepo.seedVersion(PlanTemplate.versioned("TPL-B", "回退模板", 1,
+            "{\"stub\":true}", null).withId(12L));
+        codec.readResult = structureOf(4, 2);
+
+        List<PlanTemplateService.TemplateSummary> rows = service.listVersions("TPL-A");
+
+        assertThat(rows).containsExactly(
+            new PlanTemplateService.TemplateSummary("TPL-A", "割接模板", 2, null, 4, 2),
+            new PlanTemplateService.TemplateSummary("TPL-A", "割接模板", 1, null, 4, 2));
+    }
+
+    @Test
+    @DisplayName("版本列表：key 写错或全部软删 → E30509 点名 key，不回空列表")
+    void listVersionsUnknownKey() {
+        assertThatThrownBy(() -> service.listVersions("TPL-X"))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code()).isEqualTo(ErrorCode.E30509);
     }
 }

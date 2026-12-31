@@ -40,6 +40,10 @@ public class PlanTemplateService {
                                   String remark, int taskCount, int dependencyCount) {
     }
 
+    /** 「把计划存为模板」的结果（S-79）：新落一版的主键、标识/名称与版本号。 */
+    public record SavedVersion(long id, String templateKey, String templateName, int version) {
+    }
+
     private final TemplateSources sources;
     private final PlanTemplateRepository templateRepository;
     private final TemplateStructureCodec codec;
@@ -97,6 +101,41 @@ public class PlanTemplateService {
         return new TemplateSummary(template.templateKey(), template.templateName(),
             template.version(), template.remark(), structure.tasks.size(),
             structure.dependencies == null ? 0 : structure.dependencies.size());
+    }
+
+    /**
+     * 版本列表（S-79）：同一 templateKey 的全部未删版本，新→旧，供向导选版。
+     *
+     * <p>骨架损坏同样翻 {@code E30509} 并点名版本，不让某一版静默变成「0 个任务」。
+     * 一个版本也查不到（key 写错或全部软删）也报 {@code E30509}：
+     * 空列表在这个接口里只会是「查错模板」，回空会让向导以为该模板没有历史版本。
+     *
+     * @throws BusinessException 模板无任何未删版本或某版骨架损坏，均 {@code E30509}
+     */
+    public List<TemplateSummary> listVersions(String templateKey) {
+        List<PlanTemplate> versions = templateRepository.listByKey(templateKey);
+        if (versions.isEmpty()) {
+            throw new BusinessException(ErrorCode.E30509, "模板不存在或已删除：" + templateKey);
+        }
+        return versions.stream().map(this::summarize).toList();
+    }
+
+    /**
+     * 把指定计划的当前结构存为该模板的下一版（S-79，模板写入入口）。
+     *
+     * <p>语义就是 {@link #saveVersion}：<b>追加新版本</b>（版本号取库内 max+1，含软删行），
+     * 并发撞版本唯一约束报 {@code E30509}，绝不静默覆盖已写下的版本。
+     * 与 saveVersion 同一事务：导出后若插入失败，不会留下半成品。
+     *
+     * @throws BusinessException 计划不存在 {@code E20002}、骨架为空/非法或并发撞版 {@code E30509}
+     */
+    @Transactional
+    public SavedVersion saveFromPlan(long planId, String templateKey, String templateName,
+                                     String remark, long operatorId) {
+        String structure = exportStructure(planId);
+        PlanTemplate saved = saveVersion(templateKey, templateName, structure, remark, operatorId);
+        return new SavedVersion(saved.id(), saved.templateKey(), saved.templateName(),
+            saved.version());
     }
 
     private PlanCalendar defaultCalendar(Plan plan) {

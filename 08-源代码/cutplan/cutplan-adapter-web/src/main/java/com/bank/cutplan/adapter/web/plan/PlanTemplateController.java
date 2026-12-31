@@ -22,9 +22,11 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 计划模板接口（需求 V2.0 · 4.22，切片 S-20b3b2b3c）。
  *
- * <p>端点两个：
+ * <p>端点四个：
  * <ul>
  *   <li>{@code GET /api/v1/plan-templates}：模板列表（每个 key 取最新未删版本，S-20c1）；</li>
+ *   <li>{@code POST /api/v1/plan-templates}：把指定计划当前结构存为模板（追加新版本，S-79）；</li>
+ *   <li>{@code GET /api/v1/plan-templates/{templateKey}/versions}：该模板全部未删版本，S-79；</li>
  *   <li>{@code POST /api/v1/plan-templates/{templateKey}/instantiate}：套用模板最新未删版本建计划。</li>
  * </ul>
  * 前端建计划向导见 S-20c2。
@@ -65,6 +67,28 @@ public class PlanTemplateController {
         return ApiResponse.ok(templateService.listLatest(), TraceIdFilter.current());
     }
 
+    /**
+     * 把指定计划的当前结构存为模板（S-79，G-52-1 方案 A）。
+     *
+     * <p>语义是<b>追加新版本</b>：版本号由服务端取库内 max+1，请求体不接受 version；
+     * 并发撞版报 {@code E30509}，不静默覆盖。模板标识非法/名称为空由领域层拦成 {@code E30509}。
+     */
+    @PostMapping
+    public ApiResponse<PlanTemplateService.SavedVersion> save(
+        @RequestHeader(value = "X-User-Id", required = false) String userId,
+        @Valid @RequestBody SaveTemplateRequest req) {
+        PlanTemplateService.SavedVersion saved = templateService.saveFromPlan(
+            req.planId(), req.templateKey(), req.templateName(), req.remark(), parseUser(userId));
+        return ApiResponse.ok(saved, TraceIdFilter.current());
+    }
+
+    /** 某模板的全部未删版本（新→旧），供向导选版（S-79）。 */
+    @GetMapping("/{templateKey}/versions")
+    public ApiResponse<List<PlanTemplateService.TemplateSummary>> versions(
+        @PathVariable String templateKey) {
+        return ApiResponse.ok(templateService.listVersions(templateKey), TraceIdFilter.current());
+    }
+
     /** 套用模板最新未删版本建一个新计划（4.22）。 */
     @PostMapping("/{templateKey}/instantiate")
     public ApiResponse<TemplatePlanCreationService.CreationResult> instantiate(
@@ -87,6 +111,14 @@ public class PlanTemplateController {
         } catch (NumberFormatException e) {
             return 0L;
         }
+    }
+
+    /** 存为模板请求（S-79）：源计划主键 + 模板标识/名称/备注；版本号不由调用方给。 */
+    public record SaveTemplateRequest(
+        @NotNull Long planId,
+        @NotBlank @Size(max = 64) String templateKey,
+        @NotBlank @Size(max = 200) String templateName,
+        @Size(max = 1000) String remark) {
     }
 
     /** 套用模板建计划请求：新计划编号/名称/批次与新投产窗口。 */

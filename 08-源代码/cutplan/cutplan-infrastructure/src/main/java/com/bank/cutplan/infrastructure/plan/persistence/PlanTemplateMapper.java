@@ -57,6 +57,12 @@ public interface PlanTemplateMapper {
     @ResultMap("com.bank.cutplan.infrastructure.plan.persistence.PlanTemplateMapper.planTemplateRow")
     List<PlanTemplateRow> listLatest();
 
+    /** 同一 key 的全部未删版本，新→旧（S-79 版本列表）。 */
+    @Select("SELECT " + COLUMNS + " FROM plan_template WHERE template_key = #{templateKey}"
+        + " AND deleted_at IS NULL ORDER BY version DESC")
+    @ResultMap("com.bank.cutplan.infrastructure.plan.persistence.PlanTemplateMapper.planTemplateRow")
+    List<PlanTemplateRow> listByKey(@Param("templateKey") String templateKey);
+
     /** 含软删行的最大版本（版本号不复用）；无行时返回 0，由仓储 +1。 */
     @Select("SELECT COALESCE(max(version), 0) FROM plan_template WHERE template_key = #{templateKey}")
     int maxVersion(@Param("templateKey") String templateKey);

@@ -47,6 +47,13 @@ public class MyBatisPlanTemplateRepository implements PlanTemplateRepository {
     }
 
     @Override
+    public List<PlanTemplate> listByKey(String templateKey) {
+        return mapper.listByKey(templateKey).stream()
+            .map(MyBatisPlanTemplateRepository::toDomain)
+            .toList();
+    }
+
+    @Override
     public int nextVersion(String templateKey) {
         return mapper.maxVersion(templateKey) + 1;
     }

@@ -23,6 +23,9 @@ public interface PlanTemplateRepository {
     /** 每个 templateKey 只返回其最新未删版本，按 key 升序（模板列表页用）。 */
     List<PlanTemplate> listLatest();
 
+    /** 同一 templateKey 的全部未删版本，按版本号降序（S-79 版本列表用；已软删版本不列出）。 */
+    List<PlanTemplate> listByKey(String templateKey);
+
     /**
      * 下一个可用版本号（同一 templateKey 下，含已软删行取最大值 +1；无行时返回 1）。
      *

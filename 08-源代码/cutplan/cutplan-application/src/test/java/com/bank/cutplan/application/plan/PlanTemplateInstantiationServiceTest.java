@@ -396,6 +396,12 @@ class PlanTemplateInstantiationServiceTest {
         }
 
         @Override
+        public List<PlanTemplate> listByKey(String templateKey) {
+            PlanTemplate t = latest.get(templateKey);
+            return t == null ? List.of() : List.of(t);
+        }
+
+        @Override
         public int nextVersion(String templateKey) {
             return 2;
         }
