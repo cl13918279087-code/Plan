@@ -93,8 +93,10 @@ public class PlanAccessInterceptor implements HandlerInterceptor {
         }
         Long planId = resolvePlanId(request);
         if (planId == null) {
-            // 不是计划范围接口，交给后续链路
-            return true;
+            // 批量锁状态（GET /tasks/locks?taskPks=1,2）路径里没有单个计划、前端也不带 planId：
+            // 不单独判就等于匿名可枚举任意任务的持有人姓名（与 L-41 同源，L-41 只修了带 planId 的调用）。
+            // 按 taskPks 反查涉及的计划、逐计划判成员，只收紧不放宽。
+            return guardTaskLockBatch(request);
         }
         String rawUser = request.getHeader(userHeader);
         long userId = parseUser(rawUser);
@@ -131,6 +133,60 @@ public class PlanAccessInterceptor implements HandlerInterceptor {
         }
         LOG.warn("授权拒绝：{} need={}", detail, need);
         throw new BusinessException(ErrorCode.E10003, need);
+    }
+
+    /** 批量锁状态的路径。 */
+    private static final String TASK_LOCKS_PATH = "/api/v1/tasks/locks";
+
+    /**
+     * 批量锁状态的计划级授权补充：路径与查询串都没有单个 planId 时拦截器原本直接放行，
+     * 这里从 {@code taskPks} 反查每个任务所属计划，要求调用者是**所有**涉及计划的成员。
+     * 未认证按 E10002；任一计划非成员按 E10003（查看）。解析不出任何计划（空/无有效主键/任务不存在）
+     * 维持放行——此时控制器也拿不到任何计划的数据行。
+     */
+    private boolean guardTaskLockBatch(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        if (uri == null || !TASK_LOCKS_PATH.equals(uri)) {
+            return true;
+        }
+        java.util.Set<Long> planIds = new java.util.LinkedHashSet<>();
+        String raw = request.getParameter("taskPks");
+        if (raw != null) {
+            for (String part : raw.split(",")) {
+                Long pk = toLong(part);
+                if (pk == null) {
+                    continue;
+                }
+                taskRepository.findById(pk).ifPresent(t -> planIds.add(t.planId()));
+            }
+        }
+        if (planIds.isEmpty()) {
+            return true;
+        }
+        String rawUser = request.getHeader(userHeader);
+        long userId = parseUser(rawUser);
+        if (userId <= 0) {
+            if (mode == Mode.AUDIT) {
+                LOG.warn("授权审计（未拦截）：匿名锁批量查询 planIds={}", planIds);
+                return true;
+            }
+            LOG.warn("未认证请求：锁批量查询 path={}", uri);
+            throw new BusinessException(ErrorCode.E10002);
+        }
+        for (Long planId : planIds) {
+            if (memberRepository.findRole(planId, userId).isPresent()) {
+                continue;
+            }
+            String detail = String.format("plan=%d user=%s method=%s path=%s role=NONE need=查看",
+                planId, rawUser, request.getMethod(), uri);
+            if (mode == Mode.AUDIT) {
+                LOG.warn("授权审计（未拦截）：{}", detail);
+                return true;
+            }
+            LOG.warn("授权拒绝：{}", detail);
+            throw new BusinessException(ErrorCode.E10003, "查看");
+        }
+        return true;
     }
 
     private static boolean allowed(PlanRole role, HttpServletRequest request, boolean mutating) {

@@ -88,6 +88,77 @@ class PlanAccessInterceptorResolveTest {
             .hasFieldOrPropertyWithValue("code", ErrorCode.E10003);
     }
 
+    private static com.bank.cutplan.task.domain.model.Task taskOf(long planId) {
+        return com.bank.cutplan.task.domain.model.Task.create(planId,
+            com.bank.cutplan.task.domain.model.TaskId.ofSequence(1), "任务",
+            null, com.bank.cutplan.task.domain.model.WbsCode.of("1"), 1);
+    }
+
+    @Test
+    @DisplayName("批量锁状态：不带 planId 也按 taskPks 反查计划，陌生人被拒（E10003）")
+    void lockBatchDeniesStrangerWithoutPlanId() {
+        when(tasks.findById(7L)).thenReturn(Optional.of(taskOf(1024L)));
+        when(members.findRole(1024L, 9L)).thenReturn(Optional.empty());
+        MockHttpServletRequest request = req("GET", "/api/v1/tasks/locks");
+        request.addParameter("taskPks", "7");
+        request.addHeader("X-User-Id", "9");
+
+        assertThatThrownBy(() -> interceptor(PlanAccessInterceptor.Mode.ENFORCE)
+            .preHandle(request, new MockHttpServletResponse(), new Object()))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E10003);
+    }
+
+    @Test
+    @DisplayName("批量锁状态：匿名查询 E10002，且不去查成员表")
+    void lockBatchRejectsAnonymous() {
+        when(tasks.findById(7L)).thenReturn(Optional.of(taskOf(1024L)));
+        MockHttpServletRequest request = req("GET", "/api/v1/tasks/locks");
+        request.addParameter("taskPks", "7");
+
+        assertThatThrownBy(() -> interceptor(PlanAccessInterceptor.Mode.ENFORCE)
+            .preHandle(request, new MockHttpServletResponse(), new Object()))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E10002);
+        verifyNoInteractions(members);
+    }
+
+    @Test
+    @DisplayName("批量锁状态：跨两个计划的 pks，只在其中一个有角色仍被拒")
+    void lockBatchRequiresMembershipOfEveryPlan() {
+        when(tasks.findById(7L)).thenReturn(Optional.of(taskOf(1024L)));
+        when(tasks.findById(8L)).thenReturn(Optional.of(taskOf(2048L)));
+        when(members.findRole(1024L, 9L)).thenReturn(Optional.of(PlanRole.VIEWER));
+        when(members.findRole(2048L, 9L)).thenReturn(Optional.empty());
+        MockHttpServletRequest request = req("GET", "/api/v1/tasks/locks");
+        request.addParameter("taskPks", "7,8");
+        request.addHeader("X-User-Id", "9");
+
+        assertThatThrownBy(() -> interceptor(PlanAccessInterceptor.Mode.ENFORCE)
+            .preHandle(request, new MockHttpServletResponse(), new Object()))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E10003);
+    }
+
+    @Test
+    @DisplayName("批量锁状态：同计划成员放行；任务不存在/无有效主键时不误拒")
+    void lockBatchAllowsMemberAndIgnoresUnknownPks() {
+        when(tasks.findById(7L)).thenReturn(Optional.of(taskOf(1024L)));
+        when(tasks.findById(8L)).thenReturn(Optional.empty());
+        when(members.findRole(1024L, 9L)).thenReturn(Optional.of(PlanRole.VIEWER));
+
+        MockHttpServletRequest ok = req("GET", "/api/v1/tasks/locks");
+        ok.addParameter("taskPks", "7,8,abc");
+        ok.addHeader("X-User-Id", "9");
+        assertThat(interceptor(PlanAccessInterceptor.Mode.ENFORCE)
+            .preHandle(ok, new MockHttpServletResponse(), new Object())).isTrue();
+
+        MockHttpServletRequest none = req("GET", "/api/v1/tasks/locks");
+        none.addParameter("taskPks", "abc");
+        assertThat(interceptor(PlanAccessInterceptor.Mode.ENFORCE)
+            .preHandle(none, new MockHttpServletResponse(), new Object())).isTrue();
+    }
+
     @Test
     @DisplayName("?planId= 非数字：当作没有计划范围，放行交控制器（不能因解析失败而误判成越权）")
     void nonNumericQueryPlanIdIsIgnored() {
