@@ -84,18 +84,62 @@ class PlanTemplateStructureMaterializeTest {
     }
 
     @Test
-    @DisplayName("成员：角色名转枚举、dataScope 原样、planId 为新计划、operatorId 进 created_by")
+    @DisplayName("成员：调用者强制 OWNER、模板成员角色转枚举、dataScope 原样、planId 为新计划")
     void writesMembersUnderNewPlan() {
         service.materializeStructure(created(structureWithAll()),
             Map.of("T1", 9001L, "T2", 9002L), OPERATOR);
 
-        assertThat(members.rows).hasSize(1);
-        Rec<PlanMember> row = members.rows.get(0);
+        // G-84-2：调用者无条件入列为 OWNER（模板原本只有 501 EDITOR）
+        assertThat(members.rows).hasSize(2);
+        Rec<PlanMember> caller = members.rows.get(0);
+        assertThat(caller.value.planId()).isEqualTo(PLAN_PK);
+        assertThat(caller.value.userId()).isEqualTo(OPERATOR);
+        assertThat(caller.value.role()).isEqualTo(PlanRole.OWNER);
+        assertThat(caller.value.dataScope()).isNull();
+        assertThat(caller.operatorId).isEqualTo(OPERATOR);
+        Rec<PlanMember> row = members.rows.get(1);
         assertThat(row.value.planId()).isEqualTo(PLAN_PK);
         assertThat(row.value.userId()).isEqualTo(501L);
         assertThat(row.value.role()).isEqualTo(PlanRole.EDITOR);
         assertThat(row.value.dataScope()).isEqualTo("sys-a,sys-b");
         assertThat(row.operatorId).isEqualTo(OPERATOR);
+    }
+
+    @Test
+    @DisplayName("G-84-2：模板原 OWNER 降为 EDITOR，其余角色原样，调用者本人已在模板也不重复落行")
+    void demotesTemplateOwnerAndDoesNotDuplicateCaller() {
+        TemplateStructure s = bareStructure();
+        s.members.add(member(501L, "OWNER", "scope-o"));
+        s.members.add(member(502L, "VIEWER", null));
+        s.members.add(member(OPERATOR, "EDITOR", "scope-c"));
+
+        service.materializeStructure(created(s), Map.of("T1", 9001L), OPERATOR);
+
+        assertThat(members.rows).hasSize(3);
+        Rec<PlanMember> caller = members.rows.get(0);
+        assertThat(caller.value.userId()).isEqualTo(OPERATOR);
+        assertThat(caller.value.role()).isEqualTo(PlanRole.OWNER);
+        assertThat(caller.value.dataScope()).isEqualTo("scope-c");
+        assertThat(members.rows.stream().filter(r -> r.value.userId() == OPERATOR)).hasSize(1);
+        Rec<PlanMember> oldOwner = members.rows.get(1);
+        assertThat(oldOwner.value.userId()).isEqualTo(501L);
+        assertThat(oldOwner.value.role()).isEqualTo(PlanRole.EDITOR);
+        assertThat(oldOwner.value.dataScope()).isEqualTo("scope-o");
+        Rec<PlanMember> viewer = members.rows.get(2);
+        assertThat(viewer.value.userId()).isEqualTo(502L);
+        assertThat(viewer.value.role()).isEqualTo(PlanRole.VIEWER);
+    }
+
+    @Test
+    @DisplayName("G-84-2：模板无成员时新计划仍有调用者一名 OWNER（不再出现零成员计划）")
+    void emptyTemplateMembersStillGivesCallerOwnership() {
+        service.materializeStructure(created(bareStructure()), Map.of("T1", 9001L), OPERATOR);
+
+        assertThat(members.rows).hasSize(1);
+        Rec<PlanMember> caller = members.rows.get(0);
+        assertThat(caller.value.planId()).isEqualTo(PLAN_PK);
+        assertThat(caller.value.userId()).isEqualTo(OPERATOR);
+        assertThat(caller.value.role()).isEqualTo(PlanRole.OWNER);
     }
 
     @Test
@@ -122,7 +166,9 @@ class PlanTemplateStructureMaterializeTest {
         service.materializeStructure(created(s), Map.of("T1", 9001L), OPERATOR);
 
         assertThat(deps.findByPlan(PLAN_PK)).isEmpty();
-        assertThat(members.rows).isEmpty();
+        // 依赖之后才落成员：唯一会写的是调用者的 OWNER 行（G-84-2），模板无其他成员
+        assertThat(members.rows).hasSize(1);
+        assertThat(members.rows.get(0).value.userId()).isEqualTo(OPERATOR);
         assertThat(fields.rows).isEmpty();
     }
 
@@ -168,6 +214,15 @@ class PlanTemplateStructureMaterializeTest {
         s.fields.add(f);
         s.validate();
         return s;
+    }
+
+    private static TemplateStructure.TemplateMember member(long userId, String role,
+                                                          String dataScope) {
+        TemplateStructure.TemplateMember m = new TemplateStructure.TemplateMember();
+        m.userId = userId;
+        m.role = role;
+        m.dataScope = dataScope;
+        return m;
     }
 
     private static TemplateStructure bareStructure() {
