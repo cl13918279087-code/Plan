@@ -115,6 +115,11 @@ public class WbsOrchestrator {
      * 子树前缀重写：被移动节点换父后，其整棵子树的 {@code wbs_code} 前缀都要换。
      * 一条 SQL 完成，不逐条查。
      *
+     * <p>前缀一律带结尾点号下发（{@code "1."} 而不是 {@code "1"}）：仓储层是
+     * {@code LIKE 前缀 || '%'} 的通配匹配，不带点号时 {@code "1"} 会连 {@code "12"}、
+     * {@code "12.1"} 这些**同号段兄弟**一起命中改号，层级还会被多算一级（撞 {@code ck_level}
+     * 上限或 {@code E30202}）。带点号后只匹配真正的子孙，与删除子树的边界口径一致。
+     *
      * @return 实际改写的行数
      */
     public int rewriteSubtree(Long planId, WbsCode oldPrefix, WbsCode newPrefix, Long excludePk) {
@@ -125,7 +130,8 @@ public class WbsOrchestrator {
         if (oldPrefix.equals(newPrefix)) {
             return 0;
         }
-        return taskRepo.rewriteSubtreePrefix(planId, oldPrefix.value(), newPrefix.value(), excludePk);
+        return taskRepo.rewriteSubtreePrefix(planId, oldPrefix.value() + ".",
+            newPrefix.value() + ".", excludePk);
     }
 
     /**

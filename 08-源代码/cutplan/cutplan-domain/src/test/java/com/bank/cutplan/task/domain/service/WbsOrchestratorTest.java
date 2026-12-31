@@ -192,7 +192,7 @@ class WbsOrchestratorTest {
 
         assertThat(rows).isEqualTo(4);
         assertThat(repo.rewriteCalls).isEqualTo(1);
-        assertThat(repo.lastRewrite).containsExactly(PLAN, "5", "1", 77L);
+        assertThat(repo.lastRewrite).containsExactly(PLAN, "5.", "1.", 77L);
         assertThatThrownBy(() -> orchestrator.rewriteSubtree(null, WbsCode.of("5"), WbsCode.of("1"), null))
             .isInstanceOf(NullPointerException.class);
     }

@@ -265,6 +265,7 @@ public class InMemoryTaskRepository implements TaskRepository {
                 continue;
             }
             String code = t.wbsCode().value();
+            // 与 SQL 同口径：前缀带点号，只匹配真正的子孙（"1." 不命中 "12"）
             if (code.startsWith(oldPrefix)) {
                 String replaced = newPrefix + code.substring(oldPrefix.length());
                 t.renumber(WbsCode.of(replaced), t.sortNo());

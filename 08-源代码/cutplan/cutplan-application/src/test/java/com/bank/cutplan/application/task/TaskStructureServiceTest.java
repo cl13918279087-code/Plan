@@ -90,6 +90,31 @@ class TaskStructureServiceTest {
         }
 
         @Test
+        @DisplayName("前缀改号按点号分界：移走 1 不动同号段兄弟 12 / 12.1（不带点号会把它们一并改成深一级）")
+        void moveDoesNotTouchSiblingWithSameNumericPrefix() {
+            Long a = seed(PLAN_ID, "A", null, "1", 1);
+            Long j = seed(PLAN_ID, "J", null, "12", 2);
+            Long j1 = seed(PLAN_ID, "J1", j, "12.1", 1);
+            // 一条 1~7 层的竖链作新父（目标层号 8，允许的最深层）
+            Long c = seed(PLAN_ID, "C1", null, "3", 3);
+            for (int depth = 2; depth <= 7; depth++) {
+                c = seed(PLAN_ID, "C" + depth, c,
+                    "3" + ".1".repeat(depth - 1), 1);
+            }
+            Long chainLeaf = c;
+
+            // 把 A 挂到 7 层父下：旧前缀 "1" 不得命中 "12" / "12.1"
+            // （不带点号时 "12.1" 会被拼成 10 层，直接抛 E30202 而整个移动失败）
+            service.move(a, new MoveTaskCommand(chainLeaf, 1, 0));
+
+            assertThat(taskRepo.findById(a).orElseThrow().wbsCode().level()).isEqualTo(8);
+            // 兄弟 12 所属子树层级只能是两层（1 层根 + 1 层子），被多拼一级即为前缀越界
+            assertThat(taskRepo.findById(j).orElseThrow().wbsCode().level()).isEqualTo(1);
+            assertThat(taskRepo.findById(j1).orElseThrow().wbsCode().level()).isEqualTo(2);
+            assertThat(wbsOf(j1)).isEqualTo(wbsOf(j) + ".1");
+        }
+
+        @Test
         @DisplayName("移走后旧父腾出的位置由后者补上，编号不留空洞")
         void moveCompactsOldParent() {
             Long a = seed(PLAN_ID, "A", null, "1", 1);
