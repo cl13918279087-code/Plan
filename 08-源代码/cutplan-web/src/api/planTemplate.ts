@@ -58,3 +58,33 @@ export function instantiateTemplate(
     data: payload,
   })
 }
+
+/**
+ * 存为模板请求（S-80 / S-79）：源计划主键 + 模板标识/名称/备注。
+ *
+ * <p>**请求体不含 version**：版本号由服务端取库内 max+1 追加，前端给版本号会被拒（400）。
+ */
+export interface SaveTemplateRequest {
+  planId: number
+  templateKey: string
+  templateName: string
+  remark?: string | null
+}
+
+/** 保存结果（对应后端 `PlanTemplateService.SavedVersion`）。 */
+export interface SavedVersion {
+  id: number
+  templateKey: string
+  templateName: string
+  version: number
+}
+
+/**
+ * 把指定计划的当前结构存为模板（追加新版本，S-79 后端 / S-80 前端）。
+ *
+ * <p>模板标识/名称/备注的长度与字符集由后端领域层再校验一遍（非法报 E30509），
+ * 前端校验只为少一次往返，不是安全边界。
+ */
+export function savePlanTemplate(payload: SaveTemplateRequest): Promise<SavedVersion> {
+  return request<SavedVersion>({ url: '/plan-templates', method: 'POST', data: payload })
+}

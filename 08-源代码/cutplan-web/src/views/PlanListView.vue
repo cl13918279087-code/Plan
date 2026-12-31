@@ -2,6 +2,9 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { usePlanStore } from '@/stores/planStore'
+import SaveTemplateDialog from '@/components/common/SaveTemplateDialog.vue'
+import type { SavedVersion } from '@/api/planTemplate'
+import type { PlanVO } from '@/types'
 
 /**
  * 计划列表（T-S3-01 骨架页）。
@@ -27,6 +30,20 @@ onMounted(async () => {
 async function open(planId: number): Promise<void> {
   await planStore.select(planId)
   await router.push({ name: 'gantt', params: { planId: String(planId) } })
+}
+
+/** 存为模板（S-80）：模板是某个计划的骨架快照，入口挂行上——必须先有源计划。 */
+const savingPlan = ref<PlanVO | null>(null)
+const savedMessage = ref('')
+
+function openSave(plan: PlanVO): void {
+  savedMessage.value = ''
+  savingPlan.value = plan
+}
+
+function onSaved(saved: SavedVersion): void {
+  savingPlan.value = null
+  savedMessage.value = `已保存模板「${saved.templateName}」第 ${saved.version} 版（${saved.templateKey}），可在「从模板建计划」中选用`
 }
 
 /** 套用模板建计划（S-20c2）：向导独立成页，建完直接进新计划的甘特。 */
@@ -95,6 +112,14 @@ function statusText(status?: string): string {
       <button @click="fromTemplate">从模板建计划</button>
       <button data-test="open-users" @click="openUsers">用户姓名</button>
     </p>
+    <p v-if="savedMessage" class="success" data-test="template-saved">{{ savedMessage }}</p>
+    <SaveTemplateDialog
+      v-if="savingPlan"
+      :plan-id="savingPlan.id"
+      :plan-label="`${savingPlan.planCode} ${savingPlan.planName}`"
+      @saved="onSaved"
+      @close="savingPlan = null"
+    />
     <p v-if="loading" class="muted">加载中…</p>
     <p v-else-if="error" class="error">{{ error }}</p>
     <template v-else>
@@ -121,6 +146,7 @@ function statusText(status?: string): string {
             <td class="muted">{{ fmt(plan.cutoverStart) }} ~ {{ fmt(plan.cutoverFinish) }}</td>
             <td>
               <button @click="open(plan.id)">打开甘特</button>
+              <button data-test="save-template" @click="openSave(plan)">存为模板</button>
             </td>
           </tr>
           <tr v-if="planStore.plans.length === 0">

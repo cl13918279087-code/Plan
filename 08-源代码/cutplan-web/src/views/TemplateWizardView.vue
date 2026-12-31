@@ -80,9 +80,10 @@ function back(): void {
       {{ loadError }}
       <button @click="loadTemplates">重试</button>
     </p>
-    <p v-else-if="templates.length === 0" class="muted">
-      还没有可用模板（先从某个计划的「存为模板」导出骨架）
-    </p>
+    <div v-else-if="templates.length === 0" class="muted">
+      <p>还没有可用模板（先从某个计划的「存为模板」导出骨架）</p>
+      <button type="button" data-test="go-save-template" @click="back">去计划列表存为模板</button>
+    </div>
     <form v-else @submit.prevent="submit">
       <label>
         模板

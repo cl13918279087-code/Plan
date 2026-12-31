@@ -14,6 +14,11 @@ import type { PlanVO } from '@/types'
 const loadPlans = vi.fn()
 const select = vi.fn()
 const push = vi.fn()
+const savePlanTemplate = vi.fn()
+
+vi.mock('@/api/planTemplate', () => ({
+  savePlanTemplate: (...args: unknown[]) => savePlanTemplate(...args),
+}))
 const state: { plans: PlanVO[]; total: number } = { plans: [], total: 0 }
 
 vi.mock('@/stores/planStore', () => ({
@@ -59,6 +64,7 @@ beforeEach(() => {
   loadPlans.mockReset()
   select.mockReset()
   push.mockReset()
+  savePlanTemplate.mockReset()
   state.plans = []
   state.total = 0
 })
@@ -162,5 +168,27 @@ describe('PlanListView 跳转', () => {
     await top[1].trigger('click')
     expect(push).toHaveBeenCalledWith({ name: 'template-wizard' })
     expect(push).toHaveBeenCalledWith({ name: 'users' })
+  })
+})
+
+describe('PlanListView 存为模板（S-80）', () => {
+  it('行上入口打开弹窗，保存成功后提示含模板名与版本', async () => {
+    state.plans = [plan({ id: 9 })]
+    state.total = 1
+    savePlanTemplate.mockResolvedValue({ id: 3, templateKey: 'cutover-std', templateName: '标准割接', version: 2 })
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-test="save-template-dialog"]').exists()).toBe(false)
+    await wrapper.find('[data-test="save-template"]').trigger('click')
+    expect(wrapper.find('[data-test="save-template-dialog"]').exists()).toBe(true)
+    await wrapper.find('[data-test="st-key"]').setValue('cutover-std')
+    await wrapper.find('[data-test="st-name"]').setValue('标准割接')
+    await wrapper.find('[data-test="save-template-dialog"] form').trigger('submit')
+    await flushPromises()
+    expect(savePlanTemplate).toHaveBeenCalledWith({
+      planId: 9, templateKey: 'cutover-std', templateName: '标准割接', remark: null,
+    })
+    expect(wrapper.find('[data-test="save-template-dialog"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="template-saved"]').text()).toContain('标准割接')
+    expect(wrapper.find('[data-test="template-saved"]').text()).toContain('第 2 版')
   })
 })

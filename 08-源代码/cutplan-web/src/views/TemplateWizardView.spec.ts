@@ -60,6 +60,13 @@ describe('TemplateWizardView', () => {
     expect(wrapper.find('form').exists()).toBe(false)
   })
 
+  it('空态「去计划列表存为模板」按钮跳回计划列表（入口接通，S-80）', async () => {
+    fetchPlanTemplates.mockResolvedValue([])
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="go-save-template"]').trigger('click')
+    expect(push).toHaveBeenCalledWith({ name: 'plan-list' })
+  })
+
   it('模板加载失败显示错误并可重试', async () => {
     fetchPlanTemplates.mockRejectedValueOnce(new Error('后端挂了'))
     const wrapper = await mountView()
