@@ -4,6 +4,7 @@ import com.bank.cutplan.meta.domain.model.CustomField;
 import com.bank.cutplan.plan.domain.Plan;
 import com.bank.cutplan.plan.domain.PlanCalendar;
 import com.bank.cutplan.plan.domain.PlanMember;
+import com.bank.cutplan.plan.domain.PlanRole;
 import com.bank.cutplan.plan.domain.PlanTemplate;
 import com.bank.cutplan.plan.domain.TemplateStructure;
 import com.bank.cutplan.plan.domain.TemplateStructureCodec;
@@ -127,15 +128,39 @@ public class PlanTemplateService {
      * 并发撞版本唯一约束报 {@code E30509}，绝不静默覆盖已写下的版本。
      * 与 saveVersion 同一事务：导出后若插入失败，不会留下半成品。
      *
-     * @throws BusinessException 计划不存在 {@code E20002}、骨架为空/非法或并发撞版 {@code E30509}
+     * <p><b>计划级授权</b>（G-82-1）：请求体里的 {@code planId} 不在 URI 上，
+     * {@code PlanAccessInterceptor} 按路径/查询参数解不出计划，这一条写入路径此前对
+     * 匿名与非成员一律放行——等于任何人都能把他人计划的任务树/依赖/成员/自定义字段定义
+     * 导出成模板再读回来。这里按拦截器同一口径自判：未认证 {@code E10002}；计划不存在
+     * {@code E20002}；非 OWNER|EDITOR（含 VIEWER/AUDITOR 与陌生人）{@code E10003}。
+     *
+     * @throws BusinessException 未认证 {@code E10002}、无编辑权限 {@code E10003}、
+     *     计划不存在 {@code E20002}、骨架为空/非法或并发撞版 {@code E30509}
      */
     @Transactional
     public SavedVersion saveFromPlan(long planId, String templateKey, String templateName,
                                      String remark, long operatorId) {
+        requireEditor(planId, operatorId);
         String structure = exportStructure(planId);
         PlanTemplate saved = saveVersion(templateKey, templateName, structure, remark, operatorId);
         return new SavedVersion(saved.id(), saved.templateKey(), saved.templateName(),
             saved.version());
+    }
+
+    /** 存为模板要能读走计划结构，只允许 OWNER|EDITOR（G-82-1；口径同拦截器写操作）。 */
+    private void requireEditor(long planId, long operatorId) {
+        if (operatorId <= 0) {
+            throw new BusinessException(ErrorCode.E10002);
+        }
+        PlanRole role = sources.members().findRole(planId, operatorId).orElse(null);
+        if (role != null && role.canEditStructure()) {
+            return;
+        }
+        // 计划不存在与「有这个计划但我没权限」分开报，与拦截器同口径
+        if (sources.plans().findById(planId).isEmpty()) {
+            throw new BusinessException(ErrorCode.E20002);
+        }
+        throw new BusinessException(ErrorCode.E10003, "编辑");
     }
 
     private PlanCalendar defaultCalendar(Plan plan) {

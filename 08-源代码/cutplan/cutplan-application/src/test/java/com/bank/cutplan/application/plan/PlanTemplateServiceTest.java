@@ -477,6 +477,7 @@ class PlanTemplateServiceTest {
     @DisplayName("存为模板：导出的骨架就是落库那一版，版本取库内 max+1，返回主键与版本号")
     void saveFromPlanStoresExportedSkeleton() {
         taskRepo.save(task(1L, "周三割接", null, 120));
+        memberRepo.seed(PLAN_ID, 1001L, PlanRole.EDITOR, null);
         templateRepo.maxVersion = 2;
 
         PlanTemplateService.SavedVersion saved = service.saveFromPlan(
@@ -498,6 +499,51 @@ class PlanTemplateServiceTest {
             .isInstanceOf(BusinessException.class)
             .extracting(e -> ((BusinessException) e).code()).isEqualTo(ErrorCode.E20002);
         assertThat(templateRepo.inserted).isNull();
+    }
+
+    @Test
+    @DisplayName("存为模板：未认证（操作人缺失/退 0）→ E10002，不导出不落库")
+    void saveFromPlanAnonymous() {
+        taskRepo.save(task(1L, "周三割接", null, 120));
+        assertThatThrownBy(() -> service.saveFromPlan(
+                PLAN_ID, "TPL-CUTOVER", "割接模板", null, 0L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code()).isEqualTo(ErrorCode.E10002);
+        assertThat(templateRepo.inserted).isNull();
+        assertThat(codec.written).isNull();
+    }
+
+    @Test
+    @DisplayName("存为模板：本人非成员或只读角色（VIEWER/AUDITOR）→ E10003 点名编辑，不导出不落库")
+    void saveFromPlanNonEditor() {
+        taskRepo.save(task(1L, "周三割接", null, 120));
+        memberRepo.seed(PLAN_ID, 2001L, PlanRole.VIEWER, null);
+        memberRepo.seed(PLAN_ID, 2002L, PlanRole.AUDITOR, null);
+        for (long uid : new long[] {2001L, 2002L, 2003L}) {
+            assertThatThrownBy(() -> service.saveFromPlan(
+                    PLAN_ID, "TPL-CUTOVER", "割接模板", null, uid))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(e -> {
+                    BusinessException be = (BusinessException) e;
+                    assertThat(be.code()).isEqualTo(ErrorCode.E10003);
+                    assertThat(be.args()).containsExactly("编辑");
+                });
+        }
+        assertThat(templateRepo.inserted).isNull();
+        assertThat(codec.written).isNull();
+    }
+
+    @Test
+    @DisplayName("存为模板：OWNER 与 EDITOR 均可写入同一模板的下一版")
+    void saveFromPlanOwnerAndEditorAllowed() {
+        taskRepo.save(task(1L, "周三割接", null, 120));
+        memberRepo.seed(PLAN_ID, 3001L, PlanRole.OWNER, null);
+        memberRepo.seed(PLAN_ID, 3002L, PlanRole.EDITOR, null);
+        templateRepo.maxVersion = 1;
+        assertThat(service.saveFromPlan(PLAN_ID, "TPL-A", "割接模板", null, 3001L).version())
+            .isEqualTo(2);
+        assertThat(service.saveFromPlan(PLAN_ID, "TPL-A", "割接模板", null, 3002L).version())
+            .isEqualTo(2);
     }
 
     @Test
