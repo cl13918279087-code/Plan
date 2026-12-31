@@ -97,14 +97,20 @@ public class PlanTemplateInstantiationService {
      * @param newPlanName 新计划名称
      * @param batchNo     投产批次
      * @param window      新计划投产窗口（非空；任务时间按此窗口起点推算）
-     * @param operatorId  操作人
+     * @param operatorId  操作人（必须为正：这是系统唯一的建计划入口，未认证请求不能建计划）
      * @return 新计划主键、默认日历主键与 {@code ref → 时间窗}
-     * @throws BusinessException 模板不存在或骨架非法 {@code E30509}；编号撞号 {@code E20005}；
-     *                           窗口为空 {@code E20003}
+     * @throws BusinessException 未认证 {@code E10002}；模板不存在或骨架非法 {@code E30509}；
+     *                           编号撞号 {@code E20005}；窗口为空 {@code E20003}
      */
     @Transactional
     public InstantiatedPlan instantiate(String templateKey, String newPlanCode, String newPlanName,
                                         String batchNo, TimeRange window, long operatorId) {
+        // G-84-1：本端点是全系统唯一建计划入口（全仓无 POST /plans），且不在
+        // PlanAccessInterceptor 的计划级授权五路内（路径变量叫 templateKey）→ 必须自判身份。
+        // 门槛与 S-83 存为模板同口径（仅要求已认证），先于查模板：匿名者连「模板是否存在」都不该探到。
+        if (operatorId <= 0) {
+            throw new BusinessException(ErrorCode.E10002);
+        }
         PlanTemplate template = templateRepository.findLatest(templateKey)
             .orElseThrow(() -> new BusinessException(ErrorCode.E30509,
                 "模板不存在或已删除：" + templateKey));

@@ -109,6 +109,20 @@ class PlanTemplateControllerTest {
     }
 
     @Test
+    @DisplayName("匿名（无 X-User-Id）：操作人退 0 透传，服务层 E10002 成 401 向调用者透出（G-84-1）")
+    void anonymousInstantiateRejectedWithE10002() throws Exception {
+        TemplatePlanCreationService service = mock(TemplatePlanCreationService.class);
+        when(service.instantiate(anyString(), anyString(), anyString(), anyString(), any(),
+            eq(0L))).thenThrow(new BusinessException(ErrorCode.E10002));
+
+        mvc(service).perform(post("/api/v1/plan-templates/TPL-CUTOVER/instantiate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(BODY_OK.getBytes(StandardCharsets.UTF_8)))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code").value("E10002"));
+    }
+
+    @Test
     @DisplayName("缺 start：400 且不触服务（不能让 null 流进 Plan.create 变成 500）")
     void missingStartRejected() throws Exception {
         TemplatePlanCreationService service = mock(TemplatePlanCreationService.class);

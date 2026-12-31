@@ -278,6 +278,33 @@ class PlanTemplateInstantiationServiceTest {
     }
 
     @Test
+    @DisplayName("匿名（operatorId=0）：E10002，先于查模板——模板不存在也报 E10002、不落一行")
+    void rejectsAnonymousBeforeTemplateLookup() {
+        // 不 seed 模板：若先查模板会得到 E30509，这里必须是 E10002（匿名者不该探到模板是否存在）
+        assertThatThrownBy(() -> service.instantiate(KEY, "REL-ANON", "匿名建计划", "B0",
+            TimeRange.of(T0, T1), 0L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E10002);
+        assertThat(planRepo.rows).isEmpty();
+        assertThat(calendarRepo.rows).isEmpty();
+    }
+
+    @Test
+    @DisplayName("非正操作人（-1）：模板存在也拒 E10002 且零落库（控制器 parseUser 只退 0，不给负号留缝）")
+    void rejectsNegativeOperatorWithTemplatePresent() {
+        templateRepo.seed(KEY, 1, structureWithCalendar());
+
+        assertThatThrownBy(() -> service.instantiate(KEY, "REL-NEG", "x", "B0",
+            TimeRange.of(T0, T1), -1L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E10002);
+        assertThat(planRepo.rows).isEmpty();
+        assertThat(calendarRepo.rows).isEmpty();
+    }
+
+    @Test
     @DisplayName("模板不存在或已删除：E30509，且一条行都不落（不留下空计划）")
     void rejectsMissingTemplateWithoutWritingAnything() {
         assertThatThrownBy(() -> service.instantiate(KEY, "REL-3", "x", "B3",
