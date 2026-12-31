@@ -125,7 +125,9 @@ public class PlanTemplateController {
     public record InstantiateRequest(
         @NotBlank @Size(max = 32) String newPlanCode,
         @NotBlank @Size(max = 200) String newPlanName,
-        @NotBlank @Size(max = 64) String batchNo,
+        // 上限 32 与 plan.batch_no varchar(32) 对齐（S-90）：原先写 64，33~64 字的批次
+        // 能通过校验、落到库才被拒成 500。领域 changeBatch 同上限兜底（非 Web 入口也拦）。
+        @NotBlank @Size(max = 32) String batchNo,
         @NotNull Instant start,
         @NotNull Instant finish) {
     }

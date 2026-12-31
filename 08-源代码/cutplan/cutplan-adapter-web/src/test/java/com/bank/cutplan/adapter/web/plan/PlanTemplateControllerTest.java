@@ -141,6 +141,20 @@ class PlanTemplateControllerTest {
     }
 
     @Test
+    @DisplayName("批次 33 字：400 且不触服务（库列 varchar(32)，放进去就是 500）")
+    void batchNoTooLongRejected() throws Exception {
+        TemplatePlanCreationService service = mock(TemplatePlanCreationService.class);
+        String json = "{\"newPlanCode\":\"P-NEW-01\",\"newPlanName\":\"新计划\",\"batchNo\":\""
+            + "B".repeat(33) + "\",\"start\":\"2027-03-01T22:00:00Z\",\"finish\":\"2027-03-02T06:00:00Z\"}";
+        mvc(service).perform(post("/api/v1/plan-templates/TPL-CUTOVER/instantiate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.getBytes(StandardCharsets.UTF_8)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E10001"));
+        verifyNoInteractions(service);
+    }
+
+    @Test
     @DisplayName("窗口反了：E30226 由 TimeRange 抛出，不透传成服务里的窗口校验")
     void reversedWindowRejectedBeforeService() throws Exception {
         TemplatePlanCreationService service = mock(TemplatePlanCreationService.class);

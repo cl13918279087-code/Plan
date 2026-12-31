@@ -141,6 +141,18 @@ class PlanTest {
         }
 
         @Test
+        void 批次超过32字要拒_库列只容得下32字() {
+            Plan p = plan();
+            // S-90：plan.batch_no varchar(32)，领域不拦就会在插入时被库拒成 500
+            assertThat(codeOf(() -> p.changeBatch("批".repeat(33)))).isEqualTo(ErrorCode.E10001);
+            // 边界：正好 32 字存得下（先 trim 再量，首尾空格不占列宽）
+            p.changeBatch("  " + "批".repeat(32) + "  ");
+            assertThat(p.batchNo()).hasSize(32);
+            // 上一次超长被拒不得把旧值改掉
+            assertThat(p.batchNo()).isEqualTo("批".repeat(32));
+        }
+
+        @Test
         void 备注可空_但超长要拒() {
             Plan p = plan();
             assertThat(p.remark()).isNull();

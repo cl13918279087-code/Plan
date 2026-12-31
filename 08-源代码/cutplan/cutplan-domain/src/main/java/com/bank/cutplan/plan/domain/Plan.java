@@ -69,7 +69,14 @@ public class Plan {
         if (batchNo == null || batchNo.isBlank()) {
             throw new BusinessException(ErrorCode.E10001, "投产批次不能为空");
         }
-        this.batchNo = batchNo.trim();
+        // 上限 32 = plan.batch_no varchar(32)（S-90）：领域不拦就会在插入时被库拒成
+        // DataIntegrityViolationException（500），调用方拿不到「批次太长」这条可读的原因。
+        // 先 trim 再比长度：首尾空格不落库，不该占列宽。
+        String trimmed = batchNo.trim();
+        if (trimmed.length() > 32) {
+            throw new BusinessException(ErrorCode.E10001, "投产批次不能超过 32 字");
+        }
+        this.batchNo = trimmed;
     }
 
     public void changeCutoverWindow(TimeRange window) {
