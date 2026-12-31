@@ -39,16 +39,18 @@ public class UserController {
     /** 批量取名：只返回查到的编号，查不到的缺省（界面回落 {@code #编号}）。 */
     @GetMapping("/names")
     public ApiResponse<Map<Long, String>> names(
-        @RequestParam(value = "ids", required = false) String ids) {
-        return ApiResponse.ok(service.names(ids), TraceIdFilter.current());
+        @RequestParam(value = "ids", required = false) String ids,
+        @RequestHeader(value = "X-User-Id", required = false) String userId) {
+        return ApiResponse.ok(service.names(ids, parseUser(userId)), TraceIdFilter.current());
     }
 
     /** 维护页分页列表（按编号升序）。 */
     @GetMapping
     public ApiResponse<UserPageResponse> list(
         @RequestParam(value = "page", defaultValue = "1") int page,
-        @RequestParam(value = "size", defaultValue = "50") int size) {
-        UserNameService.UserPage result = service.list(page, size);
+        @RequestParam(value = "size", defaultValue = "50") int size,
+        @RequestHeader(value = "X-User-Id", required = false) String userId) {
+        UserNameService.UserPage result = service.list(page, size, parseUser(userId));
         List<UserItem> items = result.items().stream().map(UserItem::of).toList();
         return ApiResponse.ok(
             new UserPageResponse(items, result.total(), result.page(), result.size()),

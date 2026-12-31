@@ -54,12 +54,12 @@ class UserNameServiceTest {
     @DisplayName("批量取名：去重后调仓储；空/空白入参不触库")
     void namesParsesAndDedupes() {
         repo.stored.put(21L, "王五");
-        assertThat(service.names(" 21 , 21 ,22 ")).containsOnlyKeys(21L);
+        assertThat(service.names(" 21 , 21 ,22 ", 7L)).containsOnlyKeys(21L);
         assertThat(repo.lastIds).containsExactly(21L, 22L);
 
         repo.lastIds = null;
-        assertThat(service.names(null)).isEmpty();
-        assertThat(service.names("  ")).isEmpty();
+        assertThat(service.names(null, 7L)).isEmpty();
+        assertThat(service.names("  ", 7L)).isEmpty();
         // 空入参走空集合：仓储若在空集合上触库，真库上是 IN () 语法错误
         assertThat(repo.lastIds).isEmpty();
     }
@@ -67,16 +67,16 @@ class UserNameServiceTest {
     @Test
     @DisplayName("批量取名：空编号、非数字、非正编号、超过 200 个都报 E10001 并点名")
     void namesRejectsInvalid() {
-        assertThatError(() -> service.names("1,,2"), "空编号");
-        assertThatError(() -> service.names("1,x"), "x");
-        assertThatError(() -> service.names("0"), "非正编号");
+        assertThatError(() -> service.names("1,,2", 7L), "空编号");
+        assertThatError(() -> service.names("1,x", 7L), "x");
+        assertThatError(() -> service.names("0", 7L), "非正编号");
         String tooMany = String.join(",", java.util.stream.IntStream.rangeClosed(1, 201)
             .mapToObj(String::valueOf).toList());
-        assertThatError(() -> service.names(tooMany), "200");
+        assertThatError(() -> service.names(tooMany, 7L), "200");
         // 200 个（去重后）是允许的边界
         String exactly = String.join(",", java.util.stream.IntStream.rangeClosed(1, 200)
             .mapToObj(String::valueOf).toList());
-        assertThat(service.names(exactly)).isEmpty();
+        assertThat(service.names(exactly, 7L)).isEmpty();
     }
 
     @Test
@@ -86,7 +86,7 @@ class UserNameServiceTest {
         repo.stored.put(32L, "乙");
         repo.stored.put(33L, "丙");
 
-        UserNameService.UserPage page2 = service.list(2, 2);
+        UserNameService.UserPage page2 = service.list(2, 2, 7L);
         assertThat(page2.total()).isEqualTo(3);
         assertThat(page2.page()).isEqualTo(2);
         assertThat(page2.size()).isEqualTo(2);
@@ -94,14 +94,37 @@ class UserNameServiceTest {
         assertThat(repo.lastLimit).isEqualTo(2);
         assertThat(page2.items()).extracting(AppUser::userId).containsExactly(33L);
 
-        assertThat(service.list(1, 1).items()).extracting(AppUser::userId).containsExactly(31L);
+        assertThat(service.list(1, 1, 7L).items()).extracting(AppUser::userId).containsExactly(31L);
         // 越界一律报错，不静默夹紧成第 1 页/第 50 条
-        assertThatThrownBy(() -> service.list(0, 10)).isInstanceOf(BusinessException.class)
+        assertThatThrownBy(() -> service.list(0, 10, 7L)).isInstanceOf(BusinessException.class)
             .satisfies(e -> assertThat(((BusinessException) e).code()).isEqualTo(ErrorCode.E10001));
-        assertThatThrownBy(() -> service.list(1, 0)).isInstanceOf(BusinessException.class);
-        assertThatThrownBy(() -> service.list(1, 201)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.list(1, 0, 7L)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.list(1, 201, 7L)).isInstanceOf(BusinessException.class);
         // 边界 200 允许
-        assertThat(service.list(1, 200).items()).isNotNull();
+        assertThat(service.list(1, 200, 7L).items()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("S-87 身份门槛：未认证（operatorId<=0）取名与列表都报 E10002 且不触库")
+    void queryRequiresIdentity() {
+        repo.stored.put(21L, "王五");
+        repo.lastIds = null;
+        repo.lastLimit = -1;
+        assertThatThrownBy(() -> service.names("21", 0L))
+            .satisfies(e -> assertThat(((BusinessException) e).code()).isEqualTo(ErrorCode.E10002));
+        assertThatThrownBy(() -> service.names(null, -1L))
+            .satisfies(e -> assertThat(((BusinessException) e).code()).isEqualTo(ErrorCode.E10002));
+        // 门槛先于参数校验：匿名带非法 ids 也只得到 E10002，不探参数规则
+        assertThatThrownBy(() -> service.names("1,x", 0L))
+            .satisfies(e -> assertThat(((BusinessException) e).code()).isEqualTo(ErrorCode.E10002));
+        assertThat(repo.lastIds).isNull();
+
+        assertThatThrownBy(() -> service.list(1, 50, 0L))
+            .satisfies(e -> assertThat(((BusinessException) e).code()).isEqualTo(ErrorCode.E10002));
+        assertThat(repo.lastLimit).isEqualTo(-1);
+        // 未认证且页码越界同样先判身份
+        assertThatThrownBy(() -> service.list(0, 0, -5L))
+            .satisfies(e -> assertThat(((BusinessException) e).code()).isEqualTo(ErrorCode.E10002));
     }
 
     @Test

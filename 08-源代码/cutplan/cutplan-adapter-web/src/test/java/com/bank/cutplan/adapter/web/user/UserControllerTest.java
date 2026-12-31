@@ -42,16 +42,16 @@ class UserControllerTest {
     @DisplayName("GET /names：原样把 ids 交服务，查不到的编号不出现；ids 非法 400 E10001")
     void namesEndpoint() throws Exception {
         UserNameService service = mock(UserNameService.class);
-        when(service.names("1,2")).thenReturn(Map.of(1L, "张三"));
-        when(service.names("1,x")).thenThrow(new BusinessException(ErrorCode.E10001, "ids 含非法编号：x"));
+        when(service.names("1,2", 41L)).thenReturn(Map.of(1L, "张三"));
+        when(service.names("1,x", 41L)).thenThrow(new BusinessException(ErrorCode.E10001, "ids 含非法编号：x"));
 
-        mvc(service).perform(get("/api/v1/users/names").param("ids", "1,2"))
+        mvc(service).perform(get("/api/v1/users/names").header("X-User-Id", "41").param("ids", "1,2"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value("0"))
             .andExpect(jsonPath("$.data.1").value("张三"))
             .andExpect(jsonPath("$.data.2").doesNotExist());
 
-        mvc(service).perform(get("/api/v1/users/names").param("ids", "1,x"))
+        mvc(service).perform(get("/api/v1/users/names").header("X-User-Id", "41").param("ids", "1,x"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("E10001"));
     }
@@ -60,10 +60,10 @@ class UserControllerTest {
     @DisplayName("GET /：缺省 page=1&size=50；响应带 total/page/size 与来源")
     void listEndpoint() throws Exception {
         UserNameService service = mock(UserNameService.class);
-        when(service.list(anyInt(), anyInt())).thenReturn(new UserNameService.UserPage(
+        when(service.list(anyInt(), anyInt(), eq(41L))).thenReturn(new UserNameService.UserPage(
             List.of(AppUser.restore(9L, "王五", AppUser.SOURCE_MANUAL)), 3, 1, 50));
 
-        mvc(service).perform(get("/api/v1/users"))
+        mvc(service).perform(get("/api/v1/users").header("X-User-Id", "41"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.total").value(3))
             .andExpect(jsonPath("$.data.page").value(1))
@@ -71,13 +71,33 @@ class UserControllerTest {
             .andExpect(jsonPath("$.data.items[0].userId").value(9))
             .andExpect(jsonPath("$.data.items[0].userName").value("王五"))
             .andExpect(jsonPath("$.data.items[0].source").value("MANUAL"));
-        verify(service).list(1, 50);
+        verify(service).list(1, 50, 41L);
 
         // 越界由服务判 E10001，控制器不夹紧
-        when(service.list(eq(0), anyInt())).thenThrow(new BusinessException(ErrorCode.E10001, "page 必须从 1 开始：0"));
-        mvc(service).perform(get("/api/v1/users").param("page", "0"))
+        when(service.list(eq(0), anyInt(), eq(41L))).thenThrow(new BusinessException(ErrorCode.E10001, "page 必须从 1 开始：0"));
+        mvc(service).perform(get("/api/v1/users").header("X-User-Id", "41").param("page", "0"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("E10001"));
+    }
+
+    @Test
+    @DisplayName("S-87 取名与列表：X-User-Id 传给服务；缺头/非数字退 0，服务判 E10002 透 401")
+    void queryEndpointsPassOperatorAndRejectAnonymous() throws Exception {
+        UserNameService service = mock(UserNameService.class);
+        when(service.names(null, 0L)).thenThrow(new BusinessException(ErrorCode.E10002));
+        when(service.list(1, 50, 0L)).thenThrow(new BusinessException(ErrorCode.E10002));
+
+        mvc(service).perform(get("/api/v1/users/names"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code").value("E10002"));
+        mvc(service).perform(get("/api/v1/users/names").header("X-User-Id", "abc"))
+            .andExpect(status().isUnauthorized());
+        mvc(service).perform(get("/api/v1/users"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code").value("E10002"));
+        // 缺头与非数字两路都退 0 交服务（服务按未认证拒）
+        verify(service, org.mockito.Mockito.times(2)).names(null, 0L);
+        verify(service).list(1, 50, 0L);
     }
 
     @Test

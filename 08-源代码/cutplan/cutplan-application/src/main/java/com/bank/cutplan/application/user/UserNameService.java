@@ -71,9 +71,16 @@ public class UserNameService {
     /**
      * 批量取姓名（{@code ids} 为逗号分隔的编号）。
      *
-     * @throws BusinessException E10001 任一编号非法、非正、重复超过上限或超过 {@link #MAX_IDS} 个
+     * <p>S-87：{@code operatorId} 缺失为 0 报 E10002（与 S-83/S-84 同口径：只要已认证）。
+     * 用户名录是全系统共享数据，不在计划级授权范围，但也不该给匿名调用方整表枚举。
+     *
+     * @param operatorId 调用人编号（只取请求头 {@code X-User-Id}）
+     * @throws BusinessException E10002 未认证；E10001 任一编号非法、非正、重复超过上限或超过 {@link #MAX_IDS} 个
      */
-    public Map<Long, String> names(String ids) {
+    public Map<Long, String> names(String ids, long operatorId) {
+        if (operatorId <= 0) {
+            throw new BusinessException(ErrorCode.E10002);
+        }
         String text = ids == null ? "" : ids.trim();
         if (text.isEmpty()) {
             return repository.findNames(Set.of());
@@ -106,9 +113,13 @@ public class UserNameService {
      *
      * @param page 页码，从 1 起
      * @param size 每页条数，1..{@link #MAX_PAGE_SIZE}
-     * @throws BusinessException E10001 页码/每页条数越界（不静默夹紧：前端传错应当看得见）
+     * @param operatorId 调用人编号（只取请求头 {@code X-User-Id}）
+     * @throws BusinessException E10002 未认证（S-87）；E10001 页码/每页条数越界（不静默夹紧：前端传错应当看得见）
      */
-    public UserPage list(int page, int size) {
+    public UserPage list(int page, int size, long operatorId) {
+        if (operatorId <= 0) {
+            throw new BusinessException(ErrorCode.E10002);
+        }
         if (page < 1) {
             throw new BusinessException(ErrorCode.E10001, "page 必须从 1 开始：" + page);
         }
