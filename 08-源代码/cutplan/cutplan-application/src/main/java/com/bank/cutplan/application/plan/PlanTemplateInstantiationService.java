@@ -248,16 +248,13 @@ public class PlanTemplateInstantiationService {
         // G-88-1（切片 S-105）：模板库是全局只读快照，不得带成员与操作人——S-87 起存为模板
         // 不再导出 members，存量骨架也由迁移 V2027010101 清空；实例化段因此不再拷贝模板成员，
         // 新计划只落调用者一名 OWNER（G-84-2 已定：同一计划只有一个负责人，且必须是本次创建人）。
-        // 骨架里若仍读到调用者本人的历史成员行，只取其 dataScope（存量兼容），其余角色一律不落。
-        String callerScope = null;
-        for (TemplateStructure.TemplateMember m : structure.members) {
-            if (m.userId == operatorId) {
-                callerScope = m.dataScope;
-                break;
-            }
-        }
+        // G-89-1（切片 S-107）：dataScope 一律置空（NULL），不继承模板里的旧范围串。
+        // 理由：①范围串是来源计划的 stage/system id，骨架不带这两列、新计划由骨架重建 →
+        // 继承下来是悬空 id；②`dataScope` 全仓无消费点（权限只判 findRole，任务查询/导出/
+        // 审计都不按范围过滤），继承与否对可见性零影响；③OWNER 带范围串与「调用者唯一
+        // 负责人」语义矛盾。将来真做数据范围过滤时再一并定取值域与配置入口。
         ports.members().insert(PlanMember.add(planPk, operatorId, PlanRole.OWNER,
-            callerScope), operatorId);
+            null), operatorId);
         for (TemplateStructure.TemplateField f : structure.fields) {
             CustomField field = new CustomField(null, planPk, f.fieldKey, f.fieldName,
                 CustomFieldType.valueOf(f.fieldType), f.validation, f.sortNo);

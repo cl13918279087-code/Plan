@@ -100,7 +100,7 @@ class PlanTemplateStructureMaterializeTest {
     }
 
     @Test
-    @DisplayName("G-88-1：模板原 OWNER/VIEWER 一律不落行；调用者本人已在模板时只落一行且取其 dataScope")
+    @DisplayName("G-88-1 / G-89-1：模板原 OWNER/VIEWER 一律不落行；调用者本人已在模板时也只落一行且 dataScope 置空")
     void templateMembersAreNeverMaterialized() {
         TemplateStructure s = bareStructure();
         s.members.add(member(501L, "OWNER", "scope-o"));
@@ -113,7 +113,8 @@ class PlanTemplateStructureMaterializeTest {
         Rec<PlanMember> caller = members.rows.get(0);
         assertThat(caller.value.userId()).isEqualTo(OPERATOR);
         assertThat(caller.value.role()).isEqualTo(PlanRole.OWNER);
-        assertThat(caller.value.dataScope()).isEqualTo("scope-c");
+        // G-89-1（S-107）：模板里调用者本人的旧范围串（悬空 stage/system id）不再继承
+        assertThat(caller.value.dataScope()).isNull();
         assertThat(members.rows.stream().map(r -> r.value.userId()).toList())
             .containsExactly(OPERATOR);
     }

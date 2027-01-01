@@ -195,6 +195,9 @@ class TemplatePlanInstantiationIT {
             .isEqualTo(1);
         assertThat(count("SELECT count(1) FROM plan_member WHERE plan_id = " + result.planPk()
             + " AND user_id = 1001")).isEqualTo(0);
+        // G-89-1（S-107）：模板成员（含调用者本人）的 dataScope 一律不继承，落 NULL
+        assertThat(count("SELECT count(1) FROM plan_member WHERE plan_id = " + result.planPk()
+            + " AND data_scope IS NULL")).isEqualTo(1);
         assertThat(count("SELECT count(1) FROM meta_custom_field WHERE plan_id = "
             + result.planPk() + " AND field_key = 'cut_owner' AND field_type = 'TEXT'"))
             .isEqualTo(1);
@@ -289,7 +292,12 @@ class TemplatePlanInstantiationIT {
         m.userId = 1001L;
         m.role = "OWNER";
         m.dataScope = "全行";
-        s.members = new ArrayList<>(List.of(m));
+        // 另一行故意写成调用者本人（9）+ 旧范围串：G-89-1 下也不能把该串带进新计划
+        TemplateStructure.TemplateMember self = new TemplateStructure.TemplateMember();
+        self.userId = 9L;
+        self.role = "OWNER";
+        self.dataScope = "全行";
+        s.members = new ArrayList<>(List.of(m, self));
 
         TemplateStructure.TemplateField f = new TemplateStructure.TemplateField();
         f.fieldKey = "cut_owner";
