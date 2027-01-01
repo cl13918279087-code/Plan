@@ -158,6 +158,10 @@ public class PlanTemplateInstantiationService {
      *       故汇总不写工期、只在有子时打完 summary；里程碑工期恒 0（I-7）。</li>
      *   <li><b>绑定新计划的默认日历</b>：{@code calendar_id} 取实例化第一段建好的日历，
      *       不留 null（否则后续排程找不到日历）。</li>
+     *   <li><b>停用状态得带过来</b>（G-93-1）：{@code Task.create} 一律活动，若骨架里带
+     *       {@code active=false} 而此处不调 {@code deactivate()}，停用任务套模板后会静默复活
+     *       （照样占工期、进关键路径与进度加权分母）。骨架里停用的汇总节点已在
+     *       {@code TemplateStructure.validate} 拦下（汇总不可停用），此处不会撞 {@code E30204}。</li>
      * </ul>
      *
      * <p>不落：依赖边、成员、自定义字段定义、约束/锁定/实际时间（骨架里没有，分属后续切片）。
@@ -185,6 +189,9 @@ public class PlanTemplateInstantiationService {
             }
             if (node.summary()) {
                 task.markSummary(true);
+            }
+            if (!node.active()) {
+                task.deactivate();
             }
             task.changeCalendar(created.calendarId());
             task.applySchedule(windowOf(created, node.ref()), ChangeCause.IMPORT);

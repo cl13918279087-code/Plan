@@ -82,6 +82,23 @@ class JacksonTemplateStructureCodecTest {
     }
 
     @Test
+    @DisplayName("G-93-1：老 JSON 缺 active 键读成 null（按活动算）；active:false 往返保留")
+    void 活动标记缺键与往返() {
+        TemplateStructure legacy = codec.read(VALID);
+        assertThat(legacy.tasks).allSatisfy(t -> {
+            assertThat(t.active).isNull();
+            assertThat(t.isActive()).isTrue();
+        });
+
+        TemplateStructure stopped = codec.read(
+            VALID.replace("\"sortNo\":2}", "\"sortNo\":2,\"active\":false}"));
+        assertThat(stopped.tasks.get(1).active).isFalse();
+        String json = codec.write(stopped);
+        assertThat(json).contains("\"active\":false");
+        assertThat(codec.read(json).tasks.get(1).active).isFalse();
+    }
+
+    @Test
     @DisplayName("空依赖序列化为空数组而非 null")
     void 空依赖输出空数组() {
         TemplateStructure s = codec.read(VALID);

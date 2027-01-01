@@ -56,6 +56,20 @@ public final class TemplateStructure {
         public int durationMinutes;
         public boolean milestone;
         public int sortNo;
+        /**
+         * 是否活动（G-93-1，需求 4.23）。
+         *
+         * <p><b>必须是包装类</b>：老骨架 JSON 里没有这个键，反序列化得到 {@code null}，
+         * 一律按 {@code true} 解释（{@link #isActive()}）——照抄 {@code boolean milestone}
+         * 会让键缺失读成 {@code false}，把历史模板套出的任务<b>全部静默停用</b>。
+         * 也不升 {@code SCHEMA_VERSION}：升版会把存量模板整批拒掉（等值校验）。
+         */
+        public Boolean active;
+
+        /** 生效的活动标记：缺键（null）视为活动。 */
+        public boolean isActive() {
+            return active == null || active;
+        }
     }
 
     /** 依赖边。只支持 FS（Q17 未复开其它类型），lag 可为负（提前量）。 */
@@ -179,6 +193,7 @@ public final class TemplateStructure {
         tt.durationMinutes = t.isMilestone() ? 0 : t.duration().minutes();
         tt.milestone = t.isMilestone();
         tt.sortNo = t.sortNo();
+        tt.active = t.active();
         return tt;
     }
 
@@ -214,11 +229,34 @@ public final class TemplateStructure {
             checkParentAndCycle(t, byRef);
         }
         checkDependencies(byRef);
+        checkInactiveSummary(tasks);
         if (calendar != null) {
             checkCalendar(calendar);
         }
         checkMembers();
         checkFields();
+    }
+
+    /**
+     * 汇总任务不可停用（与 {@code Task.deactivate()} 的 {@code ensureNotSummary} 同口径）：
+     * 汇总行是子任务时间的聚合投影，停用后聚合口径无法解释。
+     *
+     * <p>正常导出产不出「停用的父节点」（领域层不允许停用汇总），这里只拦手改 JSON / 绕过导出的骨架；
+     * 不在读取时拦下的话，实例化会写到一半才由 {@code deactivate()} 抛 {@code E30204}。
+     */
+    private static void checkInactiveSummary(List<TemplateTask> tasks) {
+        Set<String> parents = new HashSet<>();
+        for (TemplateTask t : tasks) {
+            if (t.parentRef != null) {
+                parents.add(t.parentRef);
+            }
+        }
+        for (TemplateTask t : tasks) {
+            if (!t.isActive() && parents.contains(t.ref)) {
+                throw new BusinessException(ErrorCode.E30509,
+                    "汇总任务不可停用：" + t.ref);
+            }
+        }
     }
 
     private void checkMembers() {

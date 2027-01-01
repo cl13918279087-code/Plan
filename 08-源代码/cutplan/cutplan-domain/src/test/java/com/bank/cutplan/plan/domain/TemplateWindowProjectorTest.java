@@ -148,6 +148,38 @@ class TemplateWindowProjectorTest {
         assertThat(ranges.get("R").durationMinutes()).isEqualTo(180);
     }
 
+    @Test
+    @DisplayName("G-93-1：停用叶子按零工期推算（起止相等），不计入汇总父的有效工期")
+    void inactiveLeafIsZeroDuration() {
+        TemplateStructure.TemplateTask stopped = task("L2", "S", 120, false);
+        stopped.active = false;
+        List<TemplateStructure.TemplateTask> tasks = new ArrayList<>();
+        tasks.add(task("S", null, 45, false));
+        tasks.add(task("L1", "S", 60, false));
+        tasks.add(stopped);
+        TemplateStructure s = skeleton(tasks);
+
+        Map<String, TimeRange> ranges = TemplateWindowProjector.project(s, WINDOW_START,
+            clock(DEFAULT), null);
+
+        assertThat(ranges.get("L2").start()).isEqualTo(ranges.get("L2").finish());
+        assertThat(ranges.get("L2").durationMinutes()).isZero();
+        assertThat(ranges.get("S").durationMinutes()).isEqualTo(60);
+    }
+
+    @Test
+    @DisplayName("G-93-1：老骨架 active 缺键（null）仍按活动算，工期不变")
+    void missingActiveKeyMeansActive() {
+        TemplateStructure.TemplateTask legacy = task("L1", null, 90, false);
+        assertThat(legacy.active).isNull();
+        TemplateStructure s = skeleton(legacy);
+
+        Map<String, TimeRange> ranges = TemplateWindowProjector.project(s, WINDOW_START,
+            clock(DEFAULT), null);
+
+        assertThat(ranges.get("L1").durationMinutes()).isEqualTo(90);
+    }
+
     private static final PlanCalendar DEFAULT = PlanCalendar.continuous(1L, "全天候");
 
     private static CalendarCalculator clock(PlanCalendar c) {

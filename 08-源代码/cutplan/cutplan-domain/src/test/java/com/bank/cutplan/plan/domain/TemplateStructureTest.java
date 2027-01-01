@@ -373,4 +373,34 @@ class TemplateStructureTest {
             assertThat(s.fields.get(0).validation).isSameAs(CustomFieldValidation.NONE);
         }
     }
+
+    @Nested
+    @DisplayName("G-93-1：任务活动标记 active")
+    class Active {
+
+        @Test
+        void 缺键按活动算_导出带上停用标记() {
+            TemplateStructure.TemplateTask legacy = node("T1", "A");
+            assertThat(legacy.active).isNull();
+            assertThat(legacy.isActive()).isTrue();
+
+            Task stopped = Task.create(1L, TaskId.of("000004"), "已停用", null, WbsCode.of("1"), 1);
+            stopped.deactivate();
+            TemplateStructure s = TemplateStructure.of(List.of(stopped), List.of(), null);
+            assertThat(s.tasks.get(0).active).isFalse();
+            assertThat(s.tasks.get(0).isActive()).isFalse();
+        }
+
+        @Test
+        void 汇总任务不可停用() {
+            TemplateStructure.TemplateTask parent = node("T1", "汇总");
+            parent.active = false;
+            TemplateStructure s = single(parent, node("T2", "子"));
+            s.tasks.get(1).parentRef = "T1";
+            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+
+            s.tasks.get(0).active = null;
+            s.validate();
+        }
+    }
 }

@@ -164,6 +164,24 @@ class PlanTemplateInstantiationServiceTest {
             .hasMessageContaining("缺少推算好的时间窗");
     }
 
+    @Test
+    @DisplayName("G-93-1：骨架带 active=false 的叶子落库即停用；缺键（null）与 active=true 仍活动")
+    void carriesInactiveFlagToNewTasks() {
+        TemplateStructure s = structureWithChildren();
+        s.tasks.get(1).active = false;
+        s.tasks.get(2).active = null;
+        s.validate();
+        templateRepo.seed(KEY, 5, s);
+        InstantiatedPlan created = service.instantiate(KEY, "REL-T5", "停用任务", "B11",
+            TimeRange.of(T0, T1), 15L);
+
+        Map<String, Long> pks = service.materializeTasks(created, 15L);
+
+        assertThat(taskRepo.findById(pks.get("A1")).orElseThrow().active()).isFalse();
+        assertThat(taskRepo.findById(pks.get("A2")).orElseThrow().active()).isTrue();
+        assertThat(taskRepo.findById(pks.get("M")).orElseThrow().active()).isTrue();
+    }
+
     private static final class Seq implements TaskIdSequenceRepository {
 
         private long next = 100000;

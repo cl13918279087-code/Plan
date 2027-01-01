@@ -42,9 +42,11 @@ public final class TemplateTaskPlan {
      * @param summary         是否汇总（由有无子任务推导）
      * @param wbsCode         新 WBS 编码（已紧凑化）
      * @param sortNo          新同级序号（从 1 连续）
+     * @param active          是否活动（G-93-1）；老骨架缺键视为 true
      */
     public record Node(String ref, String parentRef, String name, int durationMinutes,
-                       boolean milestone, boolean summary, String wbsCode, int sortNo) {
+                       boolean milestone, boolean summary, String wbsCode, int sortNo,
+                       boolean active) {
     }
 
     private TemplateTaskPlan() {
@@ -104,7 +106,7 @@ public final class TemplateTaskPlan {
             List<TemplateStructure.TemplateTask> grand = children.get(t.ref);
             boolean summary = grand != null && !grand.isEmpty();
             out.add(new Node(t.ref, t.parentRef, t.name, t.durationMinutes, t.milestone,
-                summary, wbs.value(), sortNo));
+                summary, wbs.value(), sortNo, t.isActive()));
             emit(t.ref, wbs, children, out, emitted);
         }
     }

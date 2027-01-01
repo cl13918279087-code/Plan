@@ -92,7 +92,9 @@ public final class TemplateWindowProjector {
     }
 
     private static int durationOf(TemplateStructure.TemplateTask t) {
-        return t.milestone ? 0 : t.durationMinutes;
+        // 停用任务按零工期（G-93-1）：需求 4.23 口径，停用后不参与正推/关键路径/进度汇总，
+        // 落地后是零长节点（与里程碑同为 start==finish）。
+        return t.milestone || !t.isActive() ? 0 : t.durationMinutes;
     }
 
     /**
@@ -133,7 +135,8 @@ public final class TemplateWindowProjector {
         for (TemplateStructure.TemplateTask t : ordered) {
             List<TemplateStructure.TemplateTask> kids = children.get(t.ref);
             int value;
-            if (t.milestone) {
+            if (t.milestone || !t.isActive()) {
+                // 停用节点自身零工期，且对父层的贡献也是 0（不占工期、不进加权分母）
                 value = 0;
             } else if (kids == null || kids.isEmpty()) {
                 value = t.durationMinutes;
