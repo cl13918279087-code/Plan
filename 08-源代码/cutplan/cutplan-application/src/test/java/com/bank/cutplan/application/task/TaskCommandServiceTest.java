@@ -434,6 +434,28 @@ class TaskCommandServiceTest {
         }
 
         @Test
+        @DisplayName("入边前置已软删（存量孤儿边）不算前置 → 允许人工指定时间（S-109）")
+        void manualTimeAllowedWhenOnlyOrphanEdgesRemain() {
+            TaskCommandService.TaskCreated pred = service.create(cmd(null, "已删前置"), OPERATOR);
+            TaskCommandService.TaskCreated succ = service.create(cmd(null, "后继"), OPERATOR);
+            Task dead = taskRepo.findById(pred.taskPk()).orElseThrow();
+            dead.markDeleted();
+            taskRepo.save(dead);
+            // 刻意不走 delete（S-100 会清边）：模拟历史遗留的孤儿边
+            depRepo.save(Dependency.create(PLAN_ID, pred.taskPk(), succ.taskPk(), DepType.FS, 0));
+            // 另一端根本已不在库（更旧的脏数据）
+            depRepo.save(Dependency.create(PLAN_ID, 987654L, succ.taskPk(), DepType.FS, 0));
+
+            service.update(succ.taskPk(), new UpdateTaskCommand(0, null, null, null, null,
+                null, null, T0, T0.plusSeconds(3600), false, null, null), OPERATOR);
+
+            Task after = taskRepo.findById(succ.taskPk()).orElseThrow();
+            assertThat(after.constraintType()).isEqualTo(ConstraintType.MSO);
+            assertThat(after.timeSource()).isEqualTo(TimeSource.MANUAL);
+            assertThat(after.planTime().start()).isEqualTo(T0);
+        }
+
+        @Test
         @DisplayName("被拒后改名也不生效：拒绝发生在任何写入之前")
         void rejectHappensBeforeAnyMutation() {
             TaskCommandService.TaskCreated pred = service.create(cmd(null, "前置"), OPERATOR);

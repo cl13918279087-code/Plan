@@ -595,6 +595,10 @@ public class ImportService {
         TimeRange before = task.planTime();
         task.markDeleted();
         ports.taskRepository().save(task);
+        // S-109：软删同时清掉两端任一落在这条任务上的依赖边。
+        // 不清的话孤儿边会留在库里：甘特与排程按「端点须在册」丢弃它（看不见），
+        // 而人工改期按入边判定「有前置」（E30230）——用户看不到前置也删不掉。
+        ports.dependencyRepository().deleteByTaskIds(task.planId(), List.of(task.id()));
         return ChangeSet.diff(task.id(), before, task, task.version());
     }
 

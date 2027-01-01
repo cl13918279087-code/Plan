@@ -19,6 +19,7 @@ import com.bank.cutplan.schedule.domain.repository.BaselineSnapshotWriter;
 import com.bank.cutplan.schedule.domain.repository.ChangeSetRepository;
 import com.bank.cutplan.schedule.domain.repository.PreviewStore;
 import com.bank.cutplan.shared.audit.AuditLogRepository;
+import com.bank.cutplan.task.domain.repository.DependencyRepository;
 import com.bank.cutplan.task.domain.repository.TaskIdSequenceRepository;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
 import com.bank.cutplan.task.domain.service.WbsOrchestrator;
@@ -66,9 +67,10 @@ public class ImportWiring {
                                               PlanMemberRepository memberRepository,
                                               TaskRepository taskRepository,
                                               ChangeSetRepository changeSetRepository,
-                                              AuditLogRepository auditLog) {
+                                              AuditLogRepository auditLog,
+                                              DependencyRepository dependencyRepository) {
         return new ImportApplyPorts(jobRepository, planRepository, memberRepository,
-            taskRepository, changeSetRepository, auditLog);
+            taskRepository, changeSetRepository, auditLog, dependencyRepository);
     }
 
     @Bean

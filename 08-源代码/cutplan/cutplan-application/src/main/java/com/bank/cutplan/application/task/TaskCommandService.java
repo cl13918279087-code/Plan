@@ -213,7 +213,14 @@ public class TaskCommandService {
      * 那是计划编制里唯一合理的入口。
      */
     private void rejectManualTimeWithPredecessor(Task task) {
-        if (!schedulePorts.depRepo().findBySuccessor(task.planId(), task.id()).isEmpty()) {
+        // S-109：只有「前置仍在册」的入边才算数。库存里的孤儿边（前置已软删或已不存在）
+        // 在甘特与排程里一律被丢弃，若这里仍按它拒 E30230，用户会收到「有前置依赖」
+        // 却一条前置也看不见。
+        boolean hasAlivePredecessor = schedulePorts.depRepo()
+            .findBySuccessor(task.planId(), task.id()).stream()
+            .anyMatch(dep -> taskRepo.findById(dep.predecessorId())
+                .filter(pred -> !pred.isDeleted()).isPresent());
+        if (hasAlivePredecessor) {
             throw new BusinessException(ErrorCode.E30230);
         }
     }

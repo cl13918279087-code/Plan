@@ -22,12 +22,15 @@ import com.bank.cutplan.shared.BusinessException;
 import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.shared.audit.InMemoryAuditLogRepository;
 import com.bank.cutplan.task.domain.model.ChangeCause;
+import com.bank.cutplan.task.domain.model.DepType;
+import com.bank.cutplan.task.domain.model.Dependency;
 import com.bank.cutplan.task.domain.model.Task;
 import com.bank.cutplan.task.domain.model.TaskStatus;
 import com.bank.cutplan.task.domain.model.DurationUnit;
 import com.bank.cutplan.task.domain.model.TaskId;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import com.bank.cutplan.task.domain.model.WbsCode;
+import com.bank.cutplan.task.domain.repository.InMemoryDependencyRepository;
 import com.bank.cutplan.task.domain.repository.InMemoryTaskRepository;
 import com.bank.cutplan.task.domain.repository.TaskIdSequenceRepository;
 import com.bank.cutplan.task.domain.service.WbsOrchestrator;
@@ -61,6 +64,7 @@ class ImportServiceTest {
     private InMemoryImportJobRepository jobs;
     private InMemoryPreviewStore<ImportDiff> diffStore;
     private InMemoryTaskRepository tasks;
+    private InMemoryDependencyRepository deps;
     private InMemoryChangeSetRepository changeSets;
     private InMemoryAuditLogRepository audit;
     private FakeObjectStorage storage;
@@ -73,6 +77,7 @@ class ImportServiceTest {
         jobs = new InMemoryImportJobRepository();
         diffStore = new InMemoryPreviewStore<>();
         tasks = new InMemoryTaskRepository();
+        deps = new InMemoryDependencyRepository();
         changeSets = new InMemoryChangeSetRepository();
         audit = new InMemoryAuditLogRepository();
         storage = new FakeObjectStorage();
@@ -539,6 +544,25 @@ class ImportServiceTest {
     }
 
     @Test
+    @DisplayName("REPLACE 软删同时清理依赖边：孤儿边不能留下来卡住人工改期（S-109）")
+    void replaceSoftDeleteCleansDependencies() {
+        Task stale = saveExisting("000001", "库里待删");
+        Task kept = saveExisting("000002", "库里保留");
+        deps.save(Dependency.create(PLAN_ID, stale.id(), kept.id(), DepType.FS, 0));
+        reader.rows = List.of(
+            List.of("编号", "名称"),
+            List.of("000002", "库里保留"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.REPLACE, OWNER_ID);
+        service().apply(result.jobId(), result.previewToken(), OWNER_ID, true);
+
+        assertThat(tasks.findById(stale.id()).orElseThrow().isDeleted()).isTrue();
+        assertThat(deps.findByPlan(PLAN_ID)).as("删掉的任务不能再在依赖表里留边")
+            .isEmpty();
+    }
+
+    @Test
     @DisplayName("REPLACE：文件里没有的任务软删，删除前先落备份")
     void replaceSoftDeletesAndBacksUp() {
         Task stale = saveExisting("000001", "库里待删");
@@ -983,7 +1007,7 @@ class ImportServiceTest {
 
     private ImportService service() {
         ImportApplyPorts ports = new ImportApplyPorts(jobs, planRepository(),
-            memberRepository(), tasks, changeSets, audit);
+            memberRepository(), tasks, changeSets, audit, deps);
         return new ImportService(ports, reader, storage, diffStore,
             new WbsOrchestrator(tasks), snapshot -> "[]", sequence);
     }

@@ -24,6 +24,8 @@ import com.bank.cutplan.infrastructure.plan.persistence.PlanMemberMapper;
 import com.bank.cutplan.infrastructure.schedule.persistence.ChangeSetMapper;
 import com.bank.cutplan.infrastructure.schedule.persistence.MyBatisChangeSetRepository;
 import com.bank.cutplan.infrastructure.support.InfrastructureJson;
+import com.bank.cutplan.infrastructure.task.persistence.DependencyMapper;
+import com.bank.cutplan.infrastructure.task.persistence.MyBatisDependencyRepository;
 import com.bank.cutplan.infrastructure.task.persistence.MyBatisTaskRepository;
 import com.bank.cutplan.infrastructure.task.persistence.TaskIdMapper;
 import com.bank.cutplan.infrastructure.task.persistence.TaskMapper;
@@ -122,7 +124,8 @@ class ImportExportEndToEndIT {
                 new MyBatisPlanRepository(session.getMapper(PlanMapper.class)),
                 memberRepository(), tasks,
                 new MyBatisChangeSetRepository(session.getMapper(ChangeSetMapper.class)),
-                new MyBatisAuditLogRepository(session.getMapper(AuditLogMapper.class))),
+                new MyBatisAuditLogRepository(session.getMapper(AuditLogMapper.class)),
+                new MyBatisDependencyRepository(session.getMapper(DependencyMapper.class))),
             new PoiImportFileReader(storage), storage, new InMemoryPreviewStore(),
             new WbsOrchestrator(tasks),
             new JacksonBaselineSnapshotWriter(InfrastructureJson.mapper()),
@@ -231,7 +234,7 @@ class ImportExportEndToEndIT {
         for (Class<?> mapper : List.of(PlanMapper.class, PlanMemberMapper.class,
             TaskMapper.class, ChangeSetMapper.class, AuditLogMapper.class,
             ImportJobMapper.class, ExportJobMapper.class, OutboxMapper.class,
-            TaskIdMapper.class)) {
+            TaskIdMapper.class, DependencyMapper.class)) {
             if (!cfg.hasMapper(mapper)) {
                 cfg.addMapper(mapper);
             }

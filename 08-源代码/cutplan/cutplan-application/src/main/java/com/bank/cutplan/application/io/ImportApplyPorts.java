@@ -5,6 +5,7 @@ import com.bank.cutplan.plan.domain.repository.PlanMemberRepository;
 import com.bank.cutplan.plan.domain.repository.PlanRepository;
 import com.bank.cutplan.schedule.domain.repository.ChangeSetRepository;
 import com.bank.cutplan.shared.audit.AuditLogRepository;
+import com.bank.cutplan.task.domain.repository.DependencyRepository;
 import com.bank.cutplan.task.domain.repository.TaskRepository;
 import java.util.Objects;
 
@@ -26,16 +27,19 @@ public final class ImportApplyPorts {
     private final TaskRepository taskRepository;
     private final ChangeSetRepository changeSetRepository;
     private final AuditLogRepository auditLog;
+    private final DependencyRepository dependencyRepository;
 
     public ImportApplyPorts(ImportJobRepository jobRepository, PlanRepository planRepository,
                             PlanMemberRepository memberRepository, TaskRepository taskRepository,
-                            ChangeSetRepository changeSetRepository, AuditLogRepository auditLog) {
+                            ChangeSetRepository changeSetRepository, AuditLogRepository auditLog,
+                            DependencyRepository dependencyRepository) {
         this.jobRepository = Objects.requireNonNull(jobRepository);
         this.planRepository = Objects.requireNonNull(planRepository);
         this.memberRepository = Objects.requireNonNull(memberRepository);
         this.taskRepository = Objects.requireNonNull(taskRepository);
         this.changeSetRepository = Objects.requireNonNull(changeSetRepository);
         this.auditLog = Objects.requireNonNull(auditLog);
+        this.dependencyRepository = Objects.requireNonNull(dependencyRepository);
     }
 
     public ImportJobRepository jobRepository() {
@@ -60,5 +64,9 @@ public final class ImportApplyPorts {
 
     public AuditLogRepository auditLog() {
         return auditLog;
+    }
+
+    public DependencyRepository dependencyRepository() {
+        return dependencyRepository;
     }
 }
