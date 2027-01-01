@@ -1,8 +1,11 @@
 package com.bank.cutplan.plan.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bank.cutplan.schedule.domain.service.CalendarCalculator;
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
 import com.bank.cutplan.task.domain.model.TimeRange;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -100,7 +103,7 @@ class TemplateWindowProjectorTest {
     }
 
     @Test
-    @DisplayName("汇总任务：骨架里带的陈旧工期不用，按子孙工期之和推（G-91-1）")
+    @DisplayName("汇总窗口：不读骨架陈旧工期，取子任务窗口包络（G-91-1 / G-92-1）")
     void summaryIgnoresStaleSkeletonDuration() {
         List<TemplateStructure.TemplateTask> tasks = new ArrayList<>();
         tasks.add(task("S", null, 60, false));       // 骨架里存的是来源计划的旧汇总值
@@ -111,8 +114,10 @@ class TemplateWindowProjectorTest {
         Map<String, TimeRange> ranges = TemplateWindowProjector.project(s, WINDOW_START,
             clock(DEFAULT), null);
 
-        assertThat(ranges.get("S").durationMinutes()).isEqualTo(300);
+        // 两个子任务并行：包络 = 最早开始（窗口起点）到最晚完成（+180），不是 120+180
+        assertThat(ranges.get("S").durationMinutes()).isEqualTo(180);
         assertThat(ranges.get("S").start()).isEqualTo(WINDOW_START);
+        assertThat(ranges.get("S").finish()).isEqualTo(ranges.get("S2").finish());
     }
 
     @Test
@@ -131,8 +136,8 @@ class TemplateWindowProjectorTest {
     }
 
     @Test
-    @DisplayName("汇总任务：嵌套两层与里程碑叶子逐层累加，里程碑计 0")
-    void nestedSummarySumsDescendantsAndMilestoneCountsZero() {
+    @DisplayName("汇总窗口：嵌套两层逐层取包络，里程碑叶子零长不撑大父窗口")
+    void nestedSummaryTakesChildEnvelopeAndMilestoneCountsZero() {
         List<TemplateStructure.TemplateTask> tasks = new ArrayList<>();
         tasks.add(task("R", null, 30, false));
         tasks.add(task("S", "R", 45, false));
@@ -144,8 +149,67 @@ class TemplateWindowProjectorTest {
         Map<String, TimeRange> ranges = TemplateWindowProjector.project(s, WINDOW_START,
             clock(DEFAULT), null);
 
-        assertThat(ranges.get("S").durationMinutes()).isEqualTo(180);
-        assertThat(ranges.get("R").durationMinutes()).isEqualTo(180);
+        assertThat(ranges.get("S").durationMinutes()).isEqualTo(120);
+        assertThat(ranges.get("R").durationMinutes()).isEqualTo(120);
+        assertThat(ranges.get("R").start()).isEqualTo(WINDOW_START);
+    }
+
+    @Test
+    @DisplayName("G-92-1：汇总起点随子任务回卷——子任务被前置推到窗口后，汇总不留在窗口起点")
+    void summaryStartRollsBackToEarliestChildStart() {
+        List<TemplateStructure.TemplateTask> tasks = new ArrayList<>();
+        tasks.add(task("X", null, 120, false));
+        tasks.add(task("S", null, 45, false));
+        tasks.add(task("S1", "S", 60, false));
+        TemplateStructure s = skeleton(tasks);
+        s.dependencies.add(dep("X", "S1", 0));
+
+        Map<String, TimeRange> ranges = TemplateWindowProjector.project(s, WINDOW_START,
+            clock(DEFAULT), null);
+
+        assertThat(ranges.get("S1").start()).isEqualTo(ranges.get("X").finish());
+        assertThat(ranges.get("S").start()).isEqualTo(ranges.get("S1").start());
+        assertThat(ranges.get("S").finish()).isEqualTo(ranges.get("S1").finish());
+    }
+
+    @Test
+    @DisplayName("G-92-1：汇总作前置时后继按回卷后的窗口取时（等于子任务最晚完成）")
+    void successorOfSummaryWaitsForRolledUpFinish() {
+        List<TemplateStructure.TemplateTask> tasks = new ArrayList<>();
+        tasks.add(task("X", null, 180, false));
+        tasks.add(task("S", null, 0, false));
+        tasks.add(task("S1", "S", 120, false));
+        tasks.add(task("S2", "S", 60, false));
+        tasks.add(task("C", null, 30, false));
+        TemplateStructure s = skeleton(tasks);
+        s.dependencies.add(dep("X", "S1", 0));
+        s.dependencies.add(dep("X", "S2", 0));
+        s.dependencies.add(dep("S", "C", 0));
+
+        Map<String, TimeRange> ranges = TemplateWindowProjector.project(s, WINDOW_START,
+            clock(DEFAULT), null);
+
+        Instant sStart = ranges.get("S").start();
+        Instant sFinish = ranges.get("S").finish();
+        assertThat(sStart).isEqualTo(ranges.get("S1").start());   // 回卷：两子任务同时在 X 完成后开始
+        assertThat(sFinish).isEqualTo(ranges.get("S1").finish()); // S1(120) 晚于 S2(60) 完成
+        assertThat(ranges.get("C").start()).isEqualTo(sFinish);
+    }
+
+    @Test
+    @DisplayName("G-92-1：父→子孙依赖在包络口径下成隐式环，推算不收敛报 E30509")
+    void summaryDependingOnOwnChildIsRejectedAsCycle() {
+        List<TemplateStructure.TemplateTask> tasks = new ArrayList<>();
+        tasks.add(task("S", null, 0, false));
+        tasks.add(task("S1", "S", 60, false));
+        TemplateStructure s = skeleton(tasks);
+        s.dependencies.add(dep("S", "S1", 0));
+
+        assertThatThrownBy(() -> TemplateWindowProjector.project(s, WINDOW_START,
+            clock(DEFAULT), null))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30509);
     }
 
     @Test
