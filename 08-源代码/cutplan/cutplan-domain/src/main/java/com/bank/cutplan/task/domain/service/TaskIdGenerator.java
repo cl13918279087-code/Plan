@@ -24,6 +24,15 @@ public class TaskIdGenerator {
     /** 编号池上限。到顶不是"提示"，而是必须停业务扩容的硬故障。 */
     public static final long MAX_SEQ = TaskId.MAX_SEQ;
 
+    /**
+     * 一次手工指定最多能推进的号数（S-101）。
+     *
+     * <p>空洞需逐号登记作废（一行一次 {@code nextval} + 一次单行 {@code INSERT}），
+     * 无上限时一次合法输入即可写爆作废表并把序列推到 {@link #MAX_SEQ}，
+     * 此后全系统自动发号全部失败（编号池被永久耗尽）。
+     */
+    public static final long MAX_MANUAL_SPAN = 1000L;
+
     private final TaskIdSequenceRepository sequenceRepo;
     private final TaskIdVoidRepository voidRepo;
     private final TaskRepository taskRepo;
@@ -62,6 +71,9 @@ public class TaskIdGenerator {
         } catch (BusinessException e) {
             throw new BusinessException(ErrorCode.E30101, String.valueOf(manualTaskId));
         }
+        // 先串行化再查重：同一笔手工指定的「查占用/查作废/读序列/写作废」必须在同一把锁内，
+        // 否则另一笔手工指定在此期间推移序列，本次就会把对方已发出的号写成 MANUAL_SKIP。
+        sequenceRepo.lockAssign();
         if (taskRepo.existsByTaskId(candidate.value())) {
             throw new BusinessException(ErrorCode.E30103, candidate.value());
         }
@@ -71,6 +83,10 @@ public class TaskIdGenerator {
 
         long target = candidate.asSequence();
         long current = sequenceRepo.currentValue();
+        // 跨度上限：拒在写作废表之前，序列与作废表一行不动（被拒后仍可改小目标号重试）。
+        if (target - current > MAX_MANUAL_SPAN) {
+            throw new BusinessException(ErrorCode.E30106, String.valueOf(MAX_MANUAL_SPAN));
+        }
         // 序列必须被推到 target，否则下一个自动号会撞上本次手工号；
         // 但 target 自身是本次要用的号，不能登记为作废——只作废严格小于 target 的空洞。
         while (current < target) {

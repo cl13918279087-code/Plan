@@ -25,6 +25,10 @@ class TaskIdGeneratorTest {
     /** 内存序列：模拟 DB 序列的单调性（不回退）。 */
     static class Seq implements TaskIdSequenceRepository {
         private long v;
+        /** 调用顺序记账：仅记录 lock / current 两种调用，用于断言「先上锁再读值」。 */
+        final List<String> calls = new ArrayList<>();
+        /** 模拟「等锁期间另一笔手工指定完成了推移」：上锁回调里执行。 */
+        Runnable onLock = () -> { };
 
         Seq(long init) {
             this.v = init;
@@ -37,7 +41,14 @@ class TaskIdGeneratorTest {
 
         @Override
         public long currentValue() {
+            calls.add("current");
             return v;
+        }
+
+        @Override
+        public void lockAssign() {
+            calls.add("lock");
+            onLock.run();
         }
 
         @Override
@@ -157,6 +168,38 @@ class TaskIdGeneratorTest {
             seq.resetTo(9);
             gen.assignManual(1L, 9L, "000010");
             assertThat(voidRepo.voided).isEmpty();
+        }
+
+        @Test
+        void 跨度超上限被拒且序列与作废表不动() {
+            seq.resetTo(0);
+            assertThat(codeOf(() -> gen.assignManual(1L, 9L, "001002")))
+                .isEqualTo(ErrorCode.E30106);
+            assertThat(voidRepo.voided).isEmpty();
+            assertThat(seq.currentValue()).isEqualTo(0L);
+        }
+
+        @Test
+        void 跨度恰好等于上限放行() {
+            seq.resetTo(0);
+            TaskId id = gen.assignManual(1L, 9L, "001000");
+            assertThat(id.value()).isEqualTo("001000");
+            assertThat(voidRepo.voided).hasSize(999);
+        }
+
+        @Test
+        void 列上锁在读取序列当前值之前() {
+            seq.resetTo(5);
+            gen.assignManual(1L, 9L, "000010");
+            assertThat(seq.calls).containsExactly("lock", "current");
+        }
+
+        @Test
+        void 等锁期间被他人作废的号重查后报E30105() {
+            seq.resetTo(5);
+            seq.onLock = () -> voidRepo.voided.add("000010");
+            assertThat(codeOf(() -> gen.assignManual(1L, 9L, "000010")))
+                .isEqualTo(ErrorCode.E30105);
         }
     }
 

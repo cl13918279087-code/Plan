@@ -35,6 +35,16 @@ public interface TaskIdMapper {
     @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
     long resetTo(@Param("value") long value);
 
+    /**
+     * 手工指定编号的取号段串行化锁（S-101）。
+     *
+     * <p>用事务级 advisory lock：随事务提交/回滚自动释放，不会因业务异常
+     * 漏解锁；与序列表行锁无死锁风险（加锁顺序：本锁 → 序列表/作废表）。
+     */
+    @Select("SELECT 1 FROM pg_advisory_xact_lock(hashtext('cutplan_task_id_seq_global'))")
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    int lockAssign();
+
     /** 只前进不后退地把序列推到至少指定值（批量导入沿用外部编号后用）。 */
     @Select("SELECT setval('task_id_seq_global',"
         + " GREATEST((SELECT last_value FROM task_id_seq_global), #{value}), true)")
@@ -72,6 +82,11 @@ public interface TaskIdMapper {
         @Override
         public void resetTo(long value) {
             mapper.resetTo(value);
+        }
+
+        @Override
+        public void lockAssign() {
+            mapper.lockAssign();
         }
 
         @Override
