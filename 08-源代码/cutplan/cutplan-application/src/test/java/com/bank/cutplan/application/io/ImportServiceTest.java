@@ -563,6 +563,47 @@ class ImportServiceTest {
     }
 
     @Test
+    @DisplayName("REPLACE 保留的子任务其父不在文件里：行上报错拦下，父与子一条不删（S-110）")
+    void replaceRejectsKeptChildWhoseParentWillBeDeleted() {
+        Task parent = saveExisting("000001", "父任务");
+        Task child = saveChildExisting(parent, "000002", "子任务");
+        reader.rows = List.of(
+            List.of("编号", "名称", "父任务编号"),
+            List.of("000002", "子任务", "000001"));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.REPLACE, OWNER_ID);
+
+        assertThat(result.diff().errors()).extracting(ImportRowError::message)
+            .anySatisfy(m -> assertThat(m).contains("000001").contains("替换导入会删除它"));
+        assertThatThrownBy(() -> service().apply(result.jobId(), result.previewToken(),
+            OWNER_ID, true))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("code", ErrorCode.E30612);
+        assertThat(tasks.findById(parent.id()).orElseThrow().isDeleted()).isFalse();
+        assertThat(tasks.findById(child.id()).orElseThrow().isDeleted()).isFalse();
+    }
+
+    @Test
+    @DisplayName("REPLACE 父子都在文件里：不误拦，零删除")
+    void replaceAllowsChildWhenParentAlsoInFile() {
+        Task parent = saveExisting("000001", "父任务");
+        saveChildExisting(parent, "000002", "子任务");
+        reader.rows = List.of(
+            List.of("编号", "名称", "父任务编号"),
+            List.of("000002", "子任务", "000001"),
+            List.of("000001", "父任务", ""));
+
+        ImportUploadResult result = service().uploadAndParse(PLAN_ID, "a.xlsx",
+            "x".getBytes(), ImportStrategy.REPLACE, OWNER_ID);
+
+        assertThat(result.diff().errors()).isEmpty();
+        ImportApplyResult applied = service().apply(result.jobId(), result.previewToken(),
+            OWNER_ID, true);
+        assertThat(applied.deleted()).isZero();
+    }
+
+    @Test
     @DisplayName("REPLACE：文件里没有的任务软删，删除前先落备份")
     void replaceSoftDeletesAndBacksUp() {
         Task stale = saveExisting("000001", "库里待删");
@@ -1021,6 +1062,15 @@ class ImportServiceTest {
                 .toInstant()), ChangeCause.IMPORT, true);
         tasks.save(task);
         return task;
+    }
+
+    /** 造一条库里已有的子任务（挂在给定父下）。 */
+    private Task saveChildExisting(Task parent, String taskId, String name) {
+        int sortNo = tasks.countChildren(PLAN_ID, parent.id()) + 1;
+        Task child = Task.create(PLAN_ID, TaskId.of(taskId), name, parent.id(),
+            parent.wbsCode().child(sortNo), sortNo);
+        tasks.save(child);
+        return child;
     }
 
     /** 造一条库里已有的任务（默认根层第一条）。 */

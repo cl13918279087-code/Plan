@@ -308,7 +308,7 @@ public class ImportService {
                 }
                 continue;
             }
-            List<ImportRowError> rowErrors = validate(plan, row, existing, fileIds);
+            List<ImportRowError> rowErrors = validate(plan, row, existing, fileIds, strategy);
             if (!rowErrors.isEmpty()) {
                 // 差异里的错误清单只用于展示与拦截，同样只留前 200 条：
                 // 真正的错误总数在任务的 errorCount 里，不受这份清单影响
@@ -362,12 +362,12 @@ public class ImportService {
      * <p>校验的是「这行数据能不能落库」，不是「格式对不对」——格式在解析阶段就拦了。
      */
     private List<ImportRowError> validate(Plan plan, ImportRow row, Map<String, Task> existing,
-                                          Set<String> fileIds) {
+                                          Set<String> fileIds, ImportStrategy strategy) {
         List<ImportRowError> errors = new ArrayList<>();
         errors.addAll(validateDuration(plan, row));
         errors.addAll(validateWindow(plan, row));
         errors.addAll(validateOccupancy(plan, row, existing));
-        errors.addAll(validateParent(row, existing, fileIds));
+        errors.addAll(validateParent(row, existing, fileIds, strategy));
         return errors;
     }
 
@@ -377,7 +377,7 @@ public class ImportService {
      * <p>不允许「父在别的计划」：跨计划父子会让 WBS 前缀与视图作用域同时失真。
      */
     private List<ImportRowError> validateParent(ImportRow row, Map<String, Task> existing,
-                                                Set<String> fileIds) {
+                                                Set<String> fileIds, ImportStrategy strategy) {
         List<ImportRowError> errors = new ArrayList<>();
         String parentId = row.values().get("parent_task_id");
         if (parentId == null || parentId.isBlank()) {
@@ -388,6 +388,13 @@ public class ImportService {
         } else if (!existing.containsKey(parentId) && !fileIds.contains(parentId)) {
             errors.add(new ImportRowError(row.rowNo(), "parent_task_id",
                 "父任务 " + parentId + " 不存在"));
+        } else if (strategy == ImportStrategy.REPLACE && !fileIds.contains(parentId)) {
+            // S-110（G-108-2）：REPLACE 以文件为准，库里父任务不在文件中就会被软删。
+            // 这行还在文件里会被保留 → 保留下来的子任务 parent_id 悬空（父已删、
+            // 树里挂不上、WBS 前缀也断了）。不替用户猜「要不要连带删子」：
+            // 直接在行上拦下并点名那个会被删的父编号。
+            errors.add(new ImportRowError(row.rowNo(), "parent_task_id",
+                "父任务 " + parentId + " 不在文件中，替换导入会删除它，请一并在文件中列出该父任务"));
         }
         return errors;
     }
