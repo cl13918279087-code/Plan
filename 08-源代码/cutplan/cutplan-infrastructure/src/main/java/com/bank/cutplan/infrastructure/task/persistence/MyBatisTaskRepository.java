@@ -240,7 +240,18 @@ public class MyBatisTaskRepository implements TaskRepository {
         Objects.requireNonNull(task, "task");
         TaskMapper.TaskRow row = toRow(task);
         if (task.id() == null) {
-            mapper.insert(row);
+            try {
+                mapper.insert(row);
+            } catch (RuntimeException e) {
+                // 全局唯一编号（uk_task_taskid_global，DD-1）撞号必须说清是哪个号被占：
+                // 编号由 DB 序列发放，一旦序列落后于存量（回退/重建/导入后未对齐），
+                // 每个新建任务都会撞这条约束。不翻译就只剩一句「系统繁忙」500，
+                // 运维与用户都看不出是编号序列的问题（S-102 / G-98-1(d)）。
+                if (isTaskIdConflict(e)) {
+                    throw new BusinessException(ErrorCode.E30103, task.taskId().value());
+                }
+                throw e;
+            }
             // 主键回填后同步给领域对象，否则同一事务内后续操作拿不到 id
             task.restoreIdentity(row.id, 0);
             return row.id;
@@ -251,6 +262,22 @@ public class MyBatisTaskRepository implements TaskRepository {
         }
         task.restoreIdentity(task.id(), task.version() + 1);
         return task.id();
+    }
+
+    /**
+     * 是否 {@code uk_task_taskid_global} 唯一键违反（PostgreSQL 23505）。
+     *
+     * <p>只认 23505 而不按约束名分辨：本表带唯一约束的列只有计划内编号
+     * {@code uk_task_plan_taskid} 与全局编号 {@code uk_task_taskid_global}，而任务编号
+     * 创建后不可改（E30104），两者撞的都只可能是「这个编号已被占用」。
+     */
+    private static boolean isTaskIdConflict(Throwable e) {
+        for (Throwable t = e; t != null && t != t.getCause(); t = t.getCause()) {
+            if (t instanceof java.sql.SQLException sql && "23505".equals(sql.getSQLState())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

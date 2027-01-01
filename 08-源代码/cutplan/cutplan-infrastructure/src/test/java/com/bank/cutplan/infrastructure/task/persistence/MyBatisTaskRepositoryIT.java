@@ -640,4 +640,32 @@ class MyBatisTaskRepositoryIT {
         assertThat(repo.rewriteSubtreePrefix(planId, "1", "1", null)).isZero();
         assertThat(repo.rewriteSubtreePrefix(planId, null, "1", null)).isZero();
     }
+
+    @Test
+    @DisplayName("全局编号撞号译成 E30103：序列落后时暴露被占的号而非 500（S-102 / G-98-1(d)）")
+    void duplicateTaskIdTranslatesToBusinessError() {
+        Long first = repo.save(newTask("7", null, "1", 1));
+        session.commit();
+        assertThat(first).isNotNull();
+
+        // 同号再存（模拟序列回退/落后）：库抛 23505，仓储须译成 E30103 并点名被占号
+        Task dup = newTask("7", null, "2", 2);
+        assertThatThrownBy(() -> repo.save(dup))
+            .isInstanceOf(BusinessException.class)
+            .satisfies(e -> {
+                BusinessException be = (BusinessException) e;
+                assertThat(be.code()).isEqualTo(ErrorCode.E30103);
+                assertThat(be.renderMessage()).contains("000007");
+            });
+        session.rollback();
+
+        // 其他失败不被误译：E30220 仍是版本冲突
+        Task loaded = repo.findByTaskId("000007").orElseThrow();
+        loaded.restoreIdentity(loaded.id(), 99);
+        assertThatThrownBy(() -> repo.save(loaded))
+            .isInstanceOf(BusinessException.class)
+            .satisfies(e -> assertThat(((BusinessException) e).code())
+                .isEqualTo(ErrorCode.E30220));
+        session.rollback();
+    }
 }
