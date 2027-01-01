@@ -91,6 +91,23 @@ class TaskIdMapperIT {
     }
 
     @Test
+    @DisplayName("手工指定取号段的 advisory lock 在真库可执行且在事务内持锁（S-101）")
+    void lockAssignHoldsAdvisoryLockInTransaction() throws Exception {
+        try (SqlSession tx = factory.openSession(false)) {
+            assertThat(tx.getMapper(TaskIdMapper.class).lockAssign()).isEqualTo(1);
+            try (Connection c = DriverManager.getConnection(PostgresTestSupport.url(),
+                PostgresTestSupport.username(), PostgresTestSupport.password());
+                 Statement st = c.createStatement();
+                 var rs = st.executeQuery("SELECT count(1) FROM pg_locks"
+                     + " WHERE locktype = 'advisory' AND pid <> pg_backend_pid()")) {
+                rs.next();
+                assertThat(rs.getInt(1)).isGreaterThanOrEqualTo(1);
+            }
+            tx.rollback();
+        }
+    }
+
+    @Test
     @DisplayName("同一会话内连取两个号必须不同（L-75：MyBatis 一级缓存会把第二次读成同一个号）")
     void twoCallsInSameSessionDiffer() {
         // 这条是重号事故的回归防线：一旦有人把 @Options(useCache=false) 去掉，
