@@ -22,27 +22,45 @@ import org.junit.jupiter.api.Test;
 
 class TaskIdGeneratorTest {
 
-    /** 内存序列：模拟 DB 序列的单调性（不回退）。 */
+    /**
+     * 内存序列：模拟 DB 序列的单调性与 is_called 语义（S-102）。
+     *
+     * <p>PG 序列在未调用（或 {@code setval(seq, n, false)}）时 {@code is_called=false}，
+     * 此时 {@code last_value} 是「下一个将被发出的值」而已发值为 {@code last_value - 1}。
+     * 旧替身恒按「已调用」建模，把 G-98-1(a) 那一支盖成了正常。
+     */
     static class Seq implements TaskIdSequenceRepository {
-        private long v;
+        private long lastValue;
+        private boolean called = true;
         /** 调用顺序记账：仅记录 lock / current 两种调用，用于断言「先上锁再读值」。 */
         final List<String> calls = new ArrayList<>();
         /** 模拟「等锁期间另一笔手工指定完成了推移」：上锁回调里执行。 */
         Runnable onLock = () -> { };
 
         Seq(long init) {
-            this.v = init;
+            this.lastValue = init;
+        }
+
+        /** 从未调用过的序列（{@code last_value=1, is_called=false}，下一个 nextval 就是 1）。 */
+        static Seq uncalled(long lastValue) {
+            Seq s = new Seq(lastValue);
+            s.called = false;
+            return s;
         }
 
         @Override
         public long nextValue() {
-            return ++v;
+            if (!called) {
+                called = true;
+                return lastValue;
+            }
+            return ++lastValue;
         }
 
         @Override
         public long currentValue() {
             calls.add("current");
-            return v;
+            return called ? lastValue : lastValue - 1;
         }
 
         @Override
@@ -53,14 +71,16 @@ class TaskIdGeneratorTest {
 
         @Override
         public void resetTo(long value) {
-            this.v = value;
+            this.lastValue = value;
+            this.called = true;
         }
 
         @Override
         public void advanceTo(long value) {
             // 序列只前进不后退：导入号小于当前值时不得回退
-            if (value > v) {
-                this.v = value;
+            if (value > currentValue()) {
+                this.lastValue = value;
+                this.called = true;
             }
         }
     }
@@ -123,6 +143,38 @@ class TaskIdGeneratorTest {
             long before = seq.currentValue();
             gen.next(1L, 9L);
             assertThat(seq.currentValue()).isEqualTo(before + 1);
+        }
+
+        @Test
+        void 序列落后于已发放编号时报E30107而不是等到撞唯一约束() {
+            // 序列被回退/重建：库序列下一个号还是 1，而 task 表里 000001 早已存在
+            seq.resetTo(0);
+            taskRepo.save(Task.create(1L, TaskId.of("000001"), "存量任务",
+                null, WbsCode.of("1"), 1));
+
+            assertThat(codeOf(() -> gen.next(1L, 9L))).isEqualTo(ErrorCode.E30107);
+            // 被占的号不得当作本次结果返回；序列已经取过（宁可跳号不可重号）
+            assertThat(seq.currentValue()).isEqualTo(1L);
+        }
+
+        @Test
+        void 库里占的是别的号时不误报() {
+            seq.resetTo(0);
+            taskRepo.save(Task.create(1L, TaskId.of("000002"), "存量任务",
+                null, WbsCode.of("1"), 1));
+
+            assertThat(gen.next(1L, 9L).value()).isEqualTo("000001");
+            // 再取一次就真的撞上了 → E30107
+            assertThat(codeOf(() -> gen.next(1L, 9L))).isEqualTo(ErrorCode.E30107);
+        }
+
+        @Test
+        void 未调用的序列首个自动号就是1() {
+            Seq fresh = Seq.uncalled(1L);
+            TaskIdGenerator g = new TaskIdGenerator(fresh, voidRepo, taskRepo);
+
+            assertThat(g.next(1L, 9L).value()).isEqualTo("000001");
+            assertThat(fresh.currentValue()).isEqualTo(1L);
         }
     }
 
@@ -192,6 +244,17 @@ class TaskIdGeneratorTest {
             seq.resetTo(5);
             gen.assignManual(1L, 9L, "000010");
             assertThat(seq.calls).containsExactly("lock", "current");
+        }
+
+        @Test
+        void 未调用序列下手工指定000001后自动号不再重发该号() {
+            // G-98-1(a)：旧替身/旧 SQL 只看 last_value，把未发出的 1 当成已发 → 循环不跑
+            // → 序列仍停在未调用 → 下一个自动号又是 000001（落库才撞唯一约束）
+            Seq fresh = Seq.uncalled(1L);
+            TaskIdGenerator g = new TaskIdGenerator(fresh, voidRepo, taskRepo);
+
+            assertThat(g.assignManual(1L, 9L, "000001").value()).isEqualTo("000001");
+            assertThat(g.next(1L, 9L).value()).isEqualTo("000002");
         }
 
         @Test

@@ -45,13 +45,27 @@ public class TaskIdGenerator {
         this.taskRepo = Objects.requireNonNull(taskRepo, "taskRepo");
     }
 
-    /** 自动取号。 */
+    /**
+     * 自动取号。
+     *
+     * <p>序列到顶由序列端口翻译成 {@code E30102}（PG 的 {@code nextval} 越界报错不再落 500）。
+     *
+     * <p><b>序列落后识别（S-102）：</b>序列是「取号必走 DB 序列」，但库序列可能被回退/重建
+     * （如从备份恢复、{@code setval} 回拨）而 {@code task} 表早已发到更大号。此时取出的号
+     * 一定被占用，等到 {@code INSERT} 才撞 {@code uk_task_taskid_global} 就只剩一句
+     * 「系统繁忙」且整笔事务回滚。这里在签发前查一次占用，撞上即抛
+     * {@code E30107}（409，点名被占的号并提示对齐序列），不再静默 500。
+     */
     public TaskId next(Long planId, Long operatorId) {
         long seq = sequenceRepo.nextValue();
         if (seq > MAX_SEQ) {
             throw new BusinessException(ErrorCode.E30102, String.valueOf(MAX_SEQ));
         }
-        return TaskId.ofSequence(seq);
+        TaskId candidate = TaskId.ofSequence(seq);
+        if (taskRepo.existsByTaskId(candidate.value())) {
+            throw new BusinessException(ErrorCode.E30107, candidate.value());
+        }
+        return candidate;
     }
 
     /**

@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bank.cutplan.infrastructure.support.PostgresTestSupport;
+import com.bank.cutplan.shared.BusinessException;
+import com.bank.cutplan.shared.ErrorCode;
 import java.io.InputStream;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -132,12 +134,30 @@ class TaskIdMapperIT {
     }
 
     @Test
-    @DisplayName("序号最多到 999999：序列自身兜底，取号越界当场报错而不是回绕成 1")
+    @DisplayName("序号最多到 999999：序列到顶在端口层翻译成 E30102（409），不再落 500")
     void sequenceHasUpperBound() {
         mapper.resetTo(999_999L);
 
         assertThatThrownBy(() -> sequence.nextValue())
-            .hasMessageContaining("task_id_seq_global");
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30102);
+    }
+
+    @Test
+    @DisplayName("currentValue 看 is_called：未调用的序列已发值是 0 而不是 last_value（S-102）")
+    void currentValueHonoursIsCalled() throws Exception {
+        try (Connection c = DriverManager.getConnection(PostgresTestSupport.url(),
+            PostgresTestSupport.username(), PostgresTestSupport.password());
+             Statement st = c.createStatement()) {
+            st.execute("SELECT setval('task_id_seq_global', 1, false)");
+        }
+
+        // 未调用：下一个 nextval 就是 1，所以「已发值」是 0
+        assertThat(sequence.currentValue()).isEqualTo(0L);
+        assertThat(sequence.nextValue()).isEqualTo(1L);
+        // 发出 1 之后才真变成 1
+        assertThat(sequence.currentValue()).isEqualTo(1L);
     }
 
     @Test
