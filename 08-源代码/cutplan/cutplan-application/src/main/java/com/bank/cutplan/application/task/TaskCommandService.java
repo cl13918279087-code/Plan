@@ -383,7 +383,18 @@ public class TaskCommandService {
         if (task.wbsCode() == null) {
             throw new BusinessException(ErrorCode.E30207, "wbs_code 为空");
         }
-        int affected = taskRepo.markDeletedSubtree(plan.id(), task.wbsCode().value());
+        String prefix = task.wbsCode().value();
+        // S-100：子树主键必须在软删**之前**取（findSubtree 带 deleted_at IS NULL），
+        // 而 dependency 表没有软删列——不清理就留下孤儿子边：
+        // 后继任务此后人工指定时间永远撞 E30230「有前置依赖」，界面却一条前置都看不到，
+        // 也删不掉（依赖列表按两端在册过滤）。清理在册子树的两端边，无撤销路径故不损可还原性。
+        Set<Long> removedPks = new HashSet<>();
+        removedPks.add(task.id());
+        for (Task node : taskRepo.findSubtree(plan.id(), task.wbsCode().prefix())) {
+            removedPks.add(node.id());
+        }
+        int affected = taskRepo.markDeletedSubtree(plan.id(), prefix);
+        schedulePorts.depRepo().deleteByTaskIds(plan.id(), removedPks);
         reindex(plan.id(), task.parentId());
         return affected;
     }

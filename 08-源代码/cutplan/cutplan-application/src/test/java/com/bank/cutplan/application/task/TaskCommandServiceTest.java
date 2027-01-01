@@ -570,6 +570,39 @@ class TaskCommandServiceTest {
         }
 
         @Test
+        @DisplayName("删子树同时清掉两端在子树内的依赖边，后继不再被孤儿边卡住（S-100）")
+        void deleteCleansDependenciesOfSubtree() {
+            TaskCommandService.TaskCreated pred = service.create(cmd(null, "前置"), OPERATOR);
+            TaskCommandService.TaskCreated mid = service.create(cmd(pred.taskPk(), "中间"), OPERATOR);
+            TaskCommandService.TaskCreated succ = service.create(cmd(null, "后继"), OPERATOR);
+            depRepo.save(Dependency.create(PLAN_ID, pred.taskPk(), succ.taskPk(), DepType.FS, 0));
+            depRepo.save(Dependency.create(PLAN_ID, mid.taskPk(), succ.taskPk(), DepType.FS, 2));
+
+            assertThat(service.delete(pred.taskPk())).isEqualTo(2);
+
+            assertThat(depRepo.findByPlan(PLAN_ID)).as("两端都被删的边一条不剩").isEmpty();
+            // 删掉前置之后后继可以人工指定时间（不再被已看不见的前置拒 E30230）
+            service.update(succ.taskPk(), new UpdateTaskCommand(0, null, null, null, null,
+                null, null, T0, T0.plusSeconds(3600), false, null, null), OPERATOR);
+            assertThat(taskRepo.findById(succ.taskPk()).orElseThrow().timeSource())
+                .isEqualTo(TimeSource.MANUAL);
+        }
+
+        @Test
+        @DisplayName("删子树也清掉只一端在子树的边（孤儿子边）")
+        void deleteKeepsDependenciesWithLiveEnd() {
+            TaskCommandService.TaskCreated pred = service.create(cmd(null, "前置"), OPERATOR);
+            TaskCommandService.TaskCreated other = service.create(cmd(null, "外人"), OPERATOR);
+            depRepo.save(Dependency.create(PLAN_ID, pred.taskPk(), other.taskPk(), DepType.FS, 0));
+            depRepo.save(Dependency.create(PLAN_ID, other.taskPk(), pred.taskPk(), DepType.FS, 0));
+
+            assertThat(service.delete(pred.taskPk())).isEqualTo(1);
+
+            assertThat(depRepo.findByPlan(PLAN_ID)).as("出边与入边都要清，不能在册任务留下悬空前置")
+                .isEmpty();
+        }
+
+        @Test
         @DisplayName("删不存在的任务 → E30222")
         void deleteMissing() {
             assertThatThrownBy(() -> service.delete(12345L))
