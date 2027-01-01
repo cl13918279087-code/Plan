@@ -114,8 +114,17 @@ public class PlanTemplateInstantiationService {
         PlanTemplate template = templateRepository.findLatest(templateKey)
             .orElseThrow(() -> new BusinessException(ErrorCode.E30509,
                 "模板不存在或已删除：" + templateKey));
-        // codec.read 内部已做 validate（见 JacksonTemplateStructureCodec），这里不重复校验
-        TemplateStructure structure = codec.read(template.structure());
+        // codec.read 内部已做 validate（见 JacksonTemplateStructureCodec），这里不重复校验。
+        // 损坏时把 key/版本/原因一并点名并给出出路（G-95-1 / S-106）：单抛「不是合法 JSON」
+        // 看不出是库里存量腐坏、也看不出能不能自己救。
+        TemplateStructure structure;
+        try {
+            structure = codec.read(template.structure());
+        } catch (BusinessException e) {
+            throw new BusinessException(ErrorCode.E30509,
+                "模板 " + templateKey + " 第 " + template.version() + " 版骨架损坏："
+                    + e.renderMessage() + "；该模板已损坏，请重新存为模板");
+        }
 
         // 占位 0：plan.calendar_id NOT NULL 且无外键，真实值在插完日历后回写
         Plan draft = Plan.create(newPlanCode, newPlanName, batchNo, window, 0L);

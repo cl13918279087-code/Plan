@@ -113,8 +113,10 @@ class TemplateStructureTest {
             TemplateStructure s = single(node("T1", "A"));
             s.schemaVersion = 2;
             assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            // 缺键反序列化成 0 → 按 v1 解释并回写（G-94-1 / S-106）：旧骨架不该被整批拒掉
             s.schemaVersion = 0;
-            assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);
+            s.validate();
+            assertThat(s.schemaVersion).isEqualTo(TemplateStructure.SCHEMA_VERSION);
             s.schemaVersion = TemplateStructure.SCHEMA_VERSION;
             s.tasks.clear();
             assertThat(codeOf(s::validate)).isEqualTo(ErrorCode.E30509);

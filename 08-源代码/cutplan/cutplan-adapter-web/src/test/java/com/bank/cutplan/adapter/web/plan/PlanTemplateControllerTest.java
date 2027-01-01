@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -302,5 +303,23 @@ class PlanTemplateControllerTest {
         mvc(creation, templateService).perform(get("/api/v1/plan-templates/TPL-X/versions"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("E30509"));
+    }
+
+    @Test
+    @DisplayName("软删版本：DELETE 带 X-User-Id 透传操作人并回影响行数，缺头退 0 由服务报 E10002 成 401")
+    void deleteVersion() throws Exception {
+        TemplatePlanCreationService creation = mock(TemplatePlanCreationService.class);
+        PlanTemplateService templateService = mock(PlanTemplateService.class);
+        when(templateService.deleteVersion("TPL-A", 2, 1001L)).thenReturn(1);
+        when(templateService.deleteVersion("TPL-A", 2, 0L))
+            .thenThrow(new BusinessException(ErrorCode.E10002));
+
+        mvc(creation, templateService).perform(delete("/api/v1/plan-templates/TPL-A/versions/2")
+                .header("X-User-Id", "1001"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data").value(1));
+        mvc(creation, templateService).perform(delete("/api/v1/plan-templates/TPL-A/versions/2"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code").value("E10002"));
     }
 }

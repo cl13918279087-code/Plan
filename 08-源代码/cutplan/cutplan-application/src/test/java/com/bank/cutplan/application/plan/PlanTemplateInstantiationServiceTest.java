@@ -309,6 +309,25 @@ class PlanTemplateInstantiationServiceTest {
     }
 
     @Test
+    @DisplayName("骨架损坏：E30509 点名模板与版本并提示重新存为模板，且一行不落")
+    void rejectsCorruptTemplateWithVersionAndHint() {
+        templateRepo.seed(KEY, 3, structureWithChildren());
+        codec.failure = new BusinessException(ErrorCode.E30509, "模板骨架不是合法 JSON");
+
+        assertThatThrownBy(() -> service.instantiate(KEY, "REL-BAD", "坏模板", "B9",
+            TimeRange.of(T0, T1), 12L))
+            .isInstanceOf(BusinessException.class)
+            .satisfies(e -> assertThat(((BusinessException) e).renderMessage())
+                .contains("app_release 第 3 版骨架损坏")
+                .contains("模板骨架不是合法 JSON")
+                .contains("该模板已损坏，请重新存为模板"))
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30509);
+        assertThat(planRepo.rows).isEmpty();
+        assertThat(calendarRepo.rows).isEmpty();
+    }
+
+    @Test
     @DisplayName("非正操作人（-1）：模板存在也拒 E10002 且零落库（控制器 parseUser 只退 0，不给负号留缝）")
     void rejectsNegativeOperatorWithTemplatePresent() {
         templateRepo.seed(KEY, 1, structureWithCalendar());
@@ -465,6 +484,7 @@ class PlanTemplateInstantiationServiceTest {
     private static final class FakeCodec implements TemplateStructureCodec {
 
         private TemplateStructure structure;
+        private RuntimeException failure;
 
         void set(TemplateStructure structure) {
             this.structure = structure;
@@ -477,6 +497,9 @@ class PlanTemplateInstantiationServiceTest {
 
         @Override
         public TemplateStructure read(String json) {
+            if (failure != null) {
+                throw failure;
+            }
             return structure;
         }
     }

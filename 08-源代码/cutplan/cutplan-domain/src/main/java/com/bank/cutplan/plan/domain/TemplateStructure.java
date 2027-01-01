@@ -214,6 +214,12 @@ public final class TemplateStructure {
 
     /** 全量校验（导出与解析两侧共用）。规则见类注释。 */
     public void validate() {
+        // schemaVersion 是 int：老骨架若缺这个键，反序列化得 0（不是 1）→ 原等值校验把
+        // 旧骨架一律拒掉（G-94-1，S-106）。缺键按 v1 解释并回写字段值，使后续写出的
+        // 骨架、以及任何读 schemaVersion 的调用方看到的都是 1。
+        if (schemaVersion == 0) {
+            schemaVersion = SCHEMA_VERSION;
+        }
         if (schemaVersion != SCHEMA_VERSION) {
             throw new BusinessException(ErrorCode.E30509,
                 "模板骨架版本不支持：" + schemaVersion);

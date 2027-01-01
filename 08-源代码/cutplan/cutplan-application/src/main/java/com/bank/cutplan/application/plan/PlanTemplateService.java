@@ -14,6 +14,8 @@ import com.bank.cutplan.task.domain.model.Dependency;
 import com.bank.cutplan.task.domain.model.Task;
 import java.util.List;
 import java.util.Objects;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,9 +38,26 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public class PlanTemplateService {
 
-    /** 模板列表行（S-20c1）：标识/名称/版本/备注 + 骨架解析出的任务数与依赖数。 */
+    private static final Logger log = LoggerFactory.getLogger(PlanTemplateService.class);
+
+    /**
+     * 模板列表行（S-20c1）：标识/名称/版本/备注 + 骨架解析出的任务数与依赖数。
+     *
+     * <p>{@code readable}/{@code corruptReason}（G-95-1，S-106）：存量骨架损坏的行不再把
+     * 整个列表翻成 400，而是照常列出并标 {@code readable=false}——否则一个坏版本会让
+     * 向导首屏对<b>所有</b>模板都建不出计划，而且前端连置灰都无处表达。
+     * 坏行的任务数/依赖数一律报 0（不猜），真实原因写在 {@code corruptReason}。
+     */
     public record TemplateSummary(String templateKey, String templateName, int version,
-                                  String remark, int taskCount, int dependencyCount) {
+                                  String remark, int taskCount, int dependencyCount,
+                                  boolean readable, String corruptReason) {
+
+        /** 骨架可读的兼容构造（S-106 之前的口径）。 */
+        public TemplateSummary(String templateKey, String templateName, int version,
+                               String remark, int taskCount, int dependencyCount) {
+            this(templateKey, templateName, version, remark, taskCount, dependencyCount,
+                true, null);
+        }
     }
 
     /** 「把计划存为模板」的结果（S-79）：新落一版的主键、标识/名称与版本号。 */
@@ -83,10 +102,11 @@ public class PlanTemplateService {
      *
      * <p>任务数/依赖数从骨架 JSON 解析后现算，不落库（模板行不可变，冗余计数列只会
      * 在将来换格式时变成第二份真相）。每行都走 {@link TemplateStructureCodec#read} 并
-     * 校验——已存骨架损坏时必须报 {@code E30509} 并点名模板与版本号，不能让列表显示
-     * 「0 个任务」或整页 500：这两种表现都会让人以为模板是空的而重新建一份。
-     *
-     * @throws BusinessException 某行骨架无法解析或校验失败，{@code E30509}
+     * 校验：<b>单行骨架损坏只降级该行</b>（{@code readable=false} + 点名模板与版本号的
+     * {@code corruptReason} + 一条 WARN），不再整条流抛 {@code E30509}。
+     * 早前口径是整表 400（「已存骨架损坏必须报错，不能让列表显示 0 个任务」），
+     * 但那会把失败半径从「这一版」放大到「向导首屏全部模板」，且被最新版掩住的坏老版本
+     * 在列表里看不见、点版本列表才炸（G-95-1 / 陈黎口径，S-106）。
      */
     public List<TemplateSummary> listLatest() {
         return templateRepository.listLatest().stream().map(this::summarize).toList();
@@ -97,20 +117,26 @@ public class PlanTemplateService {
         try {
             structure = codec.read(template.structure());
         } catch (BusinessException e) {
-            throw new BusinessException(ErrorCode.E30509,
-                "模板 " + template.templateKey() + " 第 " + template.version()
-                    + " 版骨架损坏：" + e.renderMessage());
+            // 存量腐坏数据被当客户端参数错（E30509 是 400）聚合且无任何日志是 G-95-1 的
+            // 另外两点：这里补 WARN（带 key/版本/主键），列表照常返回并标坏行。
+            String reason = "模板 " + template.templateKey() + " 第 " + template.version()
+                + " 版骨架损坏：" + e.renderMessage() + "；该模板已损坏，请重新存为模板";
+            log.warn("模板列表跳过损坏骨架行：templateKey={} version={} id={} 原因={}",
+                template.templateKey(), template.version(), template.id(), e.renderMessage());
+            return new TemplateSummary(template.templateKey(), template.templateName(),
+                template.version(), template.remark(), 0, 0, false, reason);
         }
         return new TemplateSummary(template.templateKey(), template.templateName(),
             template.version(), template.remark(), structure.tasks.size(),
-            structure.dependencies == null ? 0 : structure.dependencies.size());
+            structure.dependencies == null ? 0 : structure.dependencies.size(),
+            true, null);
     }
 
     /**
      * 版本列表（S-79）：同一 templateKey 的全部未删版本，新→旧，供向导选版。
      *
-     * <p>骨架损坏同样翻 {@code E30509} 并点名版本，不让某一版静默变成「0 个任务」。
-     * 一个版本也查不到（key 写错或全部软删）也报 {@code E30509}：
+     * <p>骨架损坏同 {@link #listLatest}：只标坏该行（{@code readable=false} + WARN），
+     * 其余版本照常列出。一个版本也查不到（key 写错或全部软删）仍报 {@code E30509}：
      * 空列表在这个接口里只会是「查错模板」，回空会让向导以为该模板没有历史版本。
      *
      * @throws BusinessException 模板无任何未删版本或某版骨架损坏，均 {@code E30509}
@@ -121,6 +147,38 @@ public class PlanTemplateService {
             throw new BusinessException(ErrorCode.E30509, "模板不存在或已删除：" + templateKey);
         }
         return versions.stream().map(this::summarize).toList();
+    }
+
+    /**
+     * 软删指定版本（G-95-1，S-106）：坏版本落库即永久存留、前端也无入口，只能改库。
+     *
+     * <p>软删只置 {@code deleted_at}（模板行写下即不可变，绝不物理删除、也不改骨架），
+     * 版本号含软删行参与 {@code nextVersion} 计算故永不复用；删掉最新版后
+     * {@code findLatest} 自然地回落到上一版，不用额外改任何读路径。
+     *
+     * <p>身份门槛：模板库是全局共享的，本仓没有平台级管理员角色，沿用实例化入口
+     * 同一口径——只要求已认证（{@code operatorId <= 0} → {@code E10002}），
+     * 代码里与切片文档写明「细粒度授权待全局角色口径」。
+     *
+     * @return 软删影响行数（1 = 已删）
+     * @throws BusinessException 未认证 {@code E10002}；版本不存在或已删除 {@code E30509}
+     */
+    @Transactional
+    public int deleteVersion(String templateKey, int version, long operatorId) {
+        if (operatorId <= 0) {
+            throw new BusinessException(ErrorCode.E10002);
+        }
+        PlanTemplate template = templateRepository.findByKeyAndVersion(templateKey, version)
+            .orElseThrow(() -> new BusinessException(ErrorCode.E30509,
+                "模板不存在或已删除：" + templateKey + " 第 " + version + " 版"));
+        int affected = templateRepository.softDelete(template.id(), operatorId);
+        if (affected == 0) {
+            throw new BusinessException(ErrorCode.E30509,
+                "模板不存在或已删除：" + templateKey + " 第 " + version + " 版");
+        }
+        log.info("模板版本已软删：templateKey={} version={} id={} operator={}",
+            templateKey, version, template.id(), operatorId);
+        return affected;
     }
 
     /**

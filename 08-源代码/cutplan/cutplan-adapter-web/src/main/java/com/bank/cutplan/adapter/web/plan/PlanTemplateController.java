@@ -11,6 +11,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>{@code POST /api/v1/plan-templates}：把指定计划当前结构存为模板（追加新版本，S-79）；</li>
  *   <li>{@code GET /api/v1/plan-templates/{templateKey}/versions}：该模板全部未删版本，S-79；</li>
  *   <li>{@code POST /api/v1/plan-templates/{templateKey}/instantiate}：套用模板最新未删版本建计划。</li>
+ *   <li>{@code DELETE /api/v1/plan-templates/{templateKey}/versions/{version}：软删该版本（G-95-1，S-106）。</li>
  * </ul>
  * 前端建计划向导见 S-20c2。
  *
@@ -87,6 +89,22 @@ public class PlanTemplateController {
     public ApiResponse<List<PlanTemplateService.TemplateSummary>> versions(
         @PathVariable String templateKey) {
         return ApiResponse.ok(templateService.listVersions(templateKey), TraceIdFilter.current());
+    }
+
+    /**
+     * 软删某模板的指定版本（G-95-1，S-106）：坏版本落库即永久存留、前端无入口，只能改库。
+     *
+     * <p>只置 {@code deleted_at}，不动物理行与骨架；身份门槛同实例化（仅要求已认证，
+     * {@code X-User-Id} 缺失退 0 → 服务层报 {@code E10002} → 401）。
+     */
+    @DeleteMapping("/{templateKey}/versions/{version}")
+    public ApiResponse<Integer> deleteVersion(
+        @PathVariable String templateKey,
+        @PathVariable int version,
+        @RequestHeader(value = "X-User-Id", required = false) String userId) {
+        return ApiResponse.ok(
+            templateService.deleteVersion(templateKey, version, parseUser(userId)),
+            TraceIdFilter.current());
     }
 
     /** 套用模板最新未删版本建一个新计划（4.22）。 */

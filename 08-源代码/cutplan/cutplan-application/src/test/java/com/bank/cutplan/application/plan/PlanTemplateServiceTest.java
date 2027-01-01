@@ -268,6 +268,7 @@ class PlanTemplateServiceTest {
         private PlanTemplate inserted;
         private final List<PlanTemplate> latest = new ArrayList<>();
         private final List<PlanTemplate> byKey = new ArrayList<>();
+        private final java.util.Set<Long> softDeleted = new java.util.HashSet<>();
 
         void seedVersion(PlanTemplate template) {
             byKey.add(template);
@@ -289,7 +290,10 @@ class PlanTemplateServiceTest {
 
         @Override
         public Optional<PlanTemplate> findByKeyAndVersion(String templateKey, int version) {
-            return Optional.empty();
+            return byKey.stream()
+                .filter(t -> t.templateKey().equals(templateKey) && t.version() == version
+                    && !softDeleted.contains(t.id()))
+                .findFirst();
         }
 
         @Override
@@ -316,9 +320,10 @@ class PlanTemplateServiceTest {
             return template.withId(500L);
         }
 
+        /** 真库口径：UPDATE ... WHERE deleted_at IS NULL，重复软删影响行数为 0。 */
         @Override
         public int softDelete(long id, long operatorId) {
-            return 0;
+            return softDeleted.add(id) ? 1 : 0;
         }
     }
 
@@ -390,6 +395,8 @@ class PlanTemplateServiceTest {
         private TemplateStructure written;
         private TemplateStructure readResult;
         private RuntimeException readFailure;
+        /** 含该标记的骨架文本读失败（模拟单行存量腐坏，其余行正常）。 */
+        private String corruptMarker;
 
         @Override
         public String write(TemplateStructure structure) {
@@ -402,6 +409,9 @@ class PlanTemplateServiceTest {
         public TemplateStructure read(String json) {
             if (readFailure != null) {
                 throw readFailure;
+            }
+            if (corruptMarker != null && json != null && json.contains(corruptMarker)) {
+                throw new BusinessException(ErrorCode.E30509, "模板骨架不是合法 JSON");
             }
             if (readResult == null) {
                 throw new UnsupportedOperationException("本用例只走写出方向");
@@ -451,18 +461,89 @@ class PlanTemplateServiceTest {
     }
 
     @Test
-    @DisplayName("列表：骨架损坏翻成 E30509 并点名模板与版本，不静默报 0 个任务")
+    @DisplayName("列表：单行骨架损坏只降级该行（readable=false+点名版本+原因），其余模板照常列出")
     void listLatestNamesCorruptSnapshot() {
+        templateRepo.seedLatest(PlanTemplate.versioned("TPL-A", "割接模板", 2,
+            "{\"stub\":true}", "双十一演练").withId(11L));
         templateRepo.seedLatest(PlanTemplate.versioned("TPL-B", "回退模板", 4,
-            "{\"stub\":true}", null).withId(12L));
-        codec.readFailure = new BusinessException(ErrorCode.E30509, "模板骨架不是合法 JSON");
+            "{\"corrupt\":true}", null).withId(12L));
+        codec.readResult = structureOf(3, 1);
+        codec.corruptMarker = "corrupt";
 
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.listLatest())
+        List<PlanTemplateService.TemplateSummary> rows = service.listLatest();
+
+        assertThat(rows).hasSize(2);
+        assertThat(rows.get(0).readable()).isTrue();
+        assertThat(rows.get(0).taskCount()).isEqualTo(3);
+        assertThat(rows.get(0).corruptReason()).isNull();
+        PlanTemplateService.TemplateSummary bad = rows.get(1);
+        assertThat(bad.templateKey()).isEqualTo("TPL-B");
+        assertThat(bad.version()).isEqualTo(4);
+        assertThat(bad.readable()).isFalse();
+        assertThat(bad.taskCount()).isZero();
+        assertThat(bad.dependencyCount()).isZero();
+        assertThat(bad.corruptReason())
+            .contains("TPL-B 第 4 版骨架损坏")
+            .contains("模板骨架不是合法 JSON")
+            .contains("该模板已损坏，请重新存为模板");
+    }
+
+    @Test
+    @DisplayName("版本列表：坏版本只标坏该行，同 key 其余版本仍列出（不用改库才能打开版本列表）")
+    void listVersionsMarksCorruptVersion() {
+        templateRepo.seedVersion(PlanTemplate.versioned("TPL-A", "割接模板", 2,
+            "{\"stub\":true}", null).withId(11L));
+        templateRepo.seedVersion(PlanTemplate.versioned("TPL-A", "割接模板", 1,
+            "{\"corrupt\":true}", null).withId(10L));
+        codec.readResult = structureOf(4, 2);
+        codec.corruptMarker = "corrupt";
+
+        List<PlanTemplateService.TemplateSummary> rows = service.listVersions("TPL-A");
+
+        assertThat(rows).extracting(PlanTemplateService.TemplateSummary::version)
+            .containsExactly(2, 1);
+        assertThat(rows.get(0).readable()).isTrue();
+        assertThat(rows.get(1).readable()).isFalse();
+        assertThat(rows.get(1).corruptReason()).contains("TPL-A 第 1 版骨架损坏");
+    }
+
+    @Test
+    @DisplayName("软删版本：已认证可删，返回 1 行且该版本此后查不到（只置删标记，不动物理行）")
+    void deleteVersionSoftDeletes() {
+        templateRepo.seedVersion(PlanTemplate.versioned("TPL-A", "割接模板", 2,
+            "{\"stub\":true}", null).withId(11L));
+
+        assertThat(service.deleteVersion("TPL-A", 2, 1001L)).isEqualTo(1);
+        assertThat(templateRepo.findByKeyAndVersion("TPL-A", 2)).isEmpty();
+        assertThatThrownBy(() -> service.deleteVersion("TPL-A", 2, 1001L))
+            .as("重复删同版报 E30509，不静默成功")
             .isInstanceOf(BusinessException.class)
-            .hasMessageContaining("{0}")
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30509);
+    }
+
+    @Test
+    @DisplayName("软删版本：未认证（operatorId≤0）→ E10002，且一行不删（先抛再查）")
+    void deleteVersionRequiresIdentity() {
+        templateRepo.seedVersion(PlanTemplate.versioned("TPL-A", "割接模板", 2,
+            "{\"stub\":true}", null).withId(11L));
+
+        assertThatThrownBy(() -> service.deleteVersion("TPL-A", 2, 0L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E10002);
+        assertThat(templateRepo.findByKeyAndVersion("TPL-A", 2)).isPresent();
+    }
+
+    @Test
+    @DisplayName("软删版本：版本号写错 → E30509 点名 key 与版本")
+    void deleteVersionUnknownVersion() {
+        assertThatThrownBy(() -> service.deleteVersion("TPL-A", 9, 1001L))
+            .isInstanceOf(BusinessException.class)
             .satisfies(e -> assertThat(((BusinessException) e).renderMessage())
-                .contains("TPL-B 第 4 版骨架损坏")
-                .contains("模板骨架不是合法 JSON"));
+                .contains("TPL-A 第 9 版"))
+            .extracting(e -> ((BusinessException) e).code())
+            .isEqualTo(ErrorCode.E30509);
     }
 
     @Test
