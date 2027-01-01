@@ -84,30 +84,24 @@ class PlanTemplateStructureMaterializeTest {
     }
 
     @Test
-    @DisplayName("成员：调用者强制 OWNER、模板成员角色转枚举、dataScope 原样、planId 为新计划")
-    void writesMembersUnderNewPlan() {
+    @DisplayName("G-88-1：只落调用者 OWNER，模板成员一条不拷（含 EDITOR/VIEWER），planId 为新计划")
+    void writesOnlyCallerAsOwnerUnderNewPlan() {
         service.materializeStructure(created(structureWithAll()),
             Map.of("T1", 9001L, "T2", 9002L), OPERATOR);
 
-        // G-84-2：调用者无条件入列为 OWNER（模板原本只有 501 EDITOR）
-        assertThat(members.rows).hasSize(2);
+        // G-88-1：模板骨架里的成员（此处 501 EDITOR）不再拷入新计划
+        assertThat(members.rows).hasSize(1);
         Rec<PlanMember> caller = members.rows.get(0);
         assertThat(caller.value.planId()).isEqualTo(PLAN_PK);
         assertThat(caller.value.userId()).isEqualTo(OPERATOR);
         assertThat(caller.value.role()).isEqualTo(PlanRole.OWNER);
         assertThat(caller.value.dataScope()).isNull();
         assertThat(caller.operatorId).isEqualTo(OPERATOR);
-        Rec<PlanMember> row = members.rows.get(1);
-        assertThat(row.value.planId()).isEqualTo(PLAN_PK);
-        assertThat(row.value.userId()).isEqualTo(501L);
-        assertThat(row.value.role()).isEqualTo(PlanRole.EDITOR);
-        assertThat(row.value.dataScope()).isEqualTo("sys-a,sys-b");
-        assertThat(row.operatorId).isEqualTo(OPERATOR);
     }
 
     @Test
-    @DisplayName("G-84-2：模板原 OWNER 降为 EDITOR，其余角色原样，调用者本人已在模板也不重复落行")
-    void demotesTemplateOwnerAndDoesNotDuplicateCaller() {
+    @DisplayName("G-88-1：模板原 OWNER/VIEWER 一律不落行；调用者本人已在模板时只落一行且取其 dataScope")
+    void templateMembersAreNeverMaterialized() {
         TemplateStructure s = bareStructure();
         s.members.add(member(501L, "OWNER", "scope-o"));
         s.members.add(member(502L, "VIEWER", null));
@@ -115,19 +109,13 @@ class PlanTemplateStructureMaterializeTest {
 
         service.materializeStructure(created(s), Map.of("T1", 9001L), OPERATOR);
 
-        assertThat(members.rows).hasSize(3);
+        assertThat(members.rows).hasSize(1);
         Rec<PlanMember> caller = members.rows.get(0);
         assertThat(caller.value.userId()).isEqualTo(OPERATOR);
         assertThat(caller.value.role()).isEqualTo(PlanRole.OWNER);
         assertThat(caller.value.dataScope()).isEqualTo("scope-c");
-        assertThat(members.rows.stream().filter(r -> r.value.userId() == OPERATOR)).hasSize(1);
-        Rec<PlanMember> oldOwner = members.rows.get(1);
-        assertThat(oldOwner.value.userId()).isEqualTo(501L);
-        assertThat(oldOwner.value.role()).isEqualTo(PlanRole.EDITOR);
-        assertThat(oldOwner.value.dataScope()).isEqualTo("scope-o");
-        Rec<PlanMember> viewer = members.rows.get(2);
-        assertThat(viewer.value.userId()).isEqualTo(502L);
-        assertThat(viewer.value.role()).isEqualTo(PlanRole.VIEWER);
+        assertThat(members.rows.stream().map(r -> r.value.userId()).toList())
+            .containsExactly(OPERATOR);
     }
 
     @Test

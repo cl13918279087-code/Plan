@@ -188,11 +188,13 @@ class TemplatePlanInstantiationIT {
             + " AND d.dep_type = 'FS' AND d.lag_minutes = 60 AND d.plan_id = " + result.planPk()))
             .isEqualTo(1);
 
-        // 成员与自定义字段定义挂在新计划下（G-84-2：调用者 9 强制 OWNER，模板原 OWNER 1001 降 EDITOR）
+        // 成员与自定义字段定义挂在新计划下（G-88-1：只落调用者 9 一名 OWNER，模板原成员 1001 不拷）
         assertThat(count("SELECT count(1) FROM plan_member WHERE plan_id = " + result.planPk()
             + " AND user_id = 9 AND role = 'OWNER'")).isEqualTo(1);
+        assertThat(count("SELECT count(1) FROM plan_member WHERE plan_id = " + result.planPk()))
+            .isEqualTo(1);
         assertThat(count("SELECT count(1) FROM plan_member WHERE plan_id = " + result.planPk()
-            + " AND user_id = 1001 AND role = 'EDITOR'")).isEqualTo(1);
+            + " AND user_id = 1001")).isEqualTo(0);
         assertThat(count("SELECT count(1) FROM meta_custom_field WHERE plan_id = "
             + result.planPk() + " AND field_key = 'cut_owner' AND field_type = 'TEXT'"))
             .isEqualTo(1);
@@ -216,7 +218,8 @@ class TemplatePlanInstantiationIT {
         // 提交前先确认会话里确实已经写了（否则「回滚后为空」是因为压根没写，测试等于空转）
         assertThat(countInSession("SELECT count(1) FROM task")).isEqualTo(4);
         assertThat(countInSession("SELECT count(1) FROM dependency")).isEqualTo(1);
-        assertThat(countInSession("SELECT count(1) FROM plan_member")).isEqualTo(2);
+        // G-88-1：只落调用者 9 一名 OWNER（模板骨架里的 1001 不再拷入）
+        assertThat(countInSession("SELECT count(1) FROM plan_member")).isEqualTo(1);
         assertThat(countInSession("SELECT count(1) FROM meta_custom_field")).isEqualTo(1);
         session.rollback();
 

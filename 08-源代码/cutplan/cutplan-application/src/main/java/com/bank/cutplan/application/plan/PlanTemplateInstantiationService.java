@@ -236,25 +236,19 @@ public class PlanTemplateInstantiationService {
             ports.dependencies().save(Dependency.create(planPk, pkOf(pkByRef, d.fromRef),
                 pkOf(pkByRef, d.toRef), d.depType, d.lagMinutes));
         }
-        // G-84-2（陈黎 2026-12-31 17:21 定）：实例化后调用者强制入新计划为 OWNER；
-        // 模板成员中原 OWNER 降为 EDITOR（同一计划只有一个负责人，且必须是本次创建人），
-        // 其余角色原样拷贝；模板无成员时新计划只有调用者一人，不再出现零成员计划。
-        Map<Long, TemplateStructure.TemplateMember> byUser = new LinkedHashMap<>();
+        // G-88-1（切片 S-105）：模板库是全局只读快照，不得带成员与操作人——S-87 起存为模板
+        // 不再导出 members，存量骨架也由迁移 V2027010101 清空；实例化段因此不再拷贝模板成员，
+        // 新计划只落调用者一名 OWNER（G-84-2 已定：同一计划只有一个负责人，且必须是本次创建人）。
+        // 骨架里若仍读到调用者本人的历史成员行，只取其 dataScope（存量兼容），其余角色一律不落。
+        String callerScope = null;
         for (TemplateStructure.TemplateMember m : structure.members) {
-            byUser.put(m.userId, m);
+            if (m.userId == operatorId) {
+                callerScope = m.dataScope;
+                break;
+            }
         }
-        TemplateStructure.TemplateMember callerRow = byUser.remove(operatorId);
-        String callerScope = callerRow == null ? null : callerRow.dataScope;
         ports.members().insert(PlanMember.add(planPk, operatorId, PlanRole.OWNER,
             callerScope), operatorId);
-        for (TemplateStructure.TemplateMember m : byUser.values()) {
-            PlanRole role = PlanRole.valueOf(m.role);
-            if (role == PlanRole.OWNER) {
-                role = PlanRole.EDITOR;
-            }
-            ports.members().insert(PlanMember.add(planPk, m.userId, role, m.dataScope),
-                operatorId);
-        }
         for (TemplateStructure.TemplateField f : structure.fields) {
             CustomField field = new CustomField(null, planPk, f.fieldKey, f.fieldName,
                 CustomFieldType.valueOf(f.fieldType), f.validation, f.sortNo);
