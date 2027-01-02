@@ -86,7 +86,8 @@ class PlanTemplateServiceTest {
         Task milestone = task(3L, "上线确认", 1L, 0);
         milestone.markMilestone(true);
         taskRepo.save(milestone);
-        depRepo.seed(1L, PLAN_ID, 1L, 2L, 30);
+        // S-111 起父→子孙依赖被 validate 拒（G-109-1），夹具改用兄弟（子→里程碑）验引用翻译
+        depRepo.seed(1L, PLAN_ID, 2L, 3L, 30);
         calendarRepo.put(calendar(CAL_ID, "工作日历"));
         memberRepo.seed(PLAN_ID, 7L, PlanRole.OWNER, null);
         memberRepo.seed(PLAN_ID, 9L, PlanRole.VIEWER, "SYS-1");
@@ -105,8 +106,8 @@ class PlanTemplateServiceTest {
         assertThat(s.tasks.get(2).milestone).isTrue();
         assertThat(s.tasks.get(2).durationMinutes).isZero();
         assertThat(s.dependencies).hasSize(1);
-        assertThat(s.dependencies.get(0).fromRef).isEqualTo("T000001");
-        assertThat(s.dependencies.get(0).toRef).isEqualTo("T000002");
+        assertThat(s.dependencies.get(0).fromRef).isEqualTo("T000002");
+        assertThat(s.dependencies.get(0).toRef).isEqualTo("T000003");
         assertThat(s.dependencies.get(0).lagMinutes).isEqualTo(30);
         assertThat(s.calendar.calName).isEqualTo("工作日历");
         assertThat(s.calendar.dayMinutes).isEqualTo(480);
