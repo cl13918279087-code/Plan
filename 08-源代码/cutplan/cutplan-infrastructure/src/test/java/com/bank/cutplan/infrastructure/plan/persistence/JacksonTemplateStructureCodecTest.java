@@ -15,12 +15,13 @@ class JacksonTemplateStructureCodecTest {
 
     private final JacksonTemplateStructureCodec codec = new JacksonTemplateStructureCodec();
 
+    // S-111：父→子孙依赖在 validate 被拦（G-109-1），夹具改为子→父（反向不构成隐式环）
     private static final String VALID = """
         {"schemaVersion":1,"tasks":[
           {"ref":"T1","name":"割接","durationMinutes":0,"milestone":false,"sortNo":1},
           {"ref":"T2","parentRef":"T1","name":"切换","durationMinutes":120,
            "milestone":false,"sortNo":2}
-        ],"dependencies":[{"fromRef":"T1","toRef":"T2","depType":"FS","lagMinutes":-30}],
+        ],"dependencies":[{"fromRef":"T2","toRef":"T1","depType":"FS","lagMinutes":-30}],
         "calendar":{"calName":"夜间窗口","dayMinutes":1440,"workWeek":[1,2,3,4,5],
           "periods":["20:00-23:59"]}}
         """;
