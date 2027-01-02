@@ -1,6 +1,7 @@
 package com.bank.cutplan.plan.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bank.cutplan.meta.domain.model.CustomField;
 import com.bank.cutplan.meta.domain.model.CustomFieldType;
@@ -64,7 +65,8 @@ class TemplateStructureTest {
             child.changeDuration(Duration.ofMinutes(120), DurationUnit.MINUTE);
             Task ms = task(12L, "000003", "里程碑", 10L, 2);
             ms.markMilestone(true);
-            Dependency dep = Dependency.create(1L, 10L, 11L, DepType.FS, -30);
+            // S-111 起父→子孙依赖在 validate 即被拦（G-109-1），本处改用兄弟间依赖验引用翻译
+            Dependency dep = Dependency.create(1L, 11L, 12L, DepType.FS, -30);
             PlanCalendar cal = PlanCalendar.create(1L, "夜间窗口", 1440,
                 List.of(1, 2, 3, 4, 5), List.of(WorkPeriod.of("20:00", "23:59")), List.of());
 
@@ -78,8 +80,8 @@ class TemplateStructureTest {
             assertThat(s.tasks.get(2).milestone).isTrue();
             assertThat(s.tasks.get(2).durationMinutes).isZero();
             assertThat(s.dependencies).singleElement().satisfies(d -> {
-                assertThat(d.fromRef).isEqualTo("T000001");
-                assertThat(d.toRef).isEqualTo("T000002");
+                assertThat(d.fromRef).isEqualTo("T000002");
+                assertThat(d.toRef).isEqualTo("T000003");
                 assertThat(d.lagMinutes).isEqualTo(-30);
                 assertThat(d.depType).isEqualTo("FS");
             });
@@ -209,6 +211,43 @@ class TemplateStructureTest {
             d.toRef = to;
             d.depType = type;
             return d;
+        }
+
+        @Test
+        void 父任务依赖自己的子孙任务被拦并点名父子() {
+            TemplateStructure direct = single(node("T1", "割接"), node("T2", "切换"));
+            direct.tasks.get(1).parentRef = "T1";
+            direct.dependencies = new ArrayList<>(List.of(dep("T1", "T2", "FS")));
+            assertThatThrownBy(direct::validate)
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).code()).isEqualTo(ErrorCode.E30509);
+            try {
+                direct.validate();
+                throw new AssertionError("应抛 E30509");
+            } catch (BusinessException e) {
+                assertThat(e.renderMessage())
+                    .contains("任务割接(T1)不能依赖自己的子任务切换(T2)");
+            }
+
+            // 孙任务（隔两层）同样拦
+            TemplateStructure deep = single(node("T1", "割接"), node("T2", "切换"),
+                node("T3", "验证"));
+            deep.tasks.get(1).parentRef = "T1";
+            deep.tasks.get(2).parentRef = "T2";
+            deep.dependencies = new ArrayList<>(List.of(dep("T1", "T3", "FS")));
+            assertThat(codeOf(deep::validate)).isEqualTo(ErrorCode.E30509);
+
+            // 反向（子任务→父）与兄弟间不构成本口径的隐式环，照旧放行
+            TemplateStructure reverse = single(node("T1", "割接"), node("T2", "切换"));
+            reverse.tasks.get(1).parentRef = "T1";
+            reverse.dependencies = new ArrayList<>(List.of(dep("T2", "T1", "FS")));
+            reverse.validate();
+            TemplateStructure sibling = single(node("T1", "割接"), node("T2", "切换"),
+                node("T3", "验证"));
+            sibling.tasks.get(1).parentRef = "T1";
+            sibling.tasks.get(2).parentRef = "T1";
+            sibling.dependencies = new ArrayList<>(List.of(dep("T2", "T3", "FS")));
+            sibling.validate();
         }
 
         @Test

@@ -408,6 +408,17 @@ public final class TemplateStructure {
             if (d.fromRef.equals(d.toRef)) {
                 throw new BusinessException(ErrorCode.E30509, "任务不能依赖自身：" + d.fromRef);
             }
+            // G-109-1（陈黎 2027-01-02 定方案 A）：父任务依赖自己的子/孙任务。
+            // 汇总窗口是子孙窗口的包络（TemplateWindowProjector），这种边在推算口径下构成
+            // 隐式环 → 原先要等推算阶段才报「存在环，无法推算时间」，用户并未建环却被说成环。
+            // 此处提前拦并点名父子任务名；真环仍由推算阶段兜底（本方法不查依赖环）。
+            if (isAncestor(d.fromRef, d.toRef, byRef)) {
+                TemplateTask parent = byRef.get(d.fromRef);
+                TemplateTask child = byRef.get(d.toRef);
+                throw new BusinessException(ErrorCode.E30509,
+                    "任务" + parent.name + "(" + parent.ref + ")不能依赖自己的子任务"
+                        + child.name + "(" + child.ref + ")");
+            }
             if (!"FS".equals(d.depType)) {
                 throw new BusinessException(ErrorCode.E30509, "仅支持 FS 依赖：" + d.depType);
             }
@@ -416,6 +427,22 @@ public final class TemplateStructure {
                     "同一对任务重复依赖：" + d.fromRef + " -> " + d.toRef);
             }
         }
+    }
+
+    /** {@code ancestorRef} 是否为 {@code ref} 的上级（父/祖父/…），按 parentRef 链上溯。 */
+    private static boolean isAncestor(String ancestorRef, String ref,
+                                      Map<String, TemplateTask> byRef) {
+        Set<String> seen = new HashSet<>();
+        TemplateTask cur = byRef.get(ref);
+        String cursor = cur == null ? null : cur.parentRef;
+        while (cursor != null && seen.add(cursor)) {
+            if (cursor.equals(ancestorRef)) {
+                return true;
+            }
+            TemplateTask parent = byRef.get(cursor);
+            cursor = parent == null ? null : parent.parentRef;
+        }
+        return false;
     }
 
     private static void checkCalendar(TemplateCalendar c) {
